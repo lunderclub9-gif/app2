@@ -172,6 +172,45 @@ jobs:
       - name: Run Android unit and Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
+      - name: Report Android unit and Robolectric test counts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml"))
+          if not reports:
+              print("::error::No Android JUnit XML test reports were generated.")
+              sys.exit(1)
+
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, "0"))
+
+          print(
+              "ANDROID_TEST_TOTALS "
+              + " ".join(f"{key}={value}" for key, value in totals.items())
+          )
+          if totals["tests"] == 0 or totals["failures"] or totals["errors"]:
+              print("::error::Android unit/Robolectric test report contains failures or no tests.")
+              sys.exit(1)
+          PY
+
+      - name: Upload Android test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run Android lint checks
         run: ./gradlew :app:lintDebug :app:lintRelease :app:lintVitalRelease --no-daemon
 
