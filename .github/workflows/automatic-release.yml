@@ -218,6 +218,16 @@ jobs:
             sha256sum "$apk" > "$apk.sha256"
           done
 
+      - name: Prepare stable Android release asset names
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release/android
+          cp app/build/outputs/apk/release/app-release.apk release/android/company-guard-android.apk
+          cp app/build/outputs/apk/release/app-release.apk.sha256 release/android/company-guard-android.apk.sha256
+          test -s release/android/company-guard-android.apk
+          test -s release/android/company-guard-android.apk.sha256
+
       - name: Upload Android APK validation artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -229,6 +239,16 @@ jobs:
             app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload Android release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-assets
+          path: |
+            release/android/company-guard-android.apk
+            release/android/company-guard-android.apk.sha256
+          if-no-files-found: error
+          retention-days: 1
 
   publish-release:
     if: github.event_name != 'pull_request'
