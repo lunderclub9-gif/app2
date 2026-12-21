@@ -1096,9 +1096,10 @@ class CompanyGuardRepository(
         val authoritativeVersion = db.syncDao().getServerVersion(companyId, entityType, entityId)
         val derivedBase = when {
             operation == "CREATE" -> 0
-            previous != null && previous.status != "CONFLIT" -> previous.baseVersion + 1
+            previous != null && (previous.status == "EN_ATTENTE" || previous.status == "ÉCHEC") -> previous.baseVersion + 1
             authoritativeVersion != null -> authoritativeVersion
             baseVersion != null -> baseVersion
+            previous != null -> previous.baseVersion + 1
             else -> (payloadVersion - 1).coerceAtLeast(0)
         }
         db.syncDao().insertOutbox(
