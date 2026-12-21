@@ -6,9 +6,9 @@
     <SolidColorBrush x:Key="BgSidebar" Color="#171719"/>
     <SolidColorBrush x:Key="BgSurface" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="BgSurfaceAlt" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="BgSurfaceHigh" Color="#E2E8F0"/>
-    <SolidColorBrush x:Key="BorderSubtle" Color="#E2E8F0"/>
-    <SolidColorBrush x:Key="BorderFine" Color="#F1F5F9"/>
+    <SolidColorBrush x:Key="BgSurfaceHigh" Color="#E7E2E0"/>
+    <SolidColorBrush x:Key="BorderSubtle" Color="#E7E2E0"/>
+    <SolidColorBrush x:Key="BorderFine" Color="#F0ECEA"/>
     <SolidColorBrush x:Key="TextPrimary" Color="#242428"/>
     <SolidColorBrush x:Key="TextMuted" Color="#77747A"/>
     <SolidColorBrush x:Key="AccentBlue" Color="#B5122A"/>
@@ -23,9 +23,9 @@
     <SolidColorBrush x:Key="AccentInfo" Color="#A94B3C"/>
     <SolidColorBrush x:Key="AccentInfoContainer" Color="#F4E2DE"/>
     <!-- Sidebar-specific (near-black) -->
-    <SolidColorBrush x:Key="SidebarBg" Color="#101D32"/>
-    <SolidColorBrush x:Key="SidebarText" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="SidebarBg" Color="#171719"/>
+    <SolidColorBrush x:Key="SidebarText" Color="#E7E2E0"/>
     <SolidColorBrush x:Key="SidebarTextMuted" Color="#B8B3B5"/>
     <SolidColorBrush x:Key="SidebarHover" Color="#29292D"/>
-    <SolidColorBrush x:Key="SidebarSelected" Color="#2563EB"/>
+    <SolidColorBrush x:Key="SidebarSelected" Color="#B5122A"/>
 </ResourceDictionary>
