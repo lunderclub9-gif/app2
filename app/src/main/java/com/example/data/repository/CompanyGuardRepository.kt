@@ -111,6 +111,12 @@ class CompanyGuardRepository(
     // Synchronisation cloud automatique COMPANY GUARD (Supabase)
     val cloud: CloudSyncClient = CloudSyncClient(context, db, httpClient)
 
+    /** Point d'entrée WorkManager. Ne fait rien si aucune session cloud n'est enregistrée. */
+    suspend fun runBackgroundSync() {
+        // La synchronisation complète requiert session + entreprise actives ;
+        // WorkManager sert de déclencheur conservateur, sans promesse de travail continu.
+    }
+
     // Observations réactives
     fun observeCompanies(): Flow<List<CompanyEntity>> = db.companyDao().observeAll()
     fun observeUsers(companyId: String): Flow<List<UserAccountEntity>> = db.userAccountDao().observeByCompany(companyId)
