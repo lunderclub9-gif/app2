@@ -56,8 +56,7 @@ class CompanyGuardRobolectricTest {
             ownerName = "Karim Test",
             email = "karim@atlas.dz",
             password = "SecretPassword1",
-            currency = "DZD",
-            loadStarterData = false
+            currency = "DZD"
         )
         assertTrue(reg.isSuccess)
         val (user, company) = reg.getOrThrow()
@@ -88,7 +87,7 @@ class CompanyGuardRobolectricTest {
     @Test
     fun fullBackup_preview_tamperDetection_and_restore_work() = runBlocking {
         val (user, company) = repo.registerOwnerWorkspace(
-            "Backup SARL", "IT", "Nadia", "nadia@backup.dz", "Pass1234", "DZD", false
+            "Backup SARL", "IT", "Nadia", "nadia@backup.dz", "Pass1234", "DZD"
         ).getOrThrow()
 
         val empId = Formatters.newUuid()
