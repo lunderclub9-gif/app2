@@ -172,10 +172,9 @@ jobs:
       - name: Create ephemeral debug keystore when no local key is present
         shell: bash
         run: |
-          mkdir -p app
-          if [ ! -s app/debug.keystore ]; then
+          if [ ! -s "$GITHUB_WORKSPACE/debug.keystore" ]; then
             keytool -genkeypair -v \
-              -keystore app/debug.keystore \
+              -keystore "$GITHUB_WORKSPACE/debug.keystore" \
               -storepass android \
               -alias androiddebugkey \
               -keypass android \
