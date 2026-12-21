@@ -86,6 +86,39 @@ class DatabaseMigrationAndOfflineTest {
     }
 
     @Test
+    fun migration2To3_addsDurableSyncContractColumns() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "cg_sync_migration_test_${System.nanoTime()}.db"
+        context.deleteDatabase(dbName)
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE sync_outbox (id TEXT NOT NULL PRIMARY KEY, companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL, operation TEXT NOT NULL, payloadJson TEXT NOT NULL, idempotencyKey TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, lastError TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE sync_conflicts (id TEXT NOT NULL PRIMARY KEY, companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL, recordTitle TEXT NOT NULL, localSummary TEXT NOT NULL, serverSummary TEXT NOT NULL, resolved INTEGER NOT NULL, resolution TEXT NOT NULL, detectedAt INTEGER NOT NULL)")
+                    db.execSQL("INSERT INTO sync_outbox VALUES ('op-1','co-1','VEHICLE','v-1','UPDATE','{}','idem-1','EN_ATTENTE',0,'',1)")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(config)
+        val rawDb = helper.writableDatabase
+        try {
+            AppDatabase.MIGRATION_2_3.migrate(rawDb)
+            val cursor = rawDb.query("SELECT baseVersion, remoteConflictId FROM sync_outbox WHERE id = 'op-1'")
+            try {
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+                assertEquals("", cursor.getString(1))
+            } finally { cursor.close() }
+            val table = rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name='sync_server_versions'")
+            try { assertTrue(table.moveToFirst()) } finally { table.close() }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
     fun offlineRestart_persistsDataAndRehashesLegacyAccount() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "cg_offline_restart_${System.nanoTime()}.db"
@@ -94,7 +127,7 @@ class DatabaseMigrationAndOfflineTest {
         // Session 1 : création, ajout employé, fermeture DB
         val db1 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .build()
         val repo1 = CompanyGuardRepository(context, db1)
         val (user, company) = repo1.registerOwnerWorkspace(
