@@ -324,7 +324,8 @@ public sealed class CloudSyncService
                 p_since = cursorAt,
                 p_since_type = cursorType,
                 p_since_id = cursorId,
-                p_limit = 200
+                p_limit = 200,
+                p_device_id = Guid.TryParse(link.CloudDeviceId, out var pullDevGuid) ? pullDevGuid : (Guid?)null
             }, token, ct);
 
             if (!pullRes.Ok)

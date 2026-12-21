@@ -488,7 +488,8 @@ class CloudSyncClient(
                     .put("p_since", cursorAt)
                     .put("p_since_type", cursorType)
                     .put("p_since_id", cursorId)
-                    .put("p_limit", 200),
+                    .put("p_limit", 200)
+                    .put("p_device_id", link.deviceId),
                 token
             )
             if (!pullRes.ok) {
