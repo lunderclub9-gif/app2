@@ -484,7 +484,7 @@ public sealed class DatabaseService
             using var conn = OpenConnection();
             using var tx = conn.BeginTransaction();
             UpsertDocument(conn, tx, doc);
-            EnqueueOutbox(conn, tx, cid, "DOCUMENT", doc.Id, "CREATE", JsonSerializer.Serialize(new { doc.Title, doc.Sha256Hash, doc.FileType }));
+            EnqueueOutbox(conn, tx, cid, "DOCUMENT", doc.Id, "CREATE", SerializeCanonical(doc));
             InsertAudit(conn, tx, cid, actorName, "DOCUMENTS", $"Import sécurisé ({check.DetectedType})", doc.Title);
             tx.Commit();
             return doc;
@@ -1217,6 +1217,19 @@ public sealed class DatabaseService
         using var tx = conn.BeginTransaction();
         switch (type)
         {
+            case "COMPANY":
+                UpsertCompany(conn, tx, new CompanyEntity(
+                    entityId,
+                    JStr(p, "name"),
+                    JStr(p, "sector", "Services"),
+                    JStr(p, "taxId"),
+                    JStr(p, "address"),
+                    JStr(p, "phone"),
+                    JStr(p, "email"),
+                    JStr(p, "currency", "DZD"),
+                    JDouble(p, "defaultVatRate", 19),
+                    UpdatedAt: updatedAt));
+                break;
             case "EMPLOYEE":
                 UpsertEmployee(conn, tx, new EmployeeEntity(
                     entityId, localCompanyId, JStr(p, "fullName"), JStr(p, "jobTitle"),

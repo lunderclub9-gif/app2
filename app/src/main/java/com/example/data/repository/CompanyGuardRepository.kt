@@ -270,7 +270,11 @@ class CompanyGuardRepository(
     ) = withContext(Dispatchers.IO) {
         val updated = company.copy(updatedAt = System.currentTimeMillis())
         db.companyDao().upsert(updated)
-        enqueueOutbox(updated.id, "COMPANY", updated.id, "UPDATE", JSONObject().put("name", updated.name).put("currency", updated.currency).toString())
+        enqueueOutbox(updated.id, "COMPANY", updated.id, "UPDATE", JSONObject()
+            .put("id", updated.id).put("name", updated.name).put("sector", updated.sector)
+            .put("taxId", updated.taxId).put("address", updated.address).put("phone", updated.phone)
+            .put("email", updated.email).put("currency", updated.currency)
+            .put("defaultVatRate", updated.defaultVatRate).put("updatedAt", updated.updatedAt).toString())
         logAudit(updated.id, actorName, "PARAMÈTRES", actionLabel, updated.name)
     }
 
@@ -311,7 +315,16 @@ class CompanyGuardRepository(
         db.withTransaction {
             db.vehicleDao().upsert(saved)
             enqueueOutbox(saved.companyId, "VEHICLE", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("registrationNumber", saved.registrationNumber).put("brand", saved.brand).toString())
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId)
+                    .put("registrationNumber", saved.registrationNumber).put("brand", saved.brand).put("model", saved.model)
+                    .put("year", saved.year).put("mileageKm", saved.mileageKm).put("assignedEmployee", saved.assignedEmployee)
+                    .put("status", saved.status).put("insuranceExpiryAt", saved.insuranceExpiryAt ?: JSONObject.NULL)
+                    .put("inspectionExpiryAt", saved.inspectionExpiryAt ?: JSONObject.NULL)
+                    .put("nextMaintenanceAt", saved.nextMaintenanceAt ?: JSONObject.NULL)
+                    .put("totalExpenses", saved.totalExpenses).put("notes", saved.notes).put("version", saved.version)
+                    .put("isDeleted", saved.isDeleted).put("deletedAt", saved.deletedAt ?: JSONObject.NULL)
+                    .put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "FLOTTE", if (isNew) "Ajout véhicule" else "Mise à jour véhicule", "${saved.brand} ${saved.model} (${saved.registrationNumber})")
         }
     }
@@ -323,7 +336,13 @@ class CompanyGuardRepository(
         db.withTransaction {
             db.equipmentDao().upsert(saved)
             enqueueOutbox(saved.companyId, "EQUIPMENT", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("name", saved.name).put("serialNumber", saved.serialNumber).toString())
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId).put("name", saved.name)
+                    .put("category", saved.category).put("serialNumber", saved.serialNumber).put("location", saved.location)
+                    .put("assignedEmployee", saved.assignedEmployee).put("conditionStatus", saved.conditionStatus)
+                    .put("nextMaintenanceAt", saved.nextMaintenanceAt ?: JSONObject.NULL).put("notes", saved.notes)
+                    .put("version", saved.version).put("isDeleted", saved.isDeleted)
+                    .put("deletedAt", saved.deletedAt ?: JSONObject.NULL).put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "ÉQUIPEMENTS", if (isNew) "Ajout" else "Modification", saved.name)
         }
     }
@@ -335,7 +354,13 @@ class CompanyGuardRepository(
         db.withTransaction {
             db.contractDao().upsert(saved)
             enqueueOutbox(saved.companyId, "CONTRACT", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("title", saved.title).put("partyName", saved.partyName).toString())
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId).put("title", saved.title)
+                    .put("partyName", saved.partyName).put("contractType", saved.contractType)
+                    .put("startDateAt", saved.startDateAt).put("endDateAt", saved.endDateAt ?: JSONObject.NULL)
+                    .put("autoRenew", saved.autoRenew).put("status", saved.status).put("valueAmount", saved.valueAmount)
+                    .put("notes", saved.notes).put("version", saved.version).put("isDeleted", saved.isDeleted)
+                    .put("deletedAt", saved.deletedAt ?: JSONObject.NULL).put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "CONTRATS", if (isNew) "Création" else "Modification", saved.title)
         }
     }
@@ -395,7 +420,13 @@ class CompanyGuardRepository(
             db.withTransaction {
                 db.documentDao().upsert(doc)
                 enqueueOutbox(companyId, "DOCUMENT", doc.id, "CREATE",
-                    JSONObject().put("title", doc.title).put("sha256", hash).put("fileType", doc.fileType).put("sizeBytes", doc.sizeBytes).toString())
+                    JSONObject()
+                        .put("id", doc.id).put("companyId", doc.companyId).put("title", doc.title)
+                        .put("fileName", doc.fileName).put("fileType", doc.fileType).put("category", doc.category)
+                        .put("linkedEntityType", doc.linkedEntityType).put("linkedEntityName", doc.linkedEntityName)
+                        .put("sizeBytes", doc.sizeBytes).put("sha256Hash", hash).put("version", doc.version)
+                        .put("isDeleted", doc.isDeleted).put("deletedAt", doc.deletedAt ?: JSONObject.NULL)
+                        .put("createdAt", doc.createdAt).toString())
                 logAudit(companyId, actorName, "DOCUMENTS", "Import sécurisé (${validation.detectedType})", doc.title)
             }
             Result.success(doc)
@@ -424,7 +455,13 @@ class CompanyGuardRepository(
         db.withTransaction {
             db.taskDao().upsert(saved)
             enqueueOutbox(saved.companyId, "TASK", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("title", saved.title).put("status", saved.status).toString())
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId).put("title", saved.title)
+                    .put("description", saved.description).put("assigneeName", saved.assigneeName)
+                    .put("priority", saved.priority).put("status", saved.status)
+                    .put("dueDateAt", saved.dueDateAt ?: JSONObject.NULL).put("version", saved.version)
+                    .put("isDeleted", saved.isDeleted).put("deletedAt", saved.deletedAt ?: JSONObject.NULL)
+                    .put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "TÂCHES", if (isNew) "Création" else "Mise à jour (${saved.status})", saved.title)
         }
     }
@@ -436,7 +473,13 @@ class CompanyGuardRepository(
         db.withTransaction {
             db.appointmentDao().upsert(saved)
             enqueueOutbox(saved.companyId, "APPOINTMENT", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("title", saved.title).put("startsAt", saved.startsAt).toString())
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId).put("title", saved.title)
+                    .put("location", saved.location).put("assignedEmployee", saved.assignedEmployee)
+                    .put("startsAt", saved.startsAt).put("durationMinutes", saved.durationMinutes)
+                    .put("recurrence", saved.recurrence).put("notes", saved.notes).put("version", saved.version)
+                    .put("isDeleted", saved.isDeleted).put("deletedAt", saved.deletedAt ?: JSONObject.NULL)
+                    .put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "AGENDA", if (isNew) "Planification" else "Modification", saved.title)
         }
     }
@@ -448,7 +491,14 @@ class CompanyGuardRepository(
         db.withTransaction {
             db.stockDao().upsertItem(saved)
             enqueueOutbox(saved.companyId, "STOCK", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("name", saved.name).put("quantity", saved.quantity).toString())
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId).put("name", saved.name)
+                    .put("sku", saved.sku).put("category", saved.category).put("unit", saved.unit)
+                    .put("quantity", saved.quantity).put("minThreshold", saved.minThreshold)
+                    .put("location", saved.location).put("supplierName", saved.supplierName)
+                    .put("unitPrice", saved.unitPrice).put("version", saved.version)
+                    .put("isDeleted", saved.isDeleted).put("deletedAt", saved.deletedAt ?: JSONObject.NULL)
+                    .put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "STOCK", if (isNew) "Ajout article" else "Modification article", saved.name)
         }
     }
@@ -497,7 +547,16 @@ class CompanyGuardRepository(
                     )
                 )
                 enqueueOutbox(companyId, "STOCK", item.id, "UPDATE",
-                    JSONObject().put("name", item.name).put("quantity", newQty).put("movement", movementType).toString())
+                    JSONObject()
+                        .put("id", item.id).put("companyId", companyId).put("name", item.name)
+                        .put("sku", item.sku).put("category", item.category).put("unit", item.unit)
+                        .put("quantity", newQty).put("minThreshold", item.minThreshold)
+                        .put("location", item.location).put("supplierName", item.supplierName)
+                        .put("unitPrice", item.unitPrice).put("version", item.version + 1)
+                        .put("movementType", movementType).put("quantityDelta", delta)
+                        .put("resultingQuantity", newQty).put("reason", reason.trim())
+                        .put("movementAt", System.currentTimeMillis()).put("isDeleted", false)
+                        .put("updatedAt", System.currentTimeMillis()).toString())
                 logAudit(companyId, actorName, "STOCK", "Mouvement $movementType", "${item.name} -> $newQty ${item.unit}")
                 savedItem
             }
@@ -519,8 +578,18 @@ class CompanyGuardRepository(
         val saved = entity.copy(version = if (isNew) 1 else entity.version + 1, syncState = syncStateFor(entity.companyId), updatedAt = now)
         db.withTransaction {
             db.invoiceDao().upsert(saved)
-            enqueueOutbox(saved.companyId, "INVOICE", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("invoiceNumber", saved.invoiceNumber).put("totalTtc", saved.totalTtc).toString())
+                            enqueueOutbox(saved.companyId, "INVOICE", saved.id, if (isNew) "CREATE" else "UPDATE",
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId)
+                    .put("invoiceNumber", saved.invoiceNumber).put("customerName", saved.customerName)
+                    .put("itemsSummary", saved.itemsSummary).put("subtotalHt", saved.subtotalHt)
+                    .put("discountPercent", saved.discountPercent).put("vatRatePercent", saved.vatRatePercent)
+                    .put("vatAmount", saved.vatAmount).put("totalTtc", saved.totalTtc)
+                    .put("currency", saved.currency).put("status", saved.status)
+                    .put("issueDateAt", saved.issueDateAt).put("dueDateAt", saved.dueDateAt ?: JSONObject.NULL)
+                    .put("paidAt", saved.paidAt ?: JSONObject.NULL).put("version", saved.version)
+                    .put("isDeleted", saved.isDeleted).put("deletedAt", saved.deletedAt ?: JSONObject.NULL)
+                    .put("updatedAt", saved.updatedAt).toString())
             logAudit(saved.companyId, actorName, "FACTURATION", if (isNew) "Création facture" else "Mise à jour (${saved.status})", "${saved.invoiceNumber} — ${saved.customerName}")
         }
     }

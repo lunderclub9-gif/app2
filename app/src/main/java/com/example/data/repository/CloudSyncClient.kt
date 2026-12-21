@@ -732,6 +732,15 @@ class CloudSyncClient(
         updatedAt: Long
     ): Boolean {
         when (normalizeEntityType(entityType)) {
+            "COMPANY" -> db.companyDao().upsert(
+                CompanyEntity(
+                    id = entityId, name = p.str("name"), sector = p.str("sector", "Services"),
+                    taxId = p.str("taxId"), address = p.str("address"), phone = p.str("phone"),
+                    email = p.str("email"), currency = p.str("currency", "DZD"),
+                    defaultVatRate = p.optDouble("defaultVatRate", 19.0),
+                    updatedAt = updatedAt
+                )
+            )
             "EMPLOYEE" -> db.employeeDao().upsert(
                 EmployeeEntity(
                     id = entityId, companyId = companyId,
