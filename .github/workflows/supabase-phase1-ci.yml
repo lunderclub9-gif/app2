@@ -106,18 +106,45 @@ jobs:
           import pg from 'pg';
           const { Client } = pg;
           const url = process.env.SUPABASE_DB_URL;
-          const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
-          try {
-            await client.connect();
-            console.log('pg module: connected OK');
-            const res = await client.query('SELECT 1 as test');
-            console.log('pg module: query OK', res.rows[0]);
-            await client.end();
-          } catch (e) {
-            console.error('pg module: connection failed:', e.message);
-            console.error('Code:', e.code);
-            process.exit(1);
+          // Try 1: original URL
+          for (const variant of [url, url + (url.includes('?') ? '&' : '?') + 'sslmode=require']) {
+            console.log('Trying:', variant.replace(/:[^@]*@/, ':***@'));
+            const client = new Client({ connectionString: variant, ssl: { rejectUnauthorized: false } });
+            try {
+              await client.connect();
+              console.log('SUCCESS with:', variant.replace(/:[^@]*@/, ':***@'));
+              const res = await client.query('SELECT 1 as test');
+              console.log('Query OK', res.rows[0]);
+              await client.end();
+              process.exit(0);
+            } catch (e) {
+              console.error('FAILED:', e.message, 'Code:', e.code);
+              await client.end().catch(() => {});
+            }
           }
+          // Try 2: individual params
+          try {
+            const u = new URL(url);
+            console.log('Trying individual params, host:', u.hostname, 'port:', u.port);
+            const client = new Client({
+              host: u.hostname,
+              port: parseInt(u.port) || 5432,
+              database: (u.pathname || '/postgres').slice(1),
+              user: decodeURIComponent(u.username),
+              password: decodeURIComponent(u.password),
+              ssl: { rejectUnauthorized: false }
+            });
+            await client.connect();
+            console.log('SUCCESS with individual params');
+            const res = await client.query('SELECT 1 as test');
+            console.log('Query OK', res.rows[0]);
+            await client.end();
+            process.exit(0);
+          } catch (e) {
+            console.error('FAILED individual params:', e.message, 'Code:', e.code);
+          }
+          console.error('ALL ATTEMPTS FAILED');
+          process.exit(1);
           EOF
           node /tmp/test_pg.mjs
         env:
