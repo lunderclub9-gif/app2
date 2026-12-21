@@ -251,7 +251,7 @@ jobs:
           retention-days: 1
 
   publish-release:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     permissions:
