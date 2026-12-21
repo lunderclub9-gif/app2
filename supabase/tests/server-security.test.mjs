@@ -135,7 +135,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       await push(baseline.testDb, dbOwner.user, dbOwner.companyId, device.device_id, [
         operation(recordId, 'CREATE', 0, { title: 'Before direct write', version: 1 }),
       ]);
-      const direct = await baseline.testDb.testDb.asUser(dbOwner.user, (db) =>
+      const direct = await baseline.testDb.asUser(dbOwner.user, (db) =>
         db.query(
           'UPDATE public.business_records SET payload_json=$1::jsonb WHERE company_id=$2 AND entity_type=$3 AND id=$4',
           [JSON.stringify({ title: 'Direct bypass' }), dbOwner.companyId, 'TASK', recordId],

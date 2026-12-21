@@ -10,34 +10,44 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 test('migrations : application initiale puis ré-application complète sans erreur', async () => {
   const { db } = await createTestDb({ applyMigrations: false });
-  const migrations = listMigrationFiles();
-  assert.ok(migrations.length >= 5, `au moins 5 migrations attendues, reçu ${migrations.length}`);
+  try {
+    const migrations = listMigrationFiles();
+    assert.ok(migrations.length >= 5, `au moins 5 migrations attendues, reçu ${migrations.length}`);
 
-  // Première passe : application complète.
-  for (const m of migrations) {
-    await db.exec(m.sql);
+    // Première passe : application complète.
+    for (const migration of migrations) {
+      await db.exec(migration.sql);
+    }
+
+    // Deuxième passe : ré-application complète (idempotence).
+    for (const migration of migrations) {
+      await db.exec(migration.sql);
+    }
+
+    // Vérification : les tables et fonctions clés existent.
+    const tables = await db.query(`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_name IN ('companies','company_members','business_records','sync_operations','connected_devices','documents')
+    `);
+    assert.equal(tables.rows.length, 6, 'toutes les tables clés doivent exister');
+
+    const rpcs = await db.query(`
+      SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND proname IN ('sync_push','sync_pull','register_device','create_company','get_my_workspaces')
+    `);
+    assert.equal(rpcs.rows.length, 5, 'toutes les RPC clés doivent exister');
+
+    const pullSignatures = await db.query(`
+      SELECT
+        to_regprocedure('public.sync_pull(uuid,bigint,text,text,integer)') IS NULL AS old_overload_removed,
+        to_regprocedure('public.sync_pull(uuid,bigint,text,text,integer,uuid)') IS NOT NULL AS device_bound_overload_present
+    `);
+    assert.equal(pullSignatures.rows[0].old_overload_removed, true);
+    assert.equal(pullSignatures.rows[0].device_bound_overload_present, true);
+  } finally {
+    await db.close();
   }
-
-  // Deuxième passe : ré-application complète (idempotence).
-  for (const m of migrations) {
-    await db.exec(m.sql);
-  }
-
-  // Vérification : les tables et fonctions clés existent.
-  const tables = await db.query(`
-    SELECT table_name FROM information_schema.tables
-    WHERE table_schema = 'public'
-      AND table_name IN ('companies','company_members','business_records','sync_operations','connected_devices','documents')
-  `);
-  assert.equal(tables.rows.length, 6, 'toutes les tables clés doivent exister');
-
-  const rpcs = await db.query(`
-    SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND proname IN ('sync_push','sync_pull','register_device','create_company','get_my_workspaces')
-  `);
-  assert.equal(rpcs.rows.length, 5, 'toutes les RPC clés doivent exister');
-
-  await db.close();
 });
 
 test('migrations : le nombre de fichiers correspond au catalogue attendu (10)', () => {
