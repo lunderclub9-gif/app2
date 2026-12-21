@@ -139,6 +139,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare permanent Android release keystore
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
@@ -164,7 +165,12 @@ jobs:
       - name: Run Android lint
         run: ./gradlew :app:lintVitalRelease --no-daemon
 
+      - name: Build Android debug APK for pull request validation
+        if: github.event_name == 'pull_request'
+        run: ./gradlew :app:assembleDebug --no-daemon
+
       - name: Build release APK (signed with permanent key)
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
           STORE_PASSWORD: ${{ env.STORE_PASSWORD }}
@@ -172,6 +178,7 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Verify APK signature and compute SHA-256
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
@@ -188,6 +195,7 @@ jobs:
           cat "company-guard-android.apk.sha256"
 
       - name: Upload Android release files
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: android-release
@@ -198,6 +206,7 @@ jobs:
           retention-days: 1
 
   publish-release:
+    if: github.event_name != 'pull_request'
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     needs: [ build-windows, build-android ]
