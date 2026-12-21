@@ -16,10 +16,32 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+
+const CA_CERT_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'certs', 'prod-ca-2021.crt');
 
 const PROJECT_URL = process.env.SUPABASE_URL || 'https://frmgxhcvtnugbbeubmck.supabase.co';
 const PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_olDsfOZGw88ryNGNRnMDKw_49kULGyL';
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+
+async function loadCaCert() {
+  // Certificat racine Supabase (public, non secret). Utilisé pour valider la chaîne TLS
+  // du pooler plutôt que de désactiver la vérification.
+  try {
+    if (existsSync(CA_CERT_PATH)) {
+      return await readFile(CA_CERT_PATH, 'utf8');
+    }
+  } catch {}
+  return null;
+}
+
+async function sslConfig(url) {
+  if (url.includes('sslmode=disable')) return false;
+  const ca = await loadCaCert();
+  if (ca) return { rejectUnauthorized: true, ca };
+  // Repli sûr : si le certificat est absent, on refuse plutôt que de désactiver la vérification.
+  return { rejectUnauthorized: true };
+}
 
 const EXPECTED_TABLES = [
   'profiles', 'companies', 'company_members', 'invitations', 'connected_devices',
@@ -105,7 +127,7 @@ async function verify() {
   if (dbUrl) {
     try {
       const pg = (await import('pg')).default;
-      const client = new pg.Client({ connectionString: dbUrl, ssl: dbUrl.includes('sslmode=disable') ? false : { rejectUnauthorized: false } });
+      const client = new pg.Client({ connectionString: dbUrl, ssl: await sslConfig(dbUrl) });
       await client.connect();
       const r = await client.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=ANY($1)`, [EXPECTED_RPCS]);
       const dbFns = r.rows.map(x => x.proname);
@@ -165,7 +187,7 @@ async function deploy() {
   }
   const client = new pg.Client({
     connectionString: url,
-    ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: false }
+    ssl: await sslConfig(url)
   });
   await client.connect();
   try {
