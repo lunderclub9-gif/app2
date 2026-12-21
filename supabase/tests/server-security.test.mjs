@@ -390,6 +390,14 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       );
       assert.equal(localResolved.rows[0].result.resolved, true);
       assert.equal(localResolved.rows[0].result.version, 4);
+      const retryLocal = await testDb.asUser(dbOwner.user, (userDb) =>
+        userDb.query(
+          "SELECT public.resolve_sync_conflict($1, $2, 'KEEP_LOCAL') AS result",
+          [freshConflict.rows[0].id, phone.device_id],
+        )
+      );
+      assert.equal(retryLocal.rows[0].result.alreadyResolved, true);
+      assert.equal(retryLocal.rows[0].result.version, 4);
       const localRecord = await db.query(
         "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3",
         [dbOwner.companyId, 'TASK', localId],
@@ -481,6 +489,13 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
         )
       );
       assert.equal(serverResolved.rows[0].result.resolution, 'KEEP_SERVER');
+      const retryServer = await testDb.asUser(dbOwner.user, (userDb) =>
+        userDb.query(
+          "SELECT public.resolve_sync_conflict($1, $2, 'KEEP_SERVER') AS result",
+          [serverConflict.rows[0].id, pc.device_id],
+        )
+      );
+      assert.equal(retryServer.rows[0].result.alreadyResolved, true);
       const serverRecord = await db.query(
         "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3",
         [dbOwner.companyId, 'TASK', serverId],
