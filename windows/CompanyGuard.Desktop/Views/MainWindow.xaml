@@ -310,31 +310,45 @@
                                 </StackPanel>
                             </DockPanel>
 
-                            <!-- Bandeau financier -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,14" Background="{DynamicResource AccentBlueContainer}" BorderBrush="{DynamicResource AccentBlue}">
+                            <!-- Financial command panel: readable totals + collection progress -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderSubtle}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="1.05*"/>
+                                        <ColumnDefinition Width="1.05*"/>
+                                        <ColumnDefinition Width="1.35*"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="CHIFFRE FACTURÉ TTC" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
-                                        <TextBlock Text="{Binding TotalInvoicedLabel}" FontSize="24" FontWeight="Bold" Margin="0,4,0,0"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1">
-                                        <TextBlock Text="MONTANT ENCAISSÉ" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
-                                        <TextBlock Text="{Binding TotalPaidLabel}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,4,0,0"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <DockPanel Margin="0,0,0,6">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding InvoiceCollectionPct, StringFormat={}{0:0} %}" FontSize="12" FontWeight="Bold"/>
-                                            <TextBlock Text="Taux d'encaissement" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                                    <Border Grid.Column="0" Background="{DynamicResource AccentBlueContainer}" CornerRadius="10" Padding="16" Margin="0,0,12,0">
+                                        <StackPanel>
+                                            <TextBlock Text="CHIFFRE FACTURÉ TTC" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                                            <TextBlock Text="{Binding TotalInvoicedLabel}" FontSize="24" FontWeight="Bold" Margin="0,6,0,0"/>
+                                            <TextBlock Text="Total des factures émises" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="1" Background="{DynamicResource BgSurfaceAlt}" CornerRadius="10" Padding="16" Margin="0,0,12,0">
+                                        <StackPanel>
+                                            <TextBlock Text="MONTANT ENCAISSÉ" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                                            <TextBlock Text="{Binding TotalPaidLabel}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,6,0,0"/>
+                                            <TextBlock Text="Paiements enregistrés" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Padding="8,0">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding InvoiceCollectionPct, StringFormat={}{0:0} %}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}"/>
+                                            <TextBlock Text="TAUX D'ENCAISSEMENT" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                                         </DockPanel>
-                                        <ProgressBar Value="{Binding InvoiceCollectionPct, Mode=OneWay}" Maximum="100" Height="10" Foreground="{DynamicResource AccentSuccess}" Background="{DynamicResource BgSurface}"/>
+                                        <ProgressBar Value="{Binding InvoiceCollectionPct, Mode=OneWay}" Maximum="100" Height="12" Foreground="{DynamicResource AccentWarning}" Background="{DynamicResource BgSurfaceHigh}"/>
+                                        <TextBlock Text="Part du chiffre facturé déjà encaissée" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,7,0,0"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
+
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock Text="INDICATEURS OPÉRATIONNELS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBlueContainer}" CornerRadius="6" Padding="8,3">
+                                    <TextBlock Text="DONNÉES LOCALES" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                                </Border>
+                            </DockPanel>
 
                             <!-- Grille de 8 KPI réels -->
                             <UniformGrid Columns="4" Margin="0,0,0,14">
