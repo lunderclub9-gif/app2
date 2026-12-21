@@ -379,7 +379,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       const freshLocalOp = operation(localId, 'UPDATE', 2, { title: 'approved local edit' });
       await push(testDb, dbOwner.user, dbOwner.companyId, phone.device_id, [freshLocalOp]);
       const freshConflict = await db.query(
-        'SELECT id FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2 AND resolved=false ORDER BY detected_at DESC LIMIT 1',
+        "SELECT id FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2 AND resolved=false AND server_version=3 AND local_payload->>'title'='approved local edit' LIMIT 1",
         [dbOwner.companyId, localId],
       );
       const localResolved = await testDb.asUser(dbOwner.user, (userDb) =>
