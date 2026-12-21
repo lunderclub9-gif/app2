@@ -96,3 +96,41 @@ test('appairage QR : jeton à usage unique, expiration 5 min, adhésion avec le 
     await db.close();
   }
 });
+
+
+test('appairage respecte require_device_approval et bloque la synchronisation avant approbation', async () => {
+  const { db, testDb, owner } = await setup();
+  try {
+    await db.query('UPDATE public.companies SET require_device_approval = true WHERE id = $1', [owner.companyId]);
+
+    const created = await testDb.asUser(owner.user, (d) =>
+      d.query('SELECT * FROM public.create_pairing_token($1, $2)', [owner.companyId, 'GESTIONNAIRE'])
+    );
+    const phoneUser = await testDb.createAuthUser('pending-phone@alpha.dz');
+    const claim = await testDb.asUser(phoneUser, (d) =>
+      d.query("SELECT * FROM public.claim_pairing_token($1, 'Pending Phone', 'ANDROID')", [created.rows[0].token])
+    );
+
+    assert.equal(claim.rows[0].approval_status, 'EN_ATTENTE');
+    assert.ok(claim.rows[0].device_id);
+
+    // The pending device must not be able to upload, even with valid membership.
+    await expectSqlError(
+      () => testDb.asUser(phoneUser, (d) =>
+        d.query("SELECT public.sync_push($1, $2, '[]'::jsonb)", [owner.companyId, claim.rows[0].device_id])
+      ),
+      /Appareil non approuvé ou révoqué/
+    );
+
+    // Only a company manager can approve; after approval the same device can sync.
+    await testDb.asUser(owner.user, (d) =>
+      d.query('SELECT public.set_device_approval($1, true)', [claim.rows[0].device_id])
+    );
+    const sync = await testDb.asUser(phoneUser, (d) =>
+      d.query("SELECT public.sync_push($1, $2, '[]'::jsonb) AS result", [owner.companyId, claim.rows[0].device_id])
+    );
+    assert.deepEqual(sync.rows[0].result.results, []);
+  } finally {
+    await db.close();
+  }
+});
