@@ -269,16 +269,21 @@ public sealed class CloudSyncService
 
     // ===================== Synchronisation bidirectionnelle =====================
 
-    public async Task<CloudSyncSummary> SyncAsync(DatabaseService db, string localCompanyId, string actorName, CancellationToken ct = default)
+    public async Task<CloudSyncSummary> SyncAsync(
+        DatabaseService db,
+        string localCompanyId,
+        string actorName,
+        string localUserId,
+        CancellationToken ct = default)
     {
         if (!IsConfigured)
             return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Synchronisation non configurée.");
-        var link = _store.GetLink(localCompanyId);
-        if (link is null)
-            return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Espace non encore associé au cloud. Reconnectez-vous.");
         var session = _store.LoadSession();
-        if (session is null)
+        if (session is null || string.IsNullOrWhiteSpace(session.UserId))
             return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Session expirée. Reconnectez-vous à l'application.");
+        var link = _store.GetLink(localCompanyId, localUserId, session.UserId);
+        if (link is null)
+            return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Lien cloud introuvable pour ce compte. Reconnectez-vous.");
 
         if (session.ExpiresAtMs <= Formatters.NowMs() + 5000)
         {
