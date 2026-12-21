@@ -61,6 +61,38 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "$hash  CompanyGuard-Setup-1.0.0.exe" | Out-File "$exe.sha256" -Encoding ascii
 
+      - name: Sign Windows installer (Authenticode, optional)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $exe = "release/windows/CompanyGuard-Setup-1.0.0.exe"
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64)) {
+            Write-Host "::warning::WINDOWS_CERT_BASE64 is not configured. The installer is published UNSIGNED. SmartScreen warnings are expected for unsigned binaries."
+            exit 0
+          }
+          $pfx = "$env:RUNNER_TEMP\companyguard.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Select-Object -First 1).FullName
+          if (-not $signtool) { throw "signtool.exe not found." }
+          & $signtool sign /fd sha256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD /tr http://timestamp.digicert.com /td sha256 $exe
+          if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed." }
+          Remove-Item $pfx -Force
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CompanyGuard-Setup-1.0.0.exe" | Out-File "$exe.sha256" -Encoding ascii
+
+      - name: Verify Windows signature
+        shell: pwsh
+        run: |
+          $exe = "release/windows/CompanyGuard-Setup-1.0.0.exe"
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Select-Object -First 1).FullName
+          if ($signtool) {
+            & $signtool verify /pa $exe
+          } else {
+            Write-Host "signtool not available; skipping signature verification."
+          }
+
       - name: Upload Windows release files
         uses: actions/upload-artifact@v4
         with:
@@ -87,23 +119,25 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare Android signing key
+      - name: Prepare permanent Android release keystore
         shell: bash
         env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          else
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Company Guard CI,O=Company Guard,C= DZ"
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 is not configured. This build uses a temporary signing key; future APK updates may require uninstalling the previous app first."
+          if [ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_RELEASE_KEYSTORE_BASE64 is not configured. A permanent release keystore is required; refusing to build with a temporary debug key."
+            exit 1
           fi
+          echo "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
+          test -s "$GITHUB_WORKSPACE/release.keystore"
+          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/release.keystore" >> $GITHUB_ENV
+          echo "STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> $GITHUB_ENV
+          # The Gradle release signingConfig uses keyAlias "upload"; allow override via secret if provided.
+          echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-upload}" >> $GITHUB_ENV
 
       - name: Run Android unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
@@ -111,16 +145,28 @@ jobs:
       - name: Run Android lint
         run: ./gradlew :app:lintVitalRelease --no-daemon
 
-      - name: Build installable APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Build release APK (signed with permanent key)
+        env:
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ env.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Verify APK and checksum
+      - name: Verify APK signature and compute SHA-256
         shell: bash
         run: |
-          apk="app/build/outputs/apk/debug/app-debug.apk"
+          apk="app/build/outputs/apk/release/app-release.apk"
           test -s "$apk"
           cp "$apk" "company-guard-android.apk"
-          sha256sum company-guard-android.apk > company-guard-android.apk.sha256
+          # Signature verification using apksigner from Android build tools
+          BUILD_TOOLS=$(ls -d $ANDROID_SDK_ROOT/build-tools/* 2>/dev/null | sort -V | tail -1)
+          if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
+            "$BUILD_TOOLS/apksigner" verify --verbose "company-guard-android.apk"
+          else
+            echo "::warning::apksigner not found; skipping signature verification."
+          fi
+          sha256sum "company-guard-android.apk" > "company-guard-android.apk.sha256"
+          cat "company-guard-android.apk.sha256"
 
       - name: Upload Android release files
         uses: actions/upload-artifact@v4
@@ -148,7 +194,7 @@ jobs:
         with:
           tag_name: v1.0.0-build.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: COMPANY GUARD 1.0.0 — Build ${{ github.run_number }}
+          name: REVETEMENT 1.0.0 — Build ${{ github.run_number }}
           generate_release_notes: true
           make_latest: true
           files: |
