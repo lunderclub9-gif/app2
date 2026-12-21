@@ -1,0 +1,73 @@
+name: Supabase Deploy (manual)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install PostgreSQL client (pg_dump)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_dump --version
+      - name: Install deploy tool dependencies
+        run: npm --prefix supabase/tools install
+      - name: Verify secret is available (value not printed)
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "ERROR: SUPABASE_DB_URL is not set"
+            exit 1
+          fi
+          echo "SUPABASE_DB_URL is set (${#SUPABASE_DB_URL} characters). Value not printed."
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Inspect hosted migration state (before deploy)
+        run: |
+          echo "Running read-only verification before deploy..."
+          npm --prefix supabase/tools run verify || true
+      - name: Create backup (pg_dump custom format)
+        run: |
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          mkdir -p backups
+          pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl
+          echo "Backup created: backups/backup-${TS}.dump"
+          ls -la backups/
+          echo "Backup size: $(wc -c < backups/backup-*.dump) bytes"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Verify backup integrity
+        run: |
+          for f in backups/*.dump; do
+            echo "Checking $f"
+            if [ ! -s "$f" ]; then
+              echo "ERROR: backup file is empty"
+              exit 1
+            fi
+            pg_restore --list "$f" | head -5
+            echo "pg_restore --list succeeded: backup is valid"
+          done
+      - name: Deploy migrations
+        run: npm --prefix supabase/tools run deploy
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Verify hosted schema (after deploy)
+        run: npm --prefix supabase/tools run verify
+      - name: Run PGlite migration tests
+        working-directory: supabase/tests
+        run: |
+          npm ci
+          npm test
+      - name: Run server tests
+        run: node --test server/tests/api.test.mjs
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup
+          path: backups/
+          retention-days: 30
