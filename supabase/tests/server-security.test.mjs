@@ -282,7 +282,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.equal(stillOpen.rows[0].resolved, false);
 
       // New conflict based on server v3; KEEP_LOCAL safely increments version to v4.
-      const freshLocalOp = operation(localId, 'UPDATE', 3, { title: 'approved local edit' });
+      const freshLocalOp = operation(localId, 'UPDATE', 2, { title: 'approved local edit' });
       await push(testDb, dbOwner.user, dbOwner.companyId, phone.device_id, [freshLocalOp]);
       const freshConflict = await db.query(
         'SELECT id FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2 AND resolved=false ORDER BY detected_at DESC LIMIT 1',
