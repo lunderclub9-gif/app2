@@ -99,18 +99,53 @@ jobs:
           fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Test pg module connection
+        run: |
+          cd supabase/tools
+          cat > /tmp/test_pg.mjs << 'EOF'
+          import pg from 'pg';
+          const { Client } = pg;
+          const url = process.env.SUPABASE_DB_URL;
+          const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+          try {
+            await client.connect();
+            console.log('pg module: connected OK');
+            const res = await client.query('SELECT 1 as test');
+            console.log('pg module: query OK', res.rows[0]);
+            await client.end();
+          } catch (e) {
+            console.error('pg module: connection failed:', e.message);
+            console.error('Code:', e.code);
+            process.exit(1);
+          }
+          EOF
+          node /tmp/test_pg.mjs
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
       - name: Deploy migrations
         run: |
           cd supabase/tools
-          node deploy.mjs 2>&1 | tee /tmp/deploy_output.txt
-          DEPLOY_EXIT=${PIPESTATUS[0]}
+          node deploy.mjs > /tmp/deploy_output.txt 2>&1
+          DEPLOY_EXIT=$?
+          echo "===== DEPLOY OUTPUT ====="
+          cat /tmp/deploy_output.txt
+          echo "===== END DEPLOY OUTPUT ====="
           echo "Deploy exit code: $DEPLOY_EXIT"
+          cp /tmp/deploy_output.txt deploy_output.txt
           if [ $DEPLOY_EXIT -ne 0 ]; then
             echo "DEPLOY FAILED"
             exit $DEPLOY_EXIT
           fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Upload deploy output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-output
+          path: supabase/tools/deploy_output.txt
+          retention-days: 7
       - name: Verify hosted schema (after deploy)
         run: npm --prefix supabase/tools run verify
       - name: Upload backup artifact
