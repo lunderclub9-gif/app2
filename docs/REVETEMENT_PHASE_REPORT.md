@@ -1,96 +1,99 @@
-# REVÊTEMENT — Rapport de vérification des phases 1 à 4
+# REVÊTEMENT — Rapport de vérification des phases 1 à 5
 
-Date : 21 décembre 2026  
-Branche : `feature/revetement-mvp-completion`  
-Dépôt : `lunderclub9-gif/app2`
+Dernière vérification : **21 décembre 2026**  
+Dépôt : `lunderclub9-gif/app2`  
+Branche de correction en cours : `fix/revetement-release-and-sqlite-security`  
+PR : [#21](https://github.com/lunderclub9-gif/app2/pull/21)
 
 ## Résumé exécutif
 
-Les builds CI Windows et Android ainsi que les tests Supabase locaux sont réussis sur le commit de référence précédent. Une vérification en lecture seule du projet Supabase Cloud a maintenant été réalisée directement.
+Le code Windows et Android est constructible par CI. Le correctif de branding REVÊTEMENT et la mise à jour SQLite sont en cours de validation sur PR #21. Les tests Windows ont réussi sur un commit de cette branche : **7/7, 0 échec, 0 ignoré**, build avec **0 avertissement et 0 erreur**, et création de `Revetement-Setup-1.0.0.exe`.
 
-**Les phases 1 à 4 ne sont pas encore toutes clôturables.** Un écart de sécurité hébergé est confirmé : la base contient les cinq migrations initiales, mais pas la migration additive `20261221000600_security_hardening.sql`, déjà présente dans la branche. Le tableau `public.schema_migrations` a RLS désactivée et les utilisateurs `authenticated` disposent actuellement de SELECT/INSERT/UPDATE/DELETE sur ce tableau. La migration 006 corrige précisément ce problème, mais elle n'a pas été appliquée à la production.
+La CI Android de PR #21 a également réussi sur un commit précédent de cette même branche : tests unitaires/Robolectric, lint debug/release/vitalRelease, APK debug/release et vérification cryptographique des APK. Les builds PR utilisent volontairement une clé éphémère : ces APK ne sont **pas** les APK définitifs à installer pour le test propriétaire. Une étape ajoutée depuis publiera le nombre exact de tests Android et les rapports JUnit; cette exécution plus récente est encore en cours.
 
-Aucune migration hébergée n'a été appliquée pendant cette vérification. Aucun enregistrement métier n'a été modifié.
+**Aucune phase ne doit être déclarée entièrement terminée avant la vérification de la base Supabase hébergée et les essais réels Windows/Android.**
 
-## 1. État Git et CI
+## 1. Git et CI
 
-- Branche de travail : `feature/revetement-mvp-completion`.
-- `main` n'a pas été modifiée.
-- Aucun merge de PR ni release n'a été effectué.
-- Les workflows sur le commit `02d101423c6d6eeb38d194ed455504bcfedf5f24` ont réussi :
-  - Windows : build Release, tests xUnit **7/7**, publish self-contained win-x64, compilation Inno Setup, vérification de l'installateur et upload de l'artefact.
-  - Android : tests unitaires/Robolectric, `lintVitalRelease`, assemblage APK debug, SHA-256 et upload de l'artefact.
-  - Supabase Phase 1 : validation syntaxe/sécurité et tests PostgreSQL PGlite/RLS/Storage/sync réussis.
-  - Database & Supabase Security CI : réussi.
-- L'APK CI est un APK **debug**, pas une preuve de signature de production ni un test sur téléphone réel.
-- L'installateur a été compilé et téléversé par CI; son installation et son lancement sur un PC utilisateur restent à tester.
+- `main` n'a pas été modifiée directement.
+- PR #21 est ouverte et mergeable; elle n'est pas fusionnée.
+- PR #1, #2 et #15 ont été fermées comme redondantes ou obsolètes; aucune n'a été fusionnée par cette opération.
+- Le workflow de publication GitHub Release a été sauté sur les builds PR, comme prévu.
+- Le dépôt n'a pas reçu de nouvelle release publique.
 
-### Avertissements CI à traiter
+### Correctifs de PR #21
 
-- Windows NuGet signale `NU1903` sur `SQLitePCLRaw.lib.e_sqlite3 2.1.10`, advisory `GHSA-2m69-gcr7-jv3q` / CVE-2025-6965. Le build réussit, mais cette dépendance native doit être corrigée ou remplacée par une chaîne SQLite non vulnérable avant une livraison finale.
-- Android compile avec un avertissement Kotlin : expression `when` non exhaustive dans `CloudSyncClient.kt` autour de la ligne 748. Le build n'échoue pas, mais le cas null/else doit être traité.
-- Windows affiche aussi `NU1510` pour une référence explicite à `System.Security.Cryptography.ProtectedData` qui peut être retirée.
+- Marque visible REVÊTEMENT dans les métadonnées Windows, la fenêtre d'alerte mono-instance et l'installateur.
+- Nouveau nom de fichier d'installation : `Revetement-Setup-1.0.0.exe`.
+- Les identifiants internes, l'AppId Inno Setup, le dossier de données `CompanyGuard`, l'assembly name et l'Android applicationId restent inchangés pour préserver la compatibilité des installations existantes.
+- `Microsoft.Data.Sqlite` passe de 9.0.4 à 10.0.12. Le build Windows de validation affiche 0 avertissement et 0 erreur, au lieu du signalement SQLite précédent.
+- Le workflow Android vérifie, lors d'un build non-PR, la SHA-256 du certificat de l'APK release contre le certificat permanent du propriétaire.
+- Les artefacts de validation sont conservés sept jours.
+- Le workflow publie désormais les rapports JUnit Android et le nombre exact de tests; la dernière exécution de cette nouvelle étape reste à terminer.
 
-## 2. Vérification Supabase Cloud
+### Résultats CI observés
 
-Projet vérifié : `frmgxhcvtnugbbeubmck` (nom affiché `compny`), état `ACTIVE_HEALTHY`, PostgreSQL 17.
-
-Résultats en lecture seule :
-
-| Contrôle | Résultat |
+| Contrôle | Résultat prouvé |
 |---|---|
-| Tables publiques | 13 présentes |
-| Fonctions publiques | 28 présentes |
-| RLS sur les tables métier | Activée sur les 12 tables métier |
-| `public.schema_migrations` | Présente, RLS désactivée |
-| Historique personnalisé | 5 migrations initiales enregistrées |
-| Bucket `company-documents` | Présent, privé, limite 15 MiB |
-| Migrations Supabase CLI (`supabase_migrations`) | Aucune ligne; le dépôt utilise son propre suivi `public.schema_migrations` |
+| Windows Release build | Réussi, 0 avertissement, 0 erreur |
+| Windows xUnit | 7 réussis, 0 échec, 0 ignoré |
+| Publication Windows self-contained | Réussie |
+| Inno Setup | Installateur REVÊTEMENT généré et taille/hash vérifiés |
+| Android unit/Robolectric | Réussi sur le build PR précédent |
+| Android lintDebug / lintRelease / lintVitalRelease | Réussi sur le build PR précédent |
+| APK debug + release | Générés et signature APK validée sur le build PR précédent |
+| Certificat Android permanent | Pas encore vérifié sur un build non-PR après merge |
+| Signature Authenticode Windows | Non configurée; l'installateur reste non signé et peut déclencher SmartScreen |
+| GitHub Release | Non publiée |
 
-Les cinq migrations enregistrées sont `20261221000100` à `20261221000500`. La migration `20261221000600_security_hardening.sql` n'est pas encore enregistrée dans la base hébergée.
+Les APK produits sur un build PR sont signés par une clé éphémère. Ne pas les utiliser comme installation finale ni comme mise à jour d'un APK signé par la clé permanente.
 
-### Problème critique confirmé
+## 2. État réel de Supabase Cloud
 
-Les privilèges actuellement présents sur `public.schema_migrations` sont :
-- `anon` : pas de SELECT;
-- `authenticated` : SELECT, INSERT, UPDATE et DELETE autorisés;
-- RLS : désactivée.
+Projet : `frmgxhcvtnugbbeubmck`, région `eu-west-1`, PostgreSQL 17.12.0.010, statut `ACTIVE_HEALTHY`.
 
-Cela permet à un compte authentifié d'accéder à l'historique des migrations et de le modifier. La migration 006 active RLS et révoque les privilèges client; elle épingle également le `search_path` des six fonctions signalées et restreint les EXECUTE des RPC/helpers.
+Audit effectué en lecture seule; aucune migration ni modification de données n'a été appliquée.
 
-Le linter Supabase signale également :
-- 22 fonctions SECURITY DEFINER exécutables par authenticated. La majorité sont des RPC métier prévues pour les clients; leurs contrôles d'appartenance/rôle et leur allowlist doivent être vérifiés, plutôt que de révoquer aveuglément ces RPC.
-- 6 fonctions dont le `search_path` doit être épinglé; la migration 006 contient les corrections.
-- Le contrôle de protection contre les mots de passe compromis est désactivé.
-- Deux avertissements de performance RLS sur les politiques du profil.
-- Des clés étrangères sans index couvrant et des index non utilisés (informations de performance, pas des blocages de synchronisation).
+### Historique et objets
 
-**La migration 006 n'a pas été appliquée.** Aucun backup complet restaurable n'a pu être créé ou vérifié via les outils disponibles. Pour cette raison, aucune modification du schéma hébergé n'a été effectuée.
+- `public.schema_migrations` contient les cinq migrations initiales 001–005.
+- Le registre Supabase CLI ne montre que `20261221201412 protect_schema_migrations`.
+- Le dépôt contient les migrations 001–009; l'historique de production n'est donc pas réconcilié.
+- RLS est activée sur `public.schema_migrations`; les privilèges observés sont limités à `postgres` et `service_role`. L'ancien constat indiquant RLS désactivée et accès `authenticated` en écriture n'est plus exact.
+- Certaines colonnes d'approbation et de révocation d'appareils existent déjà, mais les RPC de production sont en retard par rapport au code.
+
+### Blocages de sécurité et synchronisation confirmés
+
+1. `claim_pairing_token` en production marque toujours le nouvel appareil `APPROUVÉ`; elle n'applique pas `companies.require_device_approval`.
+2. `sync_push` en production vérifie l'appareil seulement lorsque `p_device_id` n'est pas NULL; l'appel NULL contourne encore cette vérification.
+3. `sync_pull` en production expose encore une signature à cinq paramètres, tandis que le client Android envoie six paramètres dont `p_device_id`.
+4. Six helpers restent sans `search_path` fixe : `safe_uuid`, `current_user_id`, `epoch_ms`, `normalize_entity_type`, `compute_invoice_totals`, `touch_business_record`.
+5. L'audit signale 22 fonctions `SECURITY DEFINER` exécutables par `authenticated`; elles doivent être examinées individuellement, sans révocation globale aveugle.
+6. Deux avertissements de performance RLS sur les politiques de profil restent à traiter.
+7. La protection contre les mots de passe compromis est désactivée; ne pas demander de mise à niveau payante pour ce point.
+
+Les détails et l'ordre de réconciliation sont documentés dans [SUPABASE_RECONCILIATION_PLAN.md](SUPABASE_RECONCILIATION_PLAN.md).
+
+**Blocage de production :** aucune preuve de restauration complète d'une sauvegarde de production PostgreSQL 17 n'est disponible. Les migrations 006–009 ne doivent pas être appliquées à la base hébergée avant cette preuve et l'autorisation finale du propriétaire.
 
 ## 3. Statut réel des phases
 
-| Phase | Statut actuel | Ce qui est prouvé | Ce qui bloque la clôture |
+| Phase | Statut | Preuve | Ce qui reste |
 |---|---|---|---|
-| 1. Architecture unifiée | **Code/CI validés; clôture opérationnelle en attente** | Windows et Android ciblent le contrat cloud documenté; builds réussis. | Il reste à prouver une connexion réelle des deux clients au même projet et à confirmer l'absence de dépendance opérationnelle à l'ancien serveur. |
-| 2. Fonctions applicatives | **Implémentation/build validés; non clôturée** | Les deux applications compilent; Windows 7/7 tests; tests Android et lint réussis. | Pas encore de test utilisateur exhaustif de chaque écran, bouton, permission, document, facture, notification, sauvegarde et restauration sur appareils réels. |
-| 3. Base, authentification et sécurité | **OUVERTE — blocage critique Cloud** | 13 tables, 28 fonctions, 12 tables métier avec RLS, bucket privé; cinq migrations enregistrées. | Migration 006 absente du Cloud; `schema_migrations` actuellement accessible en écriture aux comptes authenticated; backup/restore réel non vérifié. |
-| 4. Synchronisation multi-appareils | **Logique testée; validation réelle en attente** | Tests PGlite de conflits, idempotence, tombstones, Storage et scénarios deux appareils réussis; les clients arrêtent désormais le pull en cas de payload/attachment invalide. | Pas encore de cycle réel Windows↔Android sur comptes et réseaux distincts, ni de test hors ligne/reconnexion et upload/download de documents sur appareils physiques. |
+| 1. Architecture Windows/Android + Supabase | Code et CI validés; opérationnel non clôturé | Deux clients compilent et ciblent le même projet Cloud | Connexion réelle sur les deux appareils et validation des réseaux distincts |
+| 2. Fonctions applicatives | Implémentation et tests CI partiellement validés | Windows 7/7; Android tests et lint réussis sur PR précédent | Essai réel de chaque écran, bouton, permission, document, facture, rappel, sauvegarde et restauration |
+| 3. Auth, base et sécurité | **OUVERTE — blocage production** | Tables/colonnes présentes, RLS et grants partiellement vérifiés | Réconcilier les migrations, corriger les RPC de production et épingler les six helpers après preuve de restauration |
+| 4. Synchronisation multi-appareils | **OUVERTE — blocage production** | Tests CI locaux/PGlite réussis; code de contrôle appareil présent | Appliquer et vérifier les fonctions serveur, puis tester le flux Windows↔Android réel |
+| 5. Acceptation propriétaire | **EN ATTENTE** | Guide de test préparé | Le propriétaire installe les versions officielles et renvoie les résultats sur PC et téléphone |
 
-## 4. Correctifs récents de synchronisation présents dans la branche
+## 4. Conditions avant publication
 
-- Le client ne choisit plus silencieusement le premier espace de travail lorsqu'un lien existant est invalide ou lorsque plusieurs espaces existent.
-- Un upload de document échoué après une réponse idempotente n'est plus marqué comme synchronisé.
-- Les téléchargements de documents échoués ou dont le hash est invalide font échouer/partiellement échouer le pull; l'horodatage de synchronisation n'est pas avancé comme si tout avait réussi.
-- Les changements distants mal formés ou incomplets arrêtent le pull au lieu d'être ignorés et de faire avancer le curseur.
-- Un test de conflit entre deux appareils couvre la mise à jour concurrente, le rejet d'une version périmée et la propagation d'un tombstone.
+1. Terminer CI sur le dernier commit de PR #21, y compris le nombre exact de tests Android.
+2. Obtenir l'approbation du propriétaire avant de fusionner PR #21.
+3. Après fusion, lancer le workflow sur `main` et vérifier que l'APK release correspond exactement à l'empreinte SHA-256 du certificat permanent.
+4. Vérifier les fichiers et SHA-256 des artefacts Windows/Android.
+5. Ne pas publier de release publique avant l'autorisation explicite du propriétaire.
+6. Prouver une restauration de sauvegarde PostgreSQL 17 sur une instance isolée; ensuite seulement, demander l'autorisation finale d'appliquer les migrations 006–009 en production.
+7. Le propriétaire réalise les essais réels selon le guide de phase 5.
 
-## 5. Conditions de clôture
-
-1. Créer et vérifier une sauvegarde complète restaurable du projet Cloud, sans exposer le mot de passe ni les données privées.
-2. Appliquer la migration 006 via le chemin d'administration contrôlé, puis vérifier RLS/grants, le linter Supabase et les RPC client.
-3. Corriger/mitiger la dépendance SQLite vulnérable Windows et l'avertissement Kotlin.
-4. Relancer toute la CI sur le dernier commit.
-5. Exécuter les tests de phase 5 : installation Windows, installation Android, connexion aux comptes de test, synchronisation bidirectionnelle, hors ligne, conflit, Storage, notifications et restauration.
-6. Ne clôturer les phases 1 à 4 qu'après conservation des preuves de ces contrôles.
-
-Aucune donnée métier de production n'a été modifiée et aucune migration hébergée n'a été appliquée pendant cette vérification.
+**Conclusion :** le packaging REVÊTEMENT est presque prêt côté code, mais la sécurité/synchronisation de la base hébergée et l'acceptation réelle restent des bloqueurs. La version n'est pas encore déclarée finale.
