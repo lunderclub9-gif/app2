@@ -126,7 +126,7 @@ jobs:
             release/windows/Revetement-Setup-1.0.0.exe
             release/windows/Revetement-Setup-1.0.0.exe.sha256
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   build-android:
     name: Build Android APK
@@ -263,7 +263,7 @@ jobs:
             release/android/revetement-android.apk
             release/android/revetement-android.apk.sha256
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   publish-release:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
