@@ -108,6 +108,9 @@ class CompanyGuardRepository(
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
+    // Synchronisation cloud automatique COMPANY GUARD (Supabase)
+    val cloud: CloudSyncClient = CloudSyncClient(context, db, httpClient)
+
     // Observations réactives
     fun observeCompanies(): Flow<List<CompanyEntity>> = db.companyDao().observeAll()
     fun observeUsers(companyId: String): Flow<List<UserAccountEntity>> = db.userAccountDao().observeByCompany(companyId)

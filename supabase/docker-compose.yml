@@ -16,9 +16,11 @@ services:
       POSTGRES_DB: postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./migrations/002_rls_policies.sql:/docker-entrypoint-initdb.d/02-rls.sql:ro
-      - ./migrations/003_storage_and_realtime.sql:/docker-entrypoint-initdb.d/03-storage-realtime.sql:ro
+      - ./migrations/20261221000100_core_schema.sql:/docker-entrypoint-initdb.d/01-core-schema.sql:ro
+      - ./migrations/20261221000200_rbac_helpers.sql:/docker-entrypoint-initdb.d/02-rbac-helpers.sql:ro
+      - ./migrations/20261221000300_rls_policies.sql:/docker-entrypoint-initdb.d/03-rls-policies.sql:ro
+      - ./migrations/20261221000400_storage_policies.sql:/docker-entrypoint-initdb.d/04-storage-policies.sql:ro
+      - ./migrations/20261221000500_rpc_functions.sql:/docker-entrypoint-initdb.d/05-rpc-functions.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s

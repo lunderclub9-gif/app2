@@ -27,3 +27,11 @@ windows/**/bin/
 windows/**/obj/
 release/android/*.apk
 release/windows/*.exe
+node_modules/
+supabase/.env
+supabase/.branches/
+supabase/.temp/
+
+# Outils / builds locaux
+supabase/tools/node_modules/
+.dotnet/

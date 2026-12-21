@@ -1,0 +1,810 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import com.example.config.CloudConfig
+import com.example.data.local.*
+import com.example.security.SecurityManager
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+data class CloudConnectionOutcome(
+    val connected: Boolean,
+    val message: String,
+    val pendingApproval: Boolean = false
+)
+
+data class CloudSyncOutcome(
+    val success: Boolean,
+    val pushed: Int,
+    val pulled: Int,
+    val conflicts: Int,
+    val failed: Int,
+    val message: String,
+    val syncedAt: Long? = null
+)
+
+data class CloudLink(
+    val localCompanyId: String,
+    val cloudCompanyId: String,
+    val role: String = "LECTEUR",
+    val deviceId: String = "",
+    val cursorAt: Long = 0L,
+    val cursorType: String = "",
+    val cursorId: String = ""
+)
+
+private data class CloudSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtMs: Long,
+    val userId: String,
+    val email: String
+)
+
+private data class HttpOutcome(
+    val ok: Boolean,
+    val status: Int,
+    val body: String,
+    val error: String
+)
+
+/**
+ * Connexion automatique et synchronisation bidirectionnelle avec Supabase (Android).
+ * - Jetons conservés chiffrés via Android Keystore (jamais en clair).
+ * - L'entreprise locale est associée une seule fois à une entreprise cloud.
+ * - La file locale sync_outbox reste la source de vérité hors ligne : rien n'est perdu sans réseau.
+ */
+class CloudSyncClient(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val http: OkHttpClient
+) {
+    private val sessionPrefs = context.getSharedPreferences("cg_cloud_session", Context.MODE_PRIVATE)
+    private val linksPrefs = context.getSharedPreferences("cg_cloud_links", Context.MODE_PRIVATE)
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    // ===================== Session =====================
+
+    fun hasStoredSession(): Boolean = loadSession() != null
+
+    private fun loadSession(): CloudSession? {
+        val encrypted = sessionPrefs.getString("session_v1", null) ?: return null
+        val raw = SecurityManager.decryptWithKeystore(encrypted) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            val access = o.optString("accessToken")
+            val refresh = o.optString("refreshToken")
+            if (access.isBlank() || refresh.isBlank()) null
+            else CloudSession(access, refresh, o.optLong("expiresAtMs"), o.optString("userId"), o.optString("email"))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveSession(session: CloudSession) {
+        try {
+            val json = JSONObject()
+                .put("accessToken", session.accessToken)
+                .put("refreshToken", session.refreshToken)
+                .put("expiresAtMs", session.expiresAtMs)
+                .put("userId", session.userId)
+                .put("email", session.email)
+                .toString()
+            sessionPrefs.edit().putString("session_v1", SecurityManager.encryptWithKeystore(json)).apply()
+        } catch (_: Exception) {
+            // Ne jamais bloquer l'application si l'écriture échoue.
+        }
+    }
+
+    private fun clearSession() = sessionPrefs.edit().remove("session_v1").apply()
+
+    // ===================== Liens entreprise locale <-> cloud =====================
+
+    fun getLink(localCompanyId: String): CloudLink? {
+        return try {
+            val all = JSONObject(linksPrefs.getString("links_v1", "{}") ?: "{}")
+            val o = all.optJSONObject(localCompanyId) ?: return null
+            CloudLink(
+                localCompanyId = localCompanyId,
+                cloudCompanyId = o.optString("cloudCompanyId"),
+                role = o.optString("role", "LECTEUR"),
+                deviceId = o.optString("deviceId"),
+                cursorAt = o.optLong("cursorAt", 0L),
+                cursorType = o.optString("cursorType"),
+                cursorId = o.optString("cursorId")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveLink(link: CloudLink) {
+        try {
+            val all = JSONObject(linksPrefs.getString("links_v1", "{}") ?: "{}")
+            all.put(
+                link.localCompanyId,
+                JSONObject()
+                    .put("cloudCompanyId", link.cloudCompanyId)
+                    .put("role", link.role)
+                    .put("deviceId", link.deviceId)
+                    .put("cursorAt", link.cursorAt)
+                    .put("cursorType", link.cursorType)
+                    .put("cursorId", link.cursorId)
+            )
+            linksPrefs.edit().putString("links_v1", all.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    // ===================== HTTP de base =====================
+
+    private fun execute(req: Request): HttpOutcome {
+        return try {
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) HttpOutcome(true, resp.code, raw, "")
+                else HttpOutcome(false, resp.code, raw, extractError(raw, resp.code))
+            }
+        } catch (e: Exception) {
+            HttpOutcome(false, 0, "", "Connexion perdue : ${e.localizedMessage ?: "réseau indisponible"}")
+        }
+    }
+
+    private fun extractError(body: String, status: Int): String {
+        try {
+            val o = JSONObject(body)
+            for (key in listOf("error_description", "msg", "message", "error")) {
+                val v = o.optString(key)
+                if (v.isNotBlank()) return v
+            }
+        } catch (_: Exception) {
+        }
+        return "Erreur serveur (HTTP $status)."
+    }
+
+    private fun authPost(path: String, body: JSONObject, accessToken: String? = null): HttpOutcome {
+        val builder = Request.Builder()
+            .url("${CloudConfig.authBase}$path")
+            .header("apikey", CloudConfig.publishableKey)
+            .header("Authorization", "Bearer ${accessToken ?: CloudConfig.publishableKey}")
+            .post(body.toString().toRequestBody(jsonMedia))
+        return execute(builder.build())
+    }
+
+    private fun rpc(functionName: String, body: JSONObject, token: String): HttpOutcome {
+        val req = Request.Builder()
+            .url("${CloudConfig.restBase}/rpc/$functionName")
+            .header("apikey", CloudConfig.publishableKey)
+            .header("Authorization", "Bearer $token")
+            .post(body.toString().toRequestBody(jsonMedia))
+            .build()
+        return execute(req)
+    }
+
+    private fun parseSession(o: JSONObject): CloudSession? {
+        val access = o.optString("access_token")
+        val refresh = o.optString("refresh_token")
+        if (access.isBlank() || refresh.isBlank()) return null
+        val expiresIn = o.optLong("expires_in", 3600L)
+        val user = o.optJSONObject("user")
+        return CloudSession(
+            accessToken = access,
+            refreshToken = refresh,
+            expiresAtMs = System.currentTimeMillis() + expiresIn * 1000L - 30_000L,
+            userId = user?.optString("id").orEmpty(),
+            email = user?.optString("email").orEmpty()
+        )
+    }
+
+    private suspend fun ensureSession(
+        email: String,
+        password: String?,
+        fullName: String,
+        allowSignUp: Boolean
+    ): Pair<CloudSession?, String> {
+        val existing = loadSession()
+        if (existing != null && existing.expiresAtMs > System.currentTimeMillis() + 5000L) {
+            return existing to ""
+        }
+        if (existing != null) {
+            val refreshed = authPost(
+                "/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", existing.refreshToken)
+            )
+            if (refreshed.ok) {
+                val parsed = try { parseSession(JSONObject(refreshed.body)) } catch (_: Exception) { null }
+                if (parsed != null) {
+                    saveSession(parsed)
+                    return parsed to ""
+                }
+            }
+        }
+        if (email.isBlank() || password.isNullOrEmpty()) {
+            return null to "Session cloud expirée. Reconnectez-vous à l'application."
+        }
+        val signIn = authPost(
+            "/token?grant_type=password",
+            JSONObject().put("email", email.trim().lowercase()).put("password", password)
+        )
+        if (signIn.ok) {
+            val parsed = try { parseSession(JSONObject(signIn.body)) } catch (_: Exception) { null }
+            if (parsed != null) {
+                saveSession(parsed)
+                return parsed to ""
+            }
+        }
+        if (allowSignUp) {
+            val signUp = authPost(
+                "/signup",
+                JSONObject()
+                    .put("email", email.trim().lowercase())
+                    .put("password", password)
+                    .put("data", JSONObject().put("full_name", fullName))
+            )
+            if (signUp.ok) {
+                val parsed = try { parseSession(JSONObject(signUp.body)) } catch (_: Exception) { null }
+                if (parsed != null) {
+                    saveSession(parsed)
+                    return parsed to ""
+                }
+                return null to "Compte créé. Confirmez votre adresse e-mail (lien reçu par e-mail), puis reconnectez-vous pour activer la synchronisation."
+            }
+            return null to "Connexion cloud impossible : ${signUp.error}"
+        }
+        return null to "Connexion cloud impossible : ${signIn.error.ifBlank { "identifiants refusés" }}"
+    }
+
+    // ===================== Connexion automatique =====================
+
+    suspend fun connect(
+        localCompany: CompanyEntity,
+        user: UserAccountEntity,
+        password: String?,
+        allowSignUp: Boolean
+    ): CloudConnectionOutcome {
+        val (session, sessionError) = ensureSession(user.email, password, user.fullName, allowSignUp)
+        if (session == null) return CloudConnectionOutcome(false, sessionError)
+
+        var workspacesOutcome = fetchWorkspaces(session.accessToken)
+        if (!workspacesOutcome.ok) return CloudConnectionOutcome(false, workspacesOutcome.error)
+        val existingLink = getLink(localCompany.id)
+        if (workspacesOutcome.items.isEmpty()) {
+            val created = rpc(
+                "create_company",
+                JSONObject()
+                    .put("p_name", localCompany.name)
+                    .put("p_owner_name", user.fullName)
+                    .put("p_sector", localCompany.sector)
+                    .put("p_currency", localCompany.currency)
+                    .put("p_vat_rate", localCompany.defaultVatRate),
+                session.accessToken
+            )
+            if (!created.ok) return CloudConnectionOutcome(false, "Création de l'espace cloud impossible : ${created.error}")
+            workspacesOutcome = fetchWorkspaces(session.accessToken)
+            if (!workspacesOutcome.ok || workspacesOutcome.items.isEmpty()) {
+                return CloudConnectionOutcome(false, "Espace cloud introuvable après création.")
+            }
+        }
+        val chosen = workspacesOutcome.items.firstOrNull { it.first == existingLink?.cloudCompanyId }
+            ?: workspacesOutcome.items.first()
+        val deviceId = existingLink?.deviceId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val link = CloudLink(
+            localCompanyId = localCompany.id,
+            cloudCompanyId = chosen.first,
+            role = chosen.third,
+            deviceId = deviceId,
+            cursorAt = existingLink?.cursorAt ?: 0L,
+            cursorType = existingLink?.cursorType ?: "",
+            cursorId = existingLink?.cursorId ?: ""
+        )
+        saveLink(link)
+
+        val reg = rpc(
+            "register_device",
+            JSONObject()
+                .put("p_company_id", chosen.first)
+                .put("p_device_id", deviceId)
+                .put("p_device_name", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
+                .put("p_platform", "ANDROID"),
+            session.accessToken
+        )
+        if (!reg.ok) return CloudConnectionOutcome(false, "Appareil refusé : ${reg.error}")
+        val approval = try {
+            JSONArray(reg.body).optJSONObject(0)?.optString("approval_status") ?: "APPROUVÉ"
+        } catch (_: Exception) {
+            "APPROUVÉ"
+        }
+        if (approval == "EN_ATTENTE") {
+            return CloudConnectionOutcome(false, "Cet appareil attend l'approbation d'un administrateur.", pendingApproval = true)
+        }
+        return CloudConnectionOutcome(true, "Connecté à l'espace « ${chosen.second} » (${chosen.third}).")
+    }
+
+    private data class WorkspacesOutcome(
+        val ok: Boolean,
+        val items: List<Triple<String, String, String>>,
+        val error: String
+    )
+
+    private fun fetchWorkspaces(token: String): WorkspacesOutcome {
+        val res = rpc("get_my_workspaces", JSONObject(), token)
+        if (!res.ok) return WorkspacesOutcome(false, emptyList(), res.error)
+        val items = mutableListOf<Triple<String, String, String>>()
+        try {
+            val arr = JSONArray(res.body)
+            for (i in 0 until arr.length()) {
+                val w = arr.optJSONObject(i) ?: continue
+                val cid = w.optString("company_id")
+                if (cid.isNotBlank()) {
+                    items.add(Triple(cid, w.optString("name"), w.optString("role", "LECTEUR")))
+                }
+            }
+        } catch (_: Exception) {
+            return WorkspacesOutcome(false, emptyList(), "Réponse serveur illisible.")
+        }
+        return WorkspacesOutcome(true, items, "")
+    }
+
+    // ===================== Synchronisation bidirectionnelle =====================
+
+    suspend fun sync(companyId: String): CloudSyncOutcome {
+        val link = getLink(companyId)
+            ?: return CloudSyncOutcome(false, 0, 0, 0, 0, "Espace non encore associé au cloud. Reconnectez-vous.")
+        var session = loadSession()
+            ?: return CloudSyncOutcome(false, 0, 0, 0, 0, "Session expirée. Reconnectez-vous à l'application.")
+        if (session.expiresAtMs <= System.currentTimeMillis() + 5000L) {
+            val refreshed = authPost(
+                "/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", session.refreshToken)
+            )
+            val parsed = try { parseSession(JSONObject(refreshed.body)) } catch (_: Exception) { null }
+            if (!refreshed.ok || parsed == null) {
+                return CloudSyncOutcome(false, 0, 0, 0, 0, "Connexion perdue. Mode hors ligne actif.")
+            }
+            saveSession(parsed)
+            session = parsed
+        }
+        val token = session.accessToken
+        var pushed = 0
+        var conflicts = 0
+        var failed = 0
+        var pulled = 0
+
+        // ----- 1) Push des opérations locales en attente -----
+        for (batch in 0 until 10) {
+            val pending = db.syncDao().getAllOutboxSnapshot(companyId)
+                .filter { it.status == "EN_ATTENTE" || it.status == "ÉCHEC" }
+                .take(200)
+            if (pending.isEmpty()) break
+            val ops = JSONArray()
+            pending.forEach { op ->
+                ops.put(
+                    JSONObject()
+                        .put("id", op.id)
+                        .put("entityType", normalizeEntityType(op.entityType))
+                        .put("entityId", op.entityId)
+                        .put("operation", op.operation)
+                        .put("idempotencyKey", op.idempotencyKey)
+                        .put("payload", try { JSONObject(op.payloadJson) } catch (_: Exception) { JSONObject() })
+                )
+            }
+            val pushRes = rpc(
+                "sync_push",
+                JSONObject()
+                    .put("p_company_id", link.cloudCompanyId)
+                    .put("p_device_id", link.deviceId)
+                    .put("p_operations", ops),
+                token
+            )
+            if (!pushRes.ok) {
+                return CloudSyncOutcome(
+                    false, pushed, pulled, conflicts, failed + pending.size,
+                    "Connexion perdue pendant l'envoi : ${pushRes.error} Vos modifications restent en attente."
+                )
+            }
+            val results = try { JSONObject(pushRes.body).optJSONArray("results") ?: JSONArray() } catch (_: Exception) { JSONArray() }
+            val byId = pending.associateBy { it.id }
+            for (i in 0 until results.length()) {
+                val r = results.optJSONObject(i) ?: continue
+                val op = byId[r.optString("id")] ?: continue
+                when (r.optString("status")) {
+                    "APPLIED" -> {
+                        if (normalizeEntityType(op.entityType) == "DOCUMENT") {
+                            val docErr = uploadDocument(companyId, link, token, op)
+                            if (docErr == null) {
+                                db.syncDao().insertOutbox(op.copy(status = "SYNCHRONISÉ", attempts = op.attempts + 1, lastError = ""))
+                                pushed++
+                            } else {
+                                db.syncDao().insertOutbox(op.copy(status = "ÉCHEC", attempts = op.attempts + 1, lastError = docErr))
+                                failed++
+                            }
+                        } else {
+                            db.syncDao().insertOutbox(op.copy(status = "SYNCHRONISÉ", attempts = op.attempts + 1, lastError = ""))
+                            pushed++
+                        }
+                    }
+                    "DUPLICATE" -> {
+                        if (normalizeEntityType(op.entityType) == "DOCUMENT") uploadDocument(companyId, link, token, op)
+                        db.syncDao().insertOutbox(op.copy(status = "SYNCHRONISÉ", attempts = op.attempts + 1, lastError = ""))
+                        pushed++
+                    }
+                    "CONFLICT" -> {
+                        db.syncDao().insertOutbox(op.copy(status = "CONFLIT", attempts = op.attempts + 1, lastError = r.optString("message", "Conflit de version")))
+                        db.syncDao().upsertConflict(
+                            SyncConflictEntity(
+                                id = com.example.util.Formatters.newUuid(),
+                                companyId = companyId,
+                                entityType = r.optString("entityType").ifBlank { op.entityType },
+                                entityId = r.optString("entityId").ifBlank { op.entityId },
+                                recordTitle = "${op.entityType} (${op.entityId.take(8)})",
+                                localSummary = op.payloadJson.take(180),
+                                serverSummary = r.optString("message", "Version serveur plus récente"),
+                                resolved = false
+                            )
+                        )
+                        conflicts++
+                    }
+                    else -> {
+                        db.syncDao().insertOutbox(op.copy(status = "ÉCHEC", attempts = op.attempts + 1, lastError = r.optString("message", "Rejeté par le serveur")))
+                        failed++
+                    }
+                }
+            }
+        }
+
+        // Entités avec une modification locale non résolue : ne jamais les écraser lors du pull.
+        val pendingEntityIds = db.syncDao().getAllOutboxSnapshot(companyId)
+            .filter { it.status == "EN_ATTENTE" || it.status == "ÉCHEC" || it.status == "CONFLIT" }
+            .map { it.entityId }
+            .toSet()
+
+        // ----- 2) Pull des changements distants et application locale -----
+        var cursorAt = link.cursorAt
+        var cursorType = link.cursorType
+        var cursorId = link.cursorId
+        var currentLink = link
+        for (page in 0 until 50) {
+            val pullRes = rpc(
+                "sync_pull",
+                JSONObject()
+                    .put("p_company_id", link.cloudCompanyId)
+                    .put("p_since", cursorAt)
+                    .put("p_since_type", cursorType)
+                    .put("p_since_id", cursorId)
+                    .put("p_limit", 200),
+                token
+            )
+            if (!pullRes.ok) {
+                return CloudSyncOutcome(false, pushed, pulled, conflicts, failed, "Envoi OK ($pushed), mais réception interrompue : ${pullRes.error}")
+            }
+            val body = try { JSONObject(pullRes.body) } catch (_: Exception) { break }
+            val changes = body.optJSONArray("changes") ?: JSONArray()
+            for (i in 0 until changes.length()) {
+                val change = changes.optJSONObject(i) ?: continue
+                val entityType = change.optString("entityType")
+                val id = change.optString("id")
+                if (entityType.isBlank() || id.isBlank()) continue
+                if (pendingEntityIds.contains(id)) continue
+                val payload = change.optJSONObject("payload") ?: continue
+                val version = change.optInt("version", 1)
+                val isDeleted = change.optBoolean("isDeleted", false)
+                val deletedAt = if (change.has("deletedAt") && !change.isNull("deletedAt")) change.optLong("deletedAt") else null
+                val updatedAt = change.optLong("updatedAt", System.currentTimeMillis())
+                if (applyRemoteChange(companyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt)) pulled++
+            }
+            val next = body.optJSONObject("nextCursor")
+            if (next != null) {
+                cursorAt = next.optLong("updatedAt", cursorAt)
+                cursorType = next.optString("entityType", cursorType)
+                cursorId = next.optString("id", cursorId)
+            }
+            currentLink = currentLink.copy(cursorAt = cursorAt, cursorType = cursorType, cursorId = cursorId)
+            saveLink(currentLink)
+            if (!body.optBoolean("hasMore", false)) break
+        }
+
+        // ----- 3) Documents : téléchargement des pièces manquantes -----
+        val docsRes = execute(
+            Request.Builder()
+                .url("${CloudConfig.restBase}/documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&order=created_at.desc&limit=500")
+                .header("apikey", CloudConfig.publishableKey)
+                .header("Authorization", "Bearer $token")
+                .get().build()
+        )
+        if (docsRes.ok) {
+            try {
+                val arr = JSONArray(docsRes.body)
+                val localDocs = db.documentDao().getAllSnapshot(companyId).associateBy { it.id }
+                val dir = File(context.filesDir, "documents/$companyId").apply { mkdirs() }
+                for (i in 0 until arr.length()) {
+                    val d = arr.optJSONObject(i) ?: continue
+                    val id = d.optString("id")
+                    if (id.isBlank()) continue
+                    val existing = localDocs[id]
+                    if (existing != null && existing.localPath.isNotBlank() && File(existing.localPath).exists()) continue
+                    val storagePath = d.optString("storage_path")
+                    if (storagePath.isBlank()) continue
+                    val fileName = d.optString("file_name", "document").ifBlank { "document" }
+                    val hash = d.optString("sha256_hash")
+                    val rawBytes = downloadBytes(storagePath, token) ?: continue
+                    if (hash.isNotBlank() && !SecurityManager.sha256Hex(rawBytes).equals(hash, ignoreCase = true)) continue
+                    val safeName = fileName.map { ch -> if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_' }.joinToString("")
+                    val dest = File(dir, "${id}_$safeName")
+                    if (!dest.canonicalPath.startsWith(dir.canonicalPath + File.separator)) continue
+                    FileOutputStream(dest).use { it.write(rawBytes) }
+                    val created = d.optLong("created_at", System.currentTimeMillis())
+                    db.documentDao().upsert(
+                        DocAttachmentEntity(
+                            id = id,
+                            companyId = companyId,
+                            title = d.optString("title", fileName).ifBlank { fileName },
+                            fileName = fileName,
+                            fileType = d.optString("file_type", "UNKNOWN").ifBlank { "UNKNOWN" },
+                            category = "Administratif",
+                            linkedEntityType = "GÉNÉRAL",
+                            linkedEntityName = "",
+                            sizeBytes = rawBytes.size.toLong(),
+                            localPath = dest.absolutePath,
+                            sha256Hash = hash,
+                            version = 1,
+                            syncState = SyncStates.SYNCED,
+                            isDeleted = false,
+                            deletedAt = null,
+                            createdAt = created
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+                // Le téléchargement des pièces jointes sera retenté à la prochaine synchronisation.
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        logCloudAudit(companyId, "Synchronisation cloud", "Envoyé: $pushed, Reçu: $pulled, Conflits: $conflicts, Échecs: $failed")
+        val msg = "Synchronisation terminée : $pushed envoyé(s), $conflicts conflit(s), $pulled reçu(s)."
+        return CloudSyncOutcome(failed == 0, pushed, pulled, conflicts, failed, msg, if (failed == 0) now else null)
+    }
+
+    private suspend fun logCloudAudit(companyId: String, action: String, label: String) {
+        try {
+            db.auditDao().insert(
+                AuditLogEntity(
+                    id = com.example.util.Formatters.newUuid(),
+                    companyId = companyId,
+                    actorName = "Système",
+                    module = "SYNC",
+                    action = action,
+                    targetLabel = label
+                )
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun downloadBytes(objectPath: String, token: String): ByteArray? {
+        return try {
+            val req = Request.Builder()
+                .url("${CloudConfig.storageBase}/object/authenticated/${CloudConfig.documentsBucket}/${escapePath(objectPath)}")
+                .header("apikey", CloudConfig.publishableKey)
+                .header("Authorization", "Bearer $token")
+                .get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else resp.body?.bytes()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun uploadDocument(companyId: String, link: CloudLink, token: String, op: SyncOutboxEntity): String? {
+        return try {
+            val doc = db.documentDao().getAllSnapshot(companyId).firstOrNull { it.id == op.entityId }
+                ?: return "Document local introuvable."
+            if (doc.localPath.isBlank()) return "Fichier local introuvable."
+            val file = File(doc.localPath)
+            if (!file.exists()) return "Fichier local introuvable."
+            val bytes = file.readBytes()
+            val sha = SecurityManager.sha256Hex(bytes)
+            if (doc.sha256Hash.isNotBlank() && !sha.equals(doc.sha256Hash, ignoreCase = true)) {
+                return "Empreinte SHA-256 locale non conforme."
+            }
+            val safeName = doc.fileName.map { ch -> if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_' }.joinToString("")
+            val objectPath = "${link.cloudCompanyId}/${doc.id}_$safeName"
+            val upload = execute(
+                Request.Builder()
+                    .url("${CloudConfig.storageBase}/object/${CloudConfig.documentsBucket}/${escapePath(objectPath)}")
+                    .header("apikey", CloudConfig.publishableKey)
+                    .header("Authorization", "Bearer $token")
+                    .header("x-upsert", "true")
+                    .post(bytes.toRequestBody(contentTypeFor(doc.fileType).toMediaType()))
+                    .build()
+            )
+            if (!upload.ok) return upload.error
+            val reg = rpc(
+                "register_document",
+                JSONObject()
+                    .put("p_id", doc.id)
+                    .put("p_company_id", link.cloudCompanyId)
+                    .put("p_title", doc.title)
+                    .put("p_file_name", doc.fileName)
+                    .put("p_file_type", doc.fileType)
+                    .put("p_size_bytes", bytes.size.toLong())
+                    .put("p_sha256_hash", sha)
+                    .put("p_storage_path", objectPath),
+                token
+            )
+            if (!reg.ok && !reg.error.contains("duplicate key", ignoreCase = true) && !reg.error.contains("existe déjà", ignoreCase = true)) {
+                return reg.error
+            }
+            null
+        } catch (e: Exception) {
+            e.localizedMessage ?: "Échec du téléversement."
+        }
+    }
+
+    private fun escapePath(path: String): String =
+        path.split('/').filter { it.isNotEmpty() }.joinToString("/") { Uri.encode(it) }
+
+    private fun contentTypeFor(fileType: String): String = when (fileType.uppercase()) {
+        "PDF" -> "application/pdf"
+        "PNG" -> "image/png"
+        "JPEG" -> "image/jpeg"
+        "DOCX" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "XLSX" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "TXT" -> "text/plain"
+        "CSV" -> "text/csv"
+        else -> "application/octet-stream"
+    }
+
+    private fun normalizeEntityType(raw: String): String = when (raw.trim().uppercase()) {
+        "EMPLOYÉ" -> "EMPLOYEE"
+        "VÉHICULE" -> "VEHICLE"
+        "ÉQUIPEMENT" -> "EQUIPMENT"
+        "CONTRAT" -> "CONTRACT"
+        "TÂCHE" -> "TASK"
+        "RENDEZ-VOUS" -> "APPOINTMENT"
+        "FACTURE" -> "INVOICE"
+        else -> raw.trim().uppercase()
+    }
+
+    // ===================== Application locale des changements distants =====================
+
+    private fun JSONObject.str(name: String, def: String = ""): String {
+        if (!has(name) || isNull(name)) return def
+        return optString(name, def)
+    }
+
+    private fun JSONObject.longOrNull(name: String): Long? {
+        if (!has(name) || isNull(name)) return null
+        val v = opt(name)
+        return when (v) {
+            is Number -> v.toLong()
+            is String -> v.toLongOrNull()
+            else -> null
+        }
+    }
+
+    private suspend fun applyRemoteChange(
+        companyId: String,
+        entityType: String,
+        entityId: String,
+        p: JSONObject,
+        version: Int,
+        isDeleted: Boolean,
+        deletedAt: Long?,
+        updatedAt: Long
+    ): Boolean {
+        when (normalizeEntityType(entityType)) {
+            "EMPLOYEE" -> db.employeeDao().upsert(
+                EmployeeEntity(
+                    id = entityId, companyId = companyId,
+                    fullName = p.str("fullName"), jobTitle = p.str("jobTitle"),
+                    department = p.str("department", "Opérations"), phone = p.str("phone"), email = p.str("email"),
+                    contractType = p.str("contractType", "CDI"), status = p.str("status", "ACTIF"),
+                    documentExpiryAt = p.longOrNull("documentExpiryAt"), notes = p.str("notes"),
+                    version = version, syncState = SyncStates.SYNCED, isDeleted = isDeleted, deletedAt = deletedAt,
+                    createdAt = p.optLong("createdAt", updatedAt), updatedAt = updatedAt
+                )
+            )
+            "VEHICLE" -> db.vehicleDao().upsert(
+                VehicleEntity(
+                    id = entityId, companyId = companyId,
+                    registrationNumber = p.str("registrationNumber"), brand = p.str("brand"), model = p.str("model"),
+                    year = p.optInt("year", 2024), mileageKm = p.optInt("mileageKm"),
+                    assignedEmployee = p.str("assignedEmployee"), status = p.str("status", "OPÉRATIONNEL"),
+                    insuranceExpiryAt = p.longOrNull("insuranceExpiryAt"), inspectionExpiryAt = p.longOrNull("inspectionExpiryAt"),
+                    nextMaintenanceAt = p.longOrNull("nextMaintenanceAt"), totalExpenses = p.optDouble("totalExpenses", 0.0),
+                    notes = p.str("notes"), version = version, syncState = SyncStates.SYNCED,
+                    isDeleted = isDeleted, deletedAt = deletedAt, updatedAt = updatedAt
+                )
+            )
+            "EQUIPMENT" -> db.equipmentDao().upsert(
+                EquipmentEntity(
+                    id = entityId, companyId = companyId, name = p.str("name"), category = p.str("category", "Général"),
+                    serialNumber = p.str("serialNumber"), location = p.str("location"),
+                    assignedEmployee = p.str("assignedEmployee"), conditionStatus = p.str("conditionStatus", "BON ÉTAT"),
+                    nextMaintenanceAt = p.longOrNull("nextMaintenanceAt"), notes = p.str("notes"),
+                    version = version, syncState = SyncStates.SYNCED, isDeleted = isDeleted, deletedAt = deletedAt,
+                    updatedAt = updatedAt
+                )
+            )
+            "CONTRACT" -> db.contractDao().upsert(
+                ContractEntity(
+                    id = entityId, companyId = companyId, title = p.str("title"), partyName = p.str("partyName"),
+                    contractType = p.str("contractType", "CLIENT"), startDateAt = p.optLong("startDateAt", updatedAt),
+                    endDateAt = p.longOrNull("endDateAt"), autoRenew = p.optBoolean("autoRenew", false),
+                    status = p.str("status", "ACTIF"), valueAmount = p.optDouble("valueAmount", 0.0), notes = p.str("notes"),
+                    version = version, syncState = SyncStates.SYNCED, isDeleted = isDeleted, deletedAt = deletedAt,
+                    updatedAt = updatedAt
+                )
+            )
+            "DOCUMENT" -> {
+                val existingPath = db.documentDao().getAllSnapshot(companyId).firstOrNull { it.id == entityId }?.localPath ?: ""
+                val fileName = p.str("fileName", "document").ifBlank { "document" }
+                db.documentDao().upsert(
+                    DocAttachmentEntity(
+                        id = entityId, companyId = companyId, title = p.str("title", fileName).ifBlank { fileName },
+                        fileName = fileName, fileType = p.str("fileType", "UNKNOWN").ifBlank { "UNKNOWN" },
+                        category = p.str("category", "Administratif"), linkedEntityType = p.str("linkedEntityType", "GÉNÉRAL"),
+                        linkedEntityName = p.str("linkedEntityName"), sizeBytes = p.optLong("sizeBytes", 0L),
+                        localPath = existingPath, sha256Hash = p.str("sha256Hash"), version = version,
+                        syncState = SyncStates.SYNCED, isDeleted = isDeleted, deletedAt = deletedAt,
+                        createdAt = p.optLong("createdAt", updatedAt)
+                    )
+                )
+            }
+            "TASK" -> db.taskDao().upsert(
+                TaskEntity(
+                    id = entityId, companyId = companyId, title = p.str("title"), description = p.str("description"),
+                    assigneeName = p.str("assigneeName"), priority = p.str("priority", "NORMALE"),
+                    status = p.str("status", "À FAIRE"), dueDateAt = p.longOrNull("dueDateAt"),
+                    version = version, syncState = SyncStates.SYNCED, isDeleted = isDeleted, deletedAt = deletedAt,
+                    updatedAt = updatedAt
+                )
+            )
+            "APPOINTMENT" -> db.appointmentDao().upsert(
+                AppointmentEntity(
+                    id = entityId, companyId = companyId, title = p.str("title"), location = p.str("location"),
+                    assignedEmployee = p.str("assignedEmployee"), startsAt = p.optLong("startsAt", updatedAt),
+                    durationMinutes = p.optInt("durationMinutes", 60), recurrence = p.str("recurrence", "AUCUNE"),
+                    notes = p.str("notes"), version = version, syncState = SyncStates.SYNCED,
+                    isDeleted = isDeleted, deletedAt = deletedAt, updatedAt = updatedAt
+                )
+            )
+            "STOCK" -> db.stockDao().upsertItem(
+                StockItemEntity(
+                    id = entityId, companyId = companyId, name = p.str("name"), sku = p.str("sku"),
+                    category = p.str("category", "Général"), unit = p.str("unit", "unité"),
+                    quantity = p.optDouble("quantity", 0.0), minThreshold = p.optDouble("minThreshold", 5.0),
+                    location = p.str("location", "Dépôt principal"), supplierName = p.str("supplierName"),
+                    unitPrice = p.optDouble("unitPrice", 0.0), version = version, syncState = SyncStates.SYNCED,
+                    isDeleted = isDeleted, deletedAt = deletedAt, updatedAt = updatedAt
+                )
+            )
+            "INVOICE" -> db.invoiceDao().upsert(
+                InvoiceEntity(
+                    id = entityId, companyId = companyId, invoiceNumber = p.str("invoiceNumber"),
+                    customerName = p.str("customerName"), itemsSummary = p.str("itemsSummary"),
+                    subtotalHt = p.optDouble("subtotalHt", 0.0), discountPercent = p.optDouble("discountPercent", 0.0),
+                    vatRatePercent = p.optDouble("vatRatePercent", 19.0), vatAmount = p.optDouble("vatAmount", 0.0),
+                    totalTtc = p.optDouble("totalTtc", 0.0), currency = p.str("currency", "DZD"),
+                    status = p.str("status", "EN ATTENTE"), issueDateAt = p.optLong("issueDateAt", updatedAt),
+                    dueDateAt = p.longOrNull("dueDateAt"), paidAt = p.longOrNull("paidAt"),
+                    version = version, syncState = SyncStates.SYNCED, isDeleted = isDeleted, deletedAt = deletedAt,
+                    updatedAt = updatedAt
+                )
+            )
+            else -> return false
+        }
+        return true
+    }
+}

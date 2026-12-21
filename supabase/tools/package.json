@@ -1,0 +1,13 @@
+{
+  "name": "company-guard-supabase-tools",
+  "private": true,
+  "type": "module",
+  "description": "Outils d'administration COMPANY GUARD : déploiement des migrations Supabase et vérification en lecture seule.",
+  "scripts": {
+    "verify": "node deploy.mjs --verify",
+    "deploy": "node deploy.mjs"
+  },
+  "dependencies": {
+    "pg": "8.13.1"
+  }
+}

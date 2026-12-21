@@ -1,0 +1,56 @@
+name: Supabase Phase 1 Migrations CI
+
+on:
+  push:
+    branches: ["feature/**", "release/**", "main"]
+    paths:
+      - "supabase/**"
+      - "docs/SUPABASE_PHASE1.md"
+      - ".github/workflows/supabase-phase1-ci.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "supabase/**"
+      - "docs/SUPABASE_PHASE1.md"
+      - ".github/workflows/supabase-phase1-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  postgres-migrations-tests:
+    name: Migrations PostgreSQL + RLS + Storage (PGlite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: supabase/tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: supabase/tests/package-lock.json
+      - name: Install test dependency (PGlite)
+        run: npm ci
+      - name: Run PostgreSQL tenant isolation, RBAC, Storage and sync tests
+        run: npm test
+
+  sanity-checks:
+    name: Sécurité et syntaxe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate backup/restore scripts
+        run: |
+          bash -n supabase/scripts/backup.sh
+          bash -n supabase/scripts/restore.sh
+      - name: Check no real secrets committed
+        run: |
+          ! grep -rnE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|service_role\\s*[:=]\\s*eyJ|sb_secret_[A-Za-z0-9_-]{10,}|SUPABASE_SERVICE_ROLE_KEY\\s*=\\s*[A-Za-z0-9]" supabase/ docs/SUPABASE_PHASE1.md app/src/ windows/ server/
+      - name: Check migrations do not reference the old untested files
+        run: |
+          test ! -e supabase/migrations/001_initial_schema.sql
+          test ! -e supabase/migrations/002_rls_policies.sql
+          test ! -e supabase/migrations/003_storage_and_realtime.sql
+          ls supabase/migrations/*.sql | wc -l
+      - name: Validate existing Node server tests still pass
+        run: node --test server/tests/api.test.mjs
