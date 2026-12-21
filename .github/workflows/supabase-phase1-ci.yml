@@ -1,7 +1,7 @@
 name: Supabase Phase 1 Migrations CI
 
 concurrency:
-  group: revetement-postgres16-${{ github.ref }}
+  group: revetement-postgres16-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 on:
@@ -50,6 +50,12 @@ jobs:
           node-version: "22"
       - name: Install PostgreSQL integration-test dependency
         run: npm install --no-audit --no-fund
+      - name: Install PostgreSQL 16 client tools for backup/restore tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          pg_dump --version
+          pg_restore --version
       - name: Verify PostgreSQL 16 server
         run: node verify-postgres.mjs
       - name: Run full server regression suite and four original exploit reproductions
