@@ -141,13 +141,13 @@ fun AuthScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "COMPANY GUARD",
+                text = "REVÊTEMENT",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Gestion d'entreprise hors ligne & sécurisée",
+                text = "PEINTURE • DÉCORATION • PROTECTION",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

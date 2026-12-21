@@ -127,7 +127,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = company?.name ?: "COMPANY GUARD",
+                            text = company?.name ?: "REVÊTEMENT",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
