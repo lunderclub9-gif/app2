@@ -86,7 +86,7 @@ test('rôles : LECTEUR lecture seule, GESTIONNAIRE écrit sans administrer, ADMI
       );
       await expectSqlError(
         () => d.query("INSERT INTO public.business_records (company_id, entity_type, id) VALUES ($1, 'TASK', 't1')", [owner.companyId]),
-        /row-level security/i
+        /permission denied|row-level security/i
       );
       await expectSqlError(
         () => d.query('SELECT * FROM public.create_invitation($1, $2, $3)', [owner.companyId, 'x@alpha.dz', 'LECTEUR']),
@@ -103,7 +103,7 @@ test('rôles : LECTEUR lecture seule, GESTIONNAIRE écrit sans administrer, ADMI
       const push = await d.query('SELECT public.sync_push($1, $2, $3::jsonb) AS r', [
         owner.companyId,
         mgrDevice,
-        JSON.stringify([{ id: 'm1', idempotencyKey: 'mgr-k1', entityType: 'TASK', entityId: 'task-1', operation: 'CREATE', payload: { title: 'Tâche', version: 1 } }]),
+        JSON.stringify([{ id: 'm1', idempotencyKey: 'mgr-k1', entityType: 'TASK', entityId: 'task-1', operation: 'CREATE', baseVersion: 0, payload: { title: 'Tâche', version: 1 } }]),
       ]);
       assert.equal(push.rows[0].r.results[0].status, 'APPLIED');
       // Lecture OK.
@@ -117,9 +117,11 @@ test('rôles : LECTEUR lecture seule, GESTIONNAIRE écrit sans administrer, ADMI
         () => d.query("SELECT public.update_company_settings($1, 'Nouveau nom')", [owner.companyId]),
         /Permission administrateur requise/
       );
-      // Pas de suppression définitive (réservée PROPRIÉTAIRE/ADMIN).
-      const del = await d.query('DELETE FROM public.business_records WHERE id = $1', ['task-1']);
-      assert.equal(del.affectedRows, 0);
+      // Les écritures directes sont réservées à la RPC sync_push.
+      await expectSqlError(
+        () => d.query('DELETE FROM public.business_records WHERE id = $1', ['task-1']),
+        /permission denied|row-level security/i
+      );
     });
 
     // --- ADMIN ---

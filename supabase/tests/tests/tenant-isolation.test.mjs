@@ -17,8 +17,8 @@ async function setupTwoCompanies() {
       alpha.companyId,
       alphaDev,
       JSON.stringify([
-        { id: 'a1', idempotencyKey: 'alpha-k1', entityType: 'EMPLOYEE', entityId: 'emp-alpha', operation: 'CREATE', payload: { fullName: 'Employé Alpha', version: 1 } },
-        { id: 'a2', idempotencyKey: 'alpha-k2', entityType: 'INVOICE', entityId: 'inv-alpha', operation: 'CREATE', payload: { invoiceNumber: 'A-001', subtotalHt: 100, vatRatePercent: 19, version: 1 } },
+        { id: 'a1', idempotencyKey: 'alpha-k1', entityType: 'EMPLOYEE', entityId: 'emp-alpha', operation: 'CREATE', baseVersion: 0, payload: { fullName: 'Employé Alpha', version: 1 } },
+        { id: 'a2', idempotencyKey: 'alpha-k2', entityType: 'INVOICE', entityId: 'inv-alpha', operation: 'CREATE', baseVersion: 0, payload: { invoiceNumber: 'A-001', subtotalHt: 100, vatRatePercent: 19, version: 1 } },
       ]),
     ])
   );
@@ -30,7 +30,7 @@ async function setupTwoCompanies() {
       beta.companyId,
       betaDev,
       JSON.stringify([
-        { id: 'b1', idempotencyKey: 'beta-k1', entityType: 'EMPLOYEE', entityId: 'emp-beta', operation: 'CREATE', payload: { fullName: 'Employé Beta', version: 1 } },
+        { id: 'b1', idempotencyKey: 'beta-k1', entityType: 'EMPLOYEE', entityId: 'emp-beta', operation: 'CREATE', baseVersion: 0, payload: { fullName: 'Employé Beta', version: 1 } },
       ]),
     ])
   );
@@ -51,10 +51,14 @@ test('isolation des enregistrements métier : lecture, écriture, suppression cr
       assert.equal(peek.rows.length, 0);
 
       // Modification / suppression de Beta : 0 ligne affectée.
-      const upd = await d.query("UPDATE public.business_records SET payload_json = '{\"hacked\":true}'::jsonb WHERE company_id = $1", [beta.companyId]);
-      assert.equal(upd.affectedRows, 0);
-      const del = await d.query('DELETE FROM public.business_records WHERE company_id = $1', [beta.companyId]);
-      assert.equal(del.affectedRows, 0);
+      await expectSqlError(
+        () => d.query("UPDATE public.business_records SET payload_json = jsonb_build_object('hacked', true) WHERE company_id = $1", [beta.companyId]),
+        /permission denied|row-level security/i
+      );
+      await expectSqlError(
+        () => d.query('DELETE FROM public.business_records WHERE company_id = $1', [beta.companyId]),
+        /permission denied|row-level security/i
+      );
 
       // Insertion directe dans Beta : refusée par RLS.
       await expectSqlError(
@@ -62,13 +66,13 @@ test('isolation des enregistrements métier : lecture, écriture, suppression cr
           `INSERT INTO public.business_records (company_id, entity_type, id, payload_json) VALUES ($1, 'TASK', 'x1', '{}'::jsonb)`,
           [beta.companyId]
         ),
-        /row-level security/i
+        /permission denied|row-level security/i
       );
 
       // Déplacement d'un propre enregistrement vers Beta : refusé (WITH CHECK).
       await expectSqlError(
         () => d.query("UPDATE public.business_records SET company_id = $1 WHERE id = 'emp-alpha'", [beta.companyId]),
-        /row-level security/i
+        /permission denied|row-level security/i
       );
     });
 
@@ -101,9 +105,11 @@ test('isolation des entreprises, membres, invitations et audit', async () => {
       const companies = await d.query('SELECT id, name FROM public.companies');
       assert.deepEqual(companies.rows, [{ id: alpha.companyId, name: 'Alpha SARL' }]);
 
-      // Ne peut pas modifier Beta.
-      const upd = await d.query("UPDATE public.companies SET name = 'Hack' WHERE id = $1", [beta.companyId]);
-      assert.equal(upd.affectedRows, 0);
+      // Les paramètres société se modifient uniquement via les RPC administratives.
+      await expectSqlError(
+        () => d.query("UPDATE public.companies SET name = 'Hack' WHERE id = $1", [beta.companyId]),
+        /permission denied|row-level security/i
+      );
       await expectSqlError(
         () => d.query("INSERT INTO public.companies (name) VALUES ('Fake')"),
         /row-level security|permission denied/i
@@ -211,7 +217,7 @@ test('isolation des documents, états de rappel et synchronisation', async () =>
       assert.equal((await d.query('SELECT * FROM public.reminder_states WHERE company_id = $1', [alpha.companyId])).rows.length, 0);
       await expectSqlError(
         () => d.query("INSERT INTO public.reminder_states (company_id, id) VALUES ($1, 'x')", [alpha.companyId]),
-        /row-level security/i
+        /permission denied|row-level security/i
       );
       // Enregistrement document pour Alpha refusé.
       await expectSqlError(

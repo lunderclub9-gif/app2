@@ -186,10 +186,10 @@
             <Border Style="{StaticResource CardBorder}" Width="450" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">
                 <StackPanel>
                     <Border Background="{DynamicResource AccentBlueContainer}" CornerRadius="10" Width="48" Height="48" HorizontalAlignment="Center" Margin="0,0,0,12">
-                        <TextBlock Text="CG" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="REV" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="REVÊTEMENT" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                    <TextBlock Text="Gestion d'entreprise hors ligne — Horizon Ardoise" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,22"/>
+                    <TextBlock Text="PEINTURE • DÉCORATION • PROTECTION" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,22"/>
 
                     <StackPanel x:Name="RegisterExtraFields">
                         <TextBlock Text="Nom de l'entreprise" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
@@ -219,13 +219,13 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Barre latérale Horizon Ardoise -->
+            <!-- Barre latérale REVÊTEMENT -->
             <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="16,18,16,10">
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <Border Background="{DynamicResource AccentBlue}" CornerRadius="7" Width="28" Height="28" Margin="0,0,10,0">
-                                <TextBlock Text="CG" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBlock Text="REV" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="REVÊTEMENT" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource SidebarText}"/>
@@ -770,10 +770,10 @@
                         <StackPanel>
                             <TextBlock Text="Paramètres, Apparence &amp; Sécurité" FontSize="23" FontWeight="Bold" Margin="0,0,0,14"/>
 
-                            <!-- Thème Horizon Ardoise -->
+                            <!-- Thème REVÊTEMENT -->
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Apparence — Identité « Horizon Ardoise »" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Apparence — Identité « REVÊTEMENT »" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
                                     <TextBlock Text="Choisissez votre mode d'affichage. Le choix est sauvegardé automatiquement sur ce poste." Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,0,0,10"/>
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton Content="Mode clair" IsChecked="{Binding IsThemeLight}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" Margin="0,0,22,0"/>

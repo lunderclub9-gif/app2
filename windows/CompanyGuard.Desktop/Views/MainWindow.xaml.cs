@@ -130,7 +130,7 @@ public partial class MainWindow : Window
         };
         target.Visibility = Visibility.Visible;
 
-        // Mise en surbrillance de la navigation active (Horizon Ardoise)
+        // Mise en surbrillance de la navigation active (REVÊTEMENT)
         foreach (var child in SidebarNav.Children)
         {
             if (child is Button btn && btn.Tag is string btnTag)

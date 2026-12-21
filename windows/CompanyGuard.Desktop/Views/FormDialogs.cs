@@ -12,7 +12,7 @@ namespace CompanyGuard.Desktop.Views;
 
 /// <summary>
 /// Bibliothèque unifiée de formulaires modaux intelligents et fiches détaillées WPF
-/// alignée sur le système de design « Horizon Ardoise » et la parité Android.
+/// alignée sur le système de design « REVÊTEMENT » et la parité Android.
 /// </summary>
 internal static class FormDialogs
 {
