@@ -523,17 +523,20 @@ class CloudSyncClient(
             var lastAppliedType = cursorType
             var lastAppliedId = cursorId
             for (i in 0 until changes.length()) {
-                val change = changes.optJSONObject(i) ?: continue
+                val change = changes.optJSONObject(i)
+                    ?: return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Changement cloud invalide : objet manquant.")
                 val entityType = change.optString("entityType")
                 val id = change.optString("id")
-                if (entityType.isBlank() || id.isBlank()) continue
+                if (entityType.isBlank() || id.isBlank())
+                    return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Changement cloud invalide : identifiant ou type manquant.")
                 // Ne jamais écraser une modification locale non résolue : on arrête la page
                 // et on n'avance pas le curseur au-delà de ce changement.
                 if (pendingEntityIds.contains(id)) {
                     pageSkipped = true
                     break
                 }
-                val payload = change.optJSONObject("payload") ?: continue
+                val payload = change.optJSONObject("payload")
+                    ?: return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Changement cloud invalide : contenu manquant pour $entityType/$id.")
                 val version = change.optInt("version", 1)
                 val isDeleted = change.optBoolean("isDeleted", false)
                 val deletedAt = if (change.has("deletedAt") && !change.isNull("deletedAt")) change.optLong("deletedAt") else null
