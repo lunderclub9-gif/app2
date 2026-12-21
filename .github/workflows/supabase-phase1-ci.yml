@@ -86,15 +86,26 @@ jobs:
         run: |
           TS=$(date -u +%Y%m%dT%H%M%SZ)
           mkdir -p backups
-          PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1 || {
-            echo "ERROR: pg_dump failed. Trying with sslmode=require appended..."
-            # If the URL lacks sslmode, append it
+          echo "Testing connection..."
+          PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --schema-only --format=plain --file=/dev/null 2>&1 | head -20 || true
+          echo "---"
+          echo "Running pg_dump..."
+          if ! PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>backup_error.log; then
+            echo "pg_dump FAILED. Error output:"
+            cat backup_error.log
+            echo "---"
+            echo "Trying with sslmode=require appended to URL..."
             if echo "$SUPABASE_DB_URL" | grep -qv 'sslmode='; then
-              PGSSLMODE=require pg_dump "${SUPABASE_DB_URL}?sslmode=require" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1
+              if ! PGSSLMODE=require pg_dump "${SUPABASE_DB_URL}?sslmode=require" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>backup_error.log; then
+                echo "pg_dump (sslmode appended) FAILED. Error output:"
+                cat backup_error.log
+                exit 1
+              fi
             else
+              cat backup_error.log
               exit 1
             fi
-          }
+          fi
           echo "Backup created: backups/backup-${TS}.dump"
           ls -la backups/
           echo "Backup size: $(wc -c < backups/backup-*.dump) bytes"
