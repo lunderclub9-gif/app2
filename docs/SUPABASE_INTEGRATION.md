@@ -50,7 +50,7 @@ FAIL RPC get_my_workspaces … sync_pull — absentes (0/8)
    ```bash
    npm --prefix supabase/tools install
    npm --prefix supabase/tools run deploy     # applique les 5 migrations dans l'ordre, en transactions, historique schema_migrations
-   npm --prefix supabase/tools run verify     # doit afficher 11/11 tables et 8/8 RPC
+   npm --prefix supabase/tools run verify     # doit afficher 13/13 tables (12 tables public + schema_migrations) et 8/8 RPC clients (28 fonctions au total)
    ```
 
 4. Inscription : la confirmation e-mail est actuellement **activée** (`mailer_autoconfirm=false`). Pour la période d'essai, soit désactiver « Confirm email » (Authentication → Sign In / Providers → Email), soit configurer un SMTP. Sans cela, toute nouvelle inscription cloud est bloquée jusqu'à confirmation.
@@ -58,7 +58,7 @@ FAIL RPC get_my_workspaces … sync_pull — absentes (0/8)
 
 ## 5. Tests automatisés disponibles
 
-- `cd supabase/tests && npm test` — 18 tests PostgreSQL réel (PGlite) : schéma, RLS, rôles, storage, appairage, push/pull, tombstones, et **scénario 2 appareils** (`two-device-scenario.test.mjs`) couvrant : création Windows → réception Android, modification Android → Windows, hors ligne des deux côtés → reconvergence sans doublon ni perte, idempotence, tombstones, conflit de version, isolation entre entreprises, révocation d'appareil, pagination par curseur sans perte.
+- `cd supabase/tests && npm test` — 20 tests PostgreSQL réel (PGlite) : schéma, RLS, rôles, storage, appairage, push/pull, tombstones, idempotence des migrations, et **scénario 2 appareils** (`two-device-scenario.test.mjs`) couvrant : création Windows → réception Android, modification Android → Windows, hors ligne des deux côtés → reconvergence sans doublon ni perte, idempotence, tombstones, conflit de version, isolation entre entreprises, révocation d'appareil, pagination par curseur sans perte.
 - `node --test server/tests/api.test.mjs` — serveur Node.js (5 tests).
 - `dotnet build windows/CompanyGuard.sln -c Release -p:EnableWindowsTargeting=true` — compilation Windows (0 erreur).
 - `node supabase/tools/deploy.mjs --verify` — vérification en lecture seule du projet hébergé.

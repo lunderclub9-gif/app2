@@ -24,7 +24,7 @@ const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TABLES = [
   'profiles', 'companies', 'company_members', 'invitations', 'connected_devices',
   'pairing_tokens', 'documents', 'business_records', 'sync_operations', 'audit_logs',
-  'schema_migrations'
+  'reminder_states', 'sync_conflicts', 'schema_migrations'
 ];
 
 const EXPECTED_RPCS = [
