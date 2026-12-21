@@ -26,20 +26,20 @@
 - Messages utilisateur simples : `Synchronisation en cours…`, `Synchronisation terminée…`, `Connexion perdue. Mode hors ligne actif…`, `MODE HORS LIGNE`, `SYNCHRONISÉ`.
 - Les écrans de configuration manuelle (URL, port, ID société, e-mail/mot de passe serveur) ont été retirés de `MainWindow.xaml` (Windows) et `SettingsSyncScreen.kt` (Android). Le code serveur Node.js et `SyncClientService.cs` / `loginToRemoteServer` sont conservés pour compatibilité mais ne sont plus exposés à l'utilisateur.
 
-## 3. État vérifié du projet hébergé (au dernier contrôle)
+## 3. État du projet hébergé
 
 Commande : `node supabase/tools/deploy.mjs --verify`
 
-Résultat réel observé :
+Le dépôt conserve un relevé historique du dernier contrôle hébergé, mais ce contrôle n’a pas été rejoué dans la présente session :
 
 ```
 OK   Auth /health — HTTP 200
 OK   Auth /settings — email=true, mailer_autoconfirm=false, disable_signup=false
-FAIL Table profiles … schema_migrations — absentes (0/11)
-FAIL RPC get_my_workspaces … sync_pull — absentes (0/8)
+FAIL Table profiles … schema_migrations — absentes lors du contrôle historique
+FAIL RPC get_my_workspaces … sync_pull — absentes lors du contrôle historique
 ```
 
-**Conclusion : le schéma n'est PAS encore appliqué au projet hébergé.** Les migrations ne sont validées que sur PostgreSQL réel en mémoire (PGlite, 18/18 tests). Aucune synchronisation réelle entre appareils via le cloud hébergé n'a donc pu être exécutée.
+**Conclusion actuelle : l’état hébergé reste à vérifier.** Les migrations ont été validées localement dans PGlite, mais aucune migration hébergée ni synchronisation réelle entre appareils n’a été exécutée dans cette session. Ne pas présenter PGlite comme une preuve de déploiement cloud.
 
 ## 4. Action administrateur requise pour activer le cloud
 
@@ -58,14 +58,14 @@ FAIL RPC get_my_workspaces … sync_pull — absentes (0/8)
 
 ## 5. Tests automatisés disponibles
 
-- `cd supabase/tests && npm test` — 20 tests PostgreSQL réel (PGlite) : schéma, RLS, rôles, storage, appairage, push/pull, tombstones, idempotence des migrations, et **scénario 2 appareils** (`two-device-scenario.test.mjs`) couvrant : création Windows → réception Android, modification Android → Windows, hors ligne des deux côtés → reconvergence sans doublon ni perte, idempotence, tombstones, conflit de version, isolation entre entreprises, révocation d'appareil, pagination par curseur sans perte.
+- `cd supabase/tests && npm test` — **20/20 tests PGlite réussis** : schéma, RLS, rôles, Storage, appairage, push/pull, tombstones, idempotence des migrations, et **scénario 2 appareils simulé** (`two-device-scenario.test.mjs`) couvrant : création Windows → réception Android, modification Android → Windows, hors ligne des deux côtés → reconvergence sans doublon ni perte, idempotence, tombstones, conflit de version, isolation entre entreprises, révocation d'appareil, pagination par curseur sans perte.
 - `node --test server/tests/api.test.mjs` — serveur Node.js (5 tests).
 - `dotnet build windows/CompanyGuard.sln -c Release -p:EnableWindowsTargeting=true` — compilation Windows (0 erreur).
 - `node supabase/tools/deploy.mjs --verify` — vérification en lecture seule du projet hébergé.
 
 ## 6. Limites connues et travail restant
 
-- **Migration hébergée non appliquée** (bloquée par l'absence du secret `SUPABASE_DB_URL`) → pas de test réel cloud.
+- **Vérification/migration hébergée bloquée** (aucun secret `SUPABASE_DB_URL` disponible dans cette session) → pas de test réel cloud.
 - **Non testé sur appareil réel** : aucune interface Windows n'a été ouverte (build Linux sans runtime WPF), aucune compilation Android n'a été possible (pas de JDK/Android SDK ici). Le code Kotlin/Compose a été relu statiquement uniquement.
 - **Installateur Windows et APK** non générés dans cet environnement (nécessite Windows/Inno Setup et JDK + Android SDK ; les workflows `.github/workflows/build-windows.yml` et `android-ci.yml` existent).
 - **Invitations** : les RPC `create_invitation` / `redeem_invitation` sont prêtes et testées côté serveur, mais aucun écran Windows/Android ne permet encore de générer ou saisir un code d'invitation. Un membre invité qui se connecte avec le même e-mail rejoint l'espace cloud existant.
