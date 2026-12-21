@@ -104,7 +104,10 @@ jobs:
           mkdir -p backups
           exec > /tmp/psql_deploy.log 2>&1
           echo "=== Testing psql connection ==="
-          PGSSLMODE=require psql "$SUPABASE_DB_URL" -c "SELECT version();"
+          echo "URL length: ${#SUPABASE_DB_URL}"
+          echo "URL prefix: ${SUPABASE_DB_URL:0:30}..."
+          PGSSLMODE=require psql "$SUPABASE_DB_URL" -c "SELECT version();" 2>&1
+          echo "Exit code: $?"
           echo "=== psql connection test done ==="
           # Create schema_migrations table first
           PGSSLMODE=require psql "$SUPABASE_DB_URL" -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());"
