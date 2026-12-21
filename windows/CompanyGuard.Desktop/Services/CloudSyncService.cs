@@ -136,7 +136,7 @@ public sealed class CloudSyncService
     private static string NormalizeEmail(string? email)
         => (email ?? "").Trim().ToLowerInvariant();
 
-    internal static bool SessionMatchesEmail(CloudSession session, string expectedEmail)
+    public static bool SessionMatchesEmail(CloudSession session, string expectedEmail)
         => !string.IsNullOrWhiteSpace(session.UserId) &&
            string.Equals(NormalizeEmail(session.Email), NormalizeEmail(expectedEmail), StringComparison.Ordinal);
 
