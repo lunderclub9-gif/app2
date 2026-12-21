@@ -297,11 +297,27 @@ public sealed class CloudSyncService
         int pushed = 0, duplicates = 0, conflicts = 0, pulled = 0, docsUp = 0, docsDown = 0;
         var token = session.AccessToken;
 
+        // Preserve legacy/unknown outbox entries instead of guessing a server base version.
+        db.CoalescePendingOutbox(localCompanyId);
+        foreach (var unbased in db.GetOutbox(localCompanyId)
+                     .Where(o => (o.Status == "EN_ATTENTE" || o.Status == "ÉCHEC") && o.BaseVersion < 0))
+        {
+            db.MarkOutboxStatus(unbased.Id, "CONFLIT",
+                "Version serveur de référence inconnue. La modification locale est conservée et doit être réconciliée.");
+            db.RecordConflictForEntity(new SyncConflictEntity(
+                Formatters.NewUuid(), localCompanyId, NormalizeEntityType(unbased.EntityType), unbased.EntityId,
+                $"{unbased.EntityType} {unbased.EntityId[..Math.Min(8, unbased.EntityId.Length)]}",
+                unbased.PayloadJson,
+                "Base serveur inconnue : aucune écriture automatique n'a été tentée.",
+                false, "", Formatters.NowMs(), "", -1));
+            conflicts++;
+        }
+
         // ----- 1) Push des opérations locales en attente -----
         for (var batch = 0; batch < 10; batch++)
         {
             var pending = db.GetOutbox(localCompanyId)
-                .Where(o => o.Status == "EN_ATTENTE" || o.Status == "ÉCHEC")
+                .Where(o => (o.Status == "EN_ATTENTE" || o.Status == "ÉCHEC") && o.BaseVersion >= 0)
                 .OrderBy(o => o.CreatedAt)
                 .Take(200)
                 .ToList();
@@ -314,6 +330,7 @@ public sealed class CloudSyncService
                 entityId = o.EntityId,
                 operation = o.Operation,
                 idempotencyKey = o.IdempotencyKey,
+                baseVersion = o.BaseVersion,
                 payload = ParsePayload(o.PayloadJson)
             }).ToList();
 
@@ -377,17 +394,22 @@ public sealed class CloudSyncService
                         duplicates++;
                         break;
                     case "CONFLICT":
-                        db.MarkOutboxStatus(op.Id, "CONFLIT", string.IsNullOrWhiteSpace(message) ? "Version divergente" : message);
+                    {
                         var eType = item.TryGetProperty("entityType", out var etEl) ? etEl.GetString() ?? "" : op.EntityType;
                         var eId = item.TryGetProperty("entityId", out var eiEl) ? eiEl.GetString() ?? "" : op.EntityId;
-                        db.RecordConflict(new SyncConflictEntity(
+                        var serverConflict = await FindServerConflictAsync(
+                            link.CloudCompanyId, NormalizeEntityType(eType), eId, link.CloudDeviceId, token, ct);
+                        var messageText = string.IsNullOrWhiteSpace(message) ? "Version divergente" : message;
+                        db.MarkOutboxEntityStatus(localCompanyId, eId, "CONFLIT", messageText);
+                        db.RecordConflictForEntity(new SyncConflictEntity(
                             Formatters.NewUuid(), localCompanyId, eType, eId,
                             $"{eType} {eId[..Math.Min(8, eId.Length)]}",
-                            "Modification locale en attente",
-                            string.IsNullOrWhiteSpace(message) ? "Version serveur plus récente" : message,
-                            false, "", Formatters.NowMs()));
+                            op.PayloadJson,
+                            serverConflict.ServerSummary ?? messageText,
+                            false, "", Formatters.NowMs(), serverConflict.ConflictId, op.BaseVersion));
                         conflicts++;
                         break;
+                    }
                     default:
                         db.MarkOutboxStatus(op.Id, "ÉCHEC", string.IsNullOrWhiteSpace(message) ? "Rejeté par le serveur" : message);
                         break;
@@ -419,7 +441,6 @@ public sealed class CloudSyncService
                 return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
                     "Réponse de réception invalide : format JSON inattendu.");
             var changes = body.TryGetProperty("changes", out var chEl) && chEl.ValueKind == JsonValueKind.Array ? chEl : default;
-            var pageSkipped = false;
             var lastAppliedAt = cursorAt;
             var lastAppliedType = cursorType;
             var lastAppliedId = cursorId;
@@ -435,12 +456,31 @@ public sealed class CloudSyncService
                     if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id))
                         return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
                             "Changement cloud invalide : identifiant ou type manquant.");
-                    // Ne jamais écraser une modification locale non résolue : on arrête la page
-                    // ici et on n'avance pas le curseur au-delà de ce changement.
+                    // Keep local edits, but never block later records/pages behind this conflict.
                     if (db.HasPendingOutboxForEntity(localCompanyId, id))
                     {
-                        pageSkipped = true;
-                        break;
+                        var localOutbox = db.GetOutbox(localCompanyId)
+                            .Where(o => o.EntityId == id && (o.Status == "EN_ATTENTE" || o.Status == "ÉCHEC" || o.Status == "CONFLIT"))
+                            .OrderBy(o => o.CreatedAt)
+                            .FirstOrDefault();
+                        var remoteVersion = change.TryGetProperty("version", out var remoteVersionEl) &&
+                                            remoteVersionEl.TryGetInt32(out var remoteVersionValue)
+                            ? remoteVersionValue : 0;
+                        var remotePayload = change.TryGetProperty("payload", out var remotePayloadEl) &&
+                                            remotePayloadEl.ValueKind == JsonValueKind.Object
+                            ? remotePayloadEl.GetRawText() : "{}";
+                        db.RecordConflictForEntity(new SyncConflictEntity(
+                            Formatters.NewUuid(), localCompanyId, entityType, id,
+                            $"{entityType} {id[..Math.Min(8, id.Length)]}",
+                            localOutbox?.PayloadJson ?? "Modification locale en attente",
+                            remotePayload,
+                            false, "", Formatters.NowMs(), "", localOutbox?.BaseVersion ?? -1));
+                        lastAppliedAt = change.TryGetProperty("updatedAt", out var pendingAt) && pendingAt.TryGetInt64(out var pendingAtValue)
+                            ? pendingAtValue : lastAppliedAt;
+                        lastAppliedType = entityType;
+                        lastAppliedId = id;
+                        conflicts++;
+                        continue;
                     }
                     var payload = change.TryGetProperty("payload", out var pEl) ? pEl : default;
                     if (payload.ValueKind != JsonValueKind.Object)
@@ -456,16 +496,6 @@ public sealed class CloudSyncService
                     lastAppliedType = entityType;
                     lastAppliedId = id;
                 }
-            }
-
-            if (pageSkipped)
-            {
-                cursorAt = lastAppliedAt;
-                cursorType = lastAppliedType;
-                cursorId = lastAppliedId;
-                link = link with { CursorUpdatedAt = cursorAt, CursorEntityType = cursorType, CursorId = cursorId };
-                _store.SaveLink(link);
-                break;
             }
 
             if (body.TryGetProperty("nextCursor", out var nc) && nc.ValueKind == JsonValueKind.Object)
@@ -536,6 +566,33 @@ public sealed class CloudSyncService
                   (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") +
                   (docsFailed > 0 ? $", {docsFailed} échec(s) de téléchargement" : "") + ".";
         return new CloudSyncSummary(docsFailed == 0, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, docsFailed == 0 ? syncedAt : null);
+    }
+
+    private async Task<(string ConflictId, string? ServerSummary)> FindServerConflictAsync(
+        string cloudCompanyId,
+        string entityType,
+        string entityId,
+        string deviceId,
+        string token,
+        CancellationToken ct)
+    {
+        if (!Guid.TryParse(deviceId, out var deviceGuid)) return ("", null);
+        var query =
+            "sync_conflicts?select=id,server_version,local_payload,server_payload,operation,detected_at" +
+            $"&company_id=eq.{Uri.EscapeDataString(cloudCompanyId)}" +
+            $"&entity_type=eq.{Uri.EscapeDataString(entityType)}" +
+            $"&entity_id=eq.{Uri.EscapeDataString(entityId)}" +
+            $"&device_id=eq.{deviceGuid:D}&resolved=eq.false&order=detected_at.desc&limit=1";
+        var result = await _gateway.SelectAsync(query, token, ct);
+        if (!result.Ok || result.Data is not { ValueKind: JsonValueKind.Array } rows || rows.GetArrayLength() == 0)
+            return ("", null);
+
+        var row = rows[0];
+        var id = row.TryGetProperty("id", out var idElement) ? idElement.GetString() ?? "" : "";
+        var serverSummary = row.TryGetProperty("server_payload", out var payloadElement)
+            ? payloadElement.GetRawText()
+            : null;
+        return (id, serverSummary);
     }
 
     private async Task<(bool Ok, string Error)> UploadDocumentAsync(
