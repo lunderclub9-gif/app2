@@ -132,7 +132,7 @@ async function deploy() {
   }
   const client = new pg.Client({
     connectionString: url,
-    ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: false }
+    ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: true }
   });
   await client.connect();
   try {

@@ -88,55 +88,39 @@ jobs:
           TS=$(date -u +%Y%m%dT%H%M%SZ)
           mkdir -p backups
           PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1 || {
-            echo "pg_dump failed, trying with sslmode=require appended"
-            PGSSLMODE=require pg_dump "${SUPABASE_DB_URL}?sslmode=require" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1 || echo "BACKUP FAILED - continuing anyway"
+            echo "pg_dump failed"
+            echo "BACKUP FAILED - continuing anyway"
           }
           if [ -f backups/backup-*.dump ]; then
-            echo "Backup created"
+            echo "Backup file exists"
             ls -la backups/
           else
             echo "No backup file created"
           fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      - name: Deploy migrations via Python
+      - name: Deploy migrations
         run: |
-          mkdir -p backups
-          exec > /tmp/deploy.log 2>&1
-          python3 -c "import psycopg2; print('psycopg2 available', psycopg2.__version__)" 2>&1 || {
-            echo "psycopg2 not available, installing..."
-            pip install psycopg2-binary 2>&1
-          }
-          python3 << 'PYEOF'
-          import os, sys
-          url = os.environ['SUPABASE_DB_URL']
-          print(f"URL length: {len(url)}")
-          print(f"URL prefix: {url[:40]}...")
-          try:
-              import psycopg2
-              conn = psycopg2.connect(url, sslmode='require')
-              print("Connected OK")
-              cur = conn.cursor()
-              cur.execute("SELECT version();")
-              print("Version:", cur.fetchone()[0][:80])
-              cur.close()
-              conn.close()
-          except Exception as e:
-              print(f"Connection failed: {type(e).__name__}: {e}")
-              sys.exit(1)
-          PYEOF
+          cd supabase/tools
+          node deploy.mjs > /tmp/deploy_output.txt 2>&1
+          DEPLOY_EXIT=$?
+          echo "===== DEPLOY OUTPUT ====="
+          cat /tmp/deploy_output.txt
+          echo "===== END DEPLOY OUTPUT ====="
+          echo "Deploy exit code: $DEPLOY_EXIT"
+          cp /tmp/deploy_output.txt deploy_output.txt
+          if [ $DEPLOY_EXIT -ne 0 ]; then
+            echo "DEPLOY FAILED"
+            exit $DEPLOY_EXIT
+          fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      - name: Show deploy output
-        if: always()
-        run: cat /tmp/deploy.log || echo "No log file found"
-
-      - name: Upload psql deploy log
+      - name: Upload deploy output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deploy-log
-          path: /tmp/deploy.log
+          name: deploy-output
+          path: supabase/tools/deploy_output.txt
           retention-days: 7
       - name: Verify hosted schema (after deploy)
         run: npm --prefix supabase/tools run verify
