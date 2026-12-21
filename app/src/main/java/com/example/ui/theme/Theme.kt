@@ -21,7 +21,7 @@ enum class AppThemeMode(val storageKey: String, val label: String) {
     SYSTEM("SYSTEM", "Système");
 
     companion object {
-        fun fromStorage(raw: String?, legacyDark: Boolean = true): AppThemeMode {
+        fun fromStorage(raw: String?, legacyDark: Boolean = false): AppThemeMode {
             return entries.firstOrNull { it.storageKey == raw }
                 ?: if (legacyDark) DARK else LIGHT
         }
@@ -30,7 +30,7 @@ enum class AppThemeMode(val storageKey: String, val label: String) {
 
 private val GuardDarkColorScheme = darkColorScheme(
     primary = CobaltPrimary,
-    onPrimary = Color(0xFF081224),
+    onPrimary = Color(0xFF171719),
     primaryContainer = CobaltContainerDark,
     onPrimaryContainer = CobaltOnContainerDark,
     secondary = DarkTextSecondary,
@@ -40,7 +40,7 @@ private val GuardDarkColorScheme = darkColorScheme(
     tertiary = TelemetryCyan,
     onTertiary = SlateAbyss,
     tertiaryContainer = GuardInfoContainer,
-    onTertiaryContainer = Color(0xFFBCE6FA),
+    onTertiaryContainer = Color(0xFFF8DCC5),
     background = SlateCanvas,
     onBackground = DarkTextPrimary,
     surface = SlateSurface,
@@ -63,8 +63,8 @@ private val GuardDarkColorScheme = darkColorScheme(
 private val GuardLightColorScheme = lightColorScheme(
     primary = CobaltPrimaryDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6EEFD),
-    onPrimaryContainer = Color(0xFF123B8A),
+    primaryContainer = Color(0xFFF5DCE1),
+    onPrimaryContainer = Color(0xFF6F1425),
     secondary = DaylightTextSecondary,
     onSecondary = Color.White,
     secondaryContainer = DaylightSurfaceAlt,
@@ -72,7 +72,7 @@ private val GuardLightColorScheme = lightColorScheme(
     tertiary = TelemetryCyanDeep,
     onTertiary = Color.White,
     tertiaryContainer = GuardInfoContainerLight,
-    onTertiaryContainer = Color(0xFF064B68),
+    onTertiaryContainer = Color(0xFF713A0D),
     background = DaylightCanvas,
     onBackground = DaylightTextPrimary,
     surface = DaylightSurface,
@@ -124,7 +124,7 @@ val GuardShapes = Shapes(
 
 @Composable
 fun CompanyGuardTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) GuardDarkColorScheme else GuardLightColorScheme
