@@ -122,6 +122,13 @@ test('appairage respecte require_device_approval et bloque la synchronisation av
       /Appareil non approuvé ou révoqué/
     );
 
+    await expectSqlError(
+      () => testDb.asUser(phoneUser, (d) =>
+        d.query("SELECT public.sync_pull($1, 0, '', '', 500, $2)", [owner.companyId, claim.rows[0].device_id])
+      ),
+      /Appareil non approuvé ou révoqué/
+    );
+
     // An owner/admin approves the device; the same device can then sync.
     await testDb.asUser(owner.user, (d) =>
       d.query('SELECT public.set_device_approval($1, true)', [claim.rows[0].device_id])
@@ -130,6 +137,27 @@ test('appairage respecte require_device_approval et bloque la synchronisation av
       d.query("SELECT public.sync_push($1, $2, '[]'::jsonb) AS result", [owner.companyId, claim.rows[0].device_id])
     );
     assert.deepEqual(sync.rows[0].result.results, []);
+  } finally {
+    await db.close();
+  }
+});
+
+
+test('la synchronisation refuse un identifiant appareil NULL', async () => {
+  const { db, testDb, owner } = await setup();
+  try {
+    await expectSqlError(
+      () => testDb.asUser(owner.user, (d) =>
+        d.query("SELECT public.sync_push($1, NULL, '[]'::jsonb)", [owner.companyId])
+      ),
+      /Identifiant appareil requis/
+    );
+    await expectSqlError(
+      () => testDb.asUser(owner.user, (d) =>
+        d.query("SELECT public.sync_pull($1, 0, '', '', 500, NULL)", [owner.companyId])
+      ),
+      /Identifiant appareil requis/
+    );
   } finally {
     await db.close();
   }
