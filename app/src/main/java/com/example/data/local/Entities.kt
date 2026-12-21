@@ -305,6 +305,8 @@ data class SyncOutboxEntity(
     val operation: String, // CREATE | UPDATE | SOFT_DELETE | RESTORE | HARD_DELETE
     val payloadJson: String,
     val idempotencyKey: String,
+    val baseVersion: Int = 0,
+    val remoteConflictId: String = "",
     val status: String = "EN_ATTENTE", // EN_ATTENTE | ENVOYÉ | ÉCHEC
     val attempts: Int = 0,
     val lastError: String = "",
@@ -320,6 +322,11 @@ data class SyncConflictEntity(
     val recordTitle: String,
     val localSummary: String,
     val serverSummary: String,
+    val remoteConflictId: String = "",
+    val operation: String = "UPDATE",
+    val serverVersion: Int = 0,
+    val localPayloadJson: String = "{}",
+    val serverPayloadJson: String = "{}",
     val resolved: Boolean = false,
     val resolution: String = "",
     val detectedAt: Long = System.currentTimeMillis()

@@ -318,6 +318,12 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt ASC")
     suspend fun getAllOutboxSnapshot(companyId: String): List<SyncOutboxEntity>
 
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND entityType = :entityType AND entityId = :entityId ORDER BY createdAt DESC LIMIT 1")
+    suspend fun getLatestOutboxForEntity(companyId: String, entityType: String, entityId: String): SyncOutboxEntity?
+
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND remoteConflictId = :conflictId LIMIT 1")
+    suspend fun getOutboxForRemoteConflict(companyId: String, conflictId: String): SyncOutboxEntity?
+
     @Query("SELECT * FROM sync_conflicts WHERE companyId = :companyId ORDER BY resolved ASC, detectedAt DESC")
     fun observeConflicts(companyId: String): Flow<List<SyncConflictEntity>>
 
