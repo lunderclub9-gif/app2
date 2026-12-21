@@ -614,7 +614,7 @@ RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 DECLARE
   v_uid UUID := auth.uid();
   v_resolution TEXT := upper(btrim(COALESCE(p_resolution, '')));
@@ -799,7 +799,7 @@ BEGIN
     'version', CASE WHEN v_resolution = 'KEEP_LOCAL' THEN v_next_version ELSE v_conflict.server_version END
   );
 END;
-$;
+$$;
 
 -- No authenticated client may write around sync_push's device, tenant, version and
 -- conflict checks. SECURITY DEFINER RPCs retain their owner privileges.
