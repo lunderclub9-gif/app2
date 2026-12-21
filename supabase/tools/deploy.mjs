@@ -73,12 +73,23 @@ async function verify() {
     }
   }
 
-  // RPC (fonction absente => 404 PGRST202 ; existante sans droit anon => 401/403)
+  // RPC (fonction absente => 404 PGRST202 ; existante sans droit anon => 401/403/42501)
   let rpcsReady = 0;
+  const rpcPayloads = {
+    get_my_workspaces: {},
+    create_company: { p_name: 'Vérification' },
+    create_invitation: { p_company_id: '00000000-0000-0000-0000-000000000000', p_email: 'verify@example.com' },
+    redeem_invitation: { p_token: '0'.repeat(32) },
+    register_device: { p_company_id: '00000000-0000-0000-0000-000000000000', p_device_id: '00000000-0000-0000-0000-000000000000', p_device_name: 'verify', p_platform: 'UNKNOWN' },
+    register_document: { p_id: '00000000-0000-0000-0000-000000000000', p_company_id: '00000000-0000-0000-0000-000000000000', p_title: 'verify', p_file_name: 'verify.txt', p_file_type: 'TXT', p_size_bytes: 1, p_sha256_hash: '0'.repeat(64), p_storage_path: '00000000-0000-0000-0000-000000000000/verify.txt' },
+    sync_push: { p_company_id: '00000000-0000-0000-0000-000000000000', p_device_id: '00000000-0000-0000-0000-000000000000', p_operations: [] },
+    sync_pull: { p_company_id: '00000000-0000-0000-0000-000000000000' }
+  };
   for (const fn of EXPECTED_RPCS) {
     try {
+      const payload = rpcPayloads[fn] || {};
       const res = await fetch(`${PROJECT_URL}/rest/v1/rpc/${fn}`, {
-        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}'
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
       const body = await res.text();
       const missing = res.status === 404 && body.includes('PGRST202');
