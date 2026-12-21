@@ -33,6 +33,29 @@ test('les migrations s’appliquent dans l’ordre et créent toutes les tables 
       assert.ok(policies.rows[0].n > 0, `aucune politique RLS sur ${row.relname}`);
     }
 
+    // L'historique de déploiement existe, mais reste privé aux clients.
+    const history = await db.query(
+      `SELECT c.relrowsecurity
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'schema_migrations'`
+    );
+    assert.equal(history.rows.length, 1, 'table schema_migrations manquante');
+    assert.equal(history.rows[0].relrowsecurity, true, 'RLS non activée sur schema_migrations');
+    const historyGrants = await db.query(
+      `SELECT has_table_privilege('anon', 'public.schema_migrations', 'SELECT') AS anon_select,
+              has_table_privilege('authenticated', 'public.schema_migrations', 'SELECT') AS auth_select,
+              has_table_privilege('authenticated', 'public.schema_migrations', 'INSERT') AS auth_insert,
+              has_table_privilege('authenticated', 'public.schema_migrations', 'UPDATE') AS auth_update,
+              has_table_privilege('authenticated', 'public.schema_migrations', 'DELETE') AS auth_delete`
+    );
+    assert.deepEqual(historyGrants.rows[0], {
+      anon_select: false,
+      auth_select: false,
+      auth_insert: false,
+      auth_update: false,
+      auth_delete: false,
+    });
+
     // Le bucket privé existe avec la limite de 15 Mo.
     const bucket = await db.query(`SELECT id, public, file_size_limit FROM storage.buckets WHERE id = 'company-documents'`);
     assert.equal(bucket.rows.length, 1);
