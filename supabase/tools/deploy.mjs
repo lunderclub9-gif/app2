@@ -162,6 +162,17 @@ async function deploy() {
       }
     }
     await client.query("NOTIFY pgrst, 'reload schema'");
+    await client.query("NOTIFY pgrst, 'reload config'");
+    // Vérifier que les fonctions RPC existent dans la base
+    const rpcCheck = await client.query(`
+      SELECT p.proname FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public'
+        AND p.proname IN ('get_my_workspaces', 'create_company', 'create_invitation', 'redeem_invitation',
+                          'register_device', 'register_document', 'sync_push', 'sync_pull')
+      ORDER BY p.proname
+    `);
+    console.log('RPC dans la base : ' + rpcCheck.rows.map(r => r.proname).join(', '));
     console.log('Migrations terminées. Schéma PostgREST rechargé.');
   } finally {
     await client.end();
