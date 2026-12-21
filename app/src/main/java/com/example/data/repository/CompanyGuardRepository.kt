@@ -113,8 +113,7 @@ class CompanyGuardRepository(
         ownerName: String,
         email: String,
         password: String,
-        currency: String = "DZD",
-        loadStarterData: Boolean = false
+        currency: String = "DZD"
     ): Result<Pair<UserAccountEntity, CompanyEntity>> = withContext(Dispatchers.IO) {
         try {
             val cleanEmail = email.trim().lowercase()
@@ -172,9 +171,6 @@ class CompanyGuardRepository(
                 db.userAccountDao().upsert(user)
                 db.deviceDao().upsert(device)
                 logAudit(companyId, user.fullName, "SÉCURITÉ", "Création espace entreprise", company.name)
-                if (loadStarterData) {
-                    seedStarterWorkspace(companyId, currency, user.fullName)
-                }
             }
             SecurityManager.saveSessionSecurely(context, userId, companyId)
             Result.success(user to company)
@@ -1134,97 +1130,5 @@ class CompanyGuardRepository(
         )
     }
 
-    private suspend fun seedStarterWorkspace(companyId: String, currency: String, actorName: String) {
-        val now = System.currentTimeMillis()
-        val day = 24L * 3600L * 1000L
 
-        db.employeeDao().upsert(
-            EmployeeEntity(Formatters.newUuid(), companyId, "Amine Benali", "Responsable Opérations", "Direction", "+213 550 12 34 56", "a.benali@entreprise.dz", "CDI", "ACTIF", now + 22 * day, "Habilitation sécurité à renouveler")
-        )
-        db.employeeDao().upsert(
-            EmployeeEntity(Formatters.newUuid(), companyId, "Kenza Mansouri", "Gestionnaire Flotte", "Logistique", "+213 661 45 78 90", "k.mansouri@entreprise.dz", "CDI", "ACTIF", now + 180 * day)
-        )
-        db.employeeDao().upsert(
-            EmployeeEntity(Formatters.newUuid(), companyId, "Yacine Haddad", "Technicien Maintenance", "Technique", "+213 770 88 11 22", "y.haddad@entreprise.dz", "CDD", "ACTIF", now + 12 * day)
-        )
-
-        db.vehicleDao().upsert(
-            VehicleEntity(Formatters.newUuid(), companyId, "00428-124-16", "Toyota", "Hilux", 2023, 48200, "Yacine Haddad", "OPÉRATIONNEL", now + 16 * day, now + 95 * day, now + 9 * day, 84500.0)
-        )
-        db.vehicleDao().upsert(
-            VehicleEntity(Formatters.newUuid(), companyId, "01192-122-31", "Renault", "Master", 2022, 92400, "Kenza Mansouri", "MAINTENANCE", now + 60 * day, now - 2 * day, now + 2 * day, 142000.0)
-        )
-
-        db.equipmentDao().upsert(
-            EquipmentEntity(Formatters.newUuid(), companyId, "Groupe électrogène 60 kVA", "Énergie", "GE-60-8821", "Site Alger Est", "Yacine Haddad", "BON ÉTAT", now + 28 * day)
-        )
-        db.equipmentDao().upsert(
-            EquipmentEntity(Formatters.newUuid(), companyId, "Compresseur industriel Atlas", "Atelier", "AT-204-55", "Dépôt principal", "Amine Benali", "À VÉRIFIER", now + 5 * day)
-        )
-
-        db.contractDao().upsert(
-            ContractEntity(Formatters.newUuid(), companyId, "Maintenance annuelle parc IT", "SARL TechSolutions", "FOURNISSEUR", now - 300 * day, now + 14 * day, true, "EXPIRANT", 480000.0)
-        )
-        db.contractDao().upsert(
-            ContractEntity(Formatters.newUuid(), companyId, "Prestation sécurité site Ouest", "SPA Atlas Industrie", "CLIENT", now - 120 * day, now + 245 * day, true, "ACTIF", 1850000.0)
-        )
-
-        db.taskDao().upsert(
-            TaskEntity(Formatters.newUuid(), companyId, "Renouveler contrôle technique Master", "Prendre rendez-vous centre agréé avant fin de semaine.", "Kenza Mansouri", "HAUTE", "EN COURS", now + 2 * day)
-        )
-        db.taskDao().upsert(
-            TaskEntity(Formatters.newUuid(), companyId, "Audit mensuel du stock EPI", "Vérifier casques, gants et gilets haute visibilité.", "Amine Benali", "NORMALE", "À FAIRE", now + 6 * day)
-        )
-        db.taskDao().upsert(
-            TaskEntity(Formatters.newUuid(), companyId, "Archiver factures T4", "Classer les justificatifs dans le coffre documentaire.", "Amine Benali", "BASSE", "TERMINÉE", now - 3 * day)
-        )
-
-        db.appointmentDao().upsert(
-            AppointmentEntity(Formatters.newUuid(), companyId, "Visite technique dépôt Nord", "Zone Industrielle Rouiba", "Yacine Haddad", now + day + 3600_000L * 2, 90, "AUCUNE")
-        )
-        db.appointmentDao().upsert(
-            AppointmentEntity(Formatters.newUuid(), companyId, "Revue contrat Atlas Industrie", "Siège social", "Amine Benali", now + 3 * day, 60, "MENSUEL")
-        )
-
-        val item1Id = Formatters.newUuid()
-        db.stockDao().upsertItem(
-            StockItemEntity(item1Id, companyId, "Filtres à huile Hilux", "FLT-HLX-01", "Maintenance", "pièce", 3.0, 8.0, "Dépôt principal", "AutoPièces DZ", 2400.0)
-        )
-        db.stockDao().upsertItem(
-            StockItemEntity(Formatters.newUuid(), companyId, "Gilets haute visibilité", "EPI-GV-12", "Sécurité", "unité", 26.0, 10.0, "Magasin B", "ProSécurité", 950.0)
-        )
-        db.stockDao().insertMovement(
-            StockMovementEntity(Formatters.newUuid(), companyId, item1Id, "Filtres à huile Hilux", "SORTIE", -2.0, 3.0, "Révision flotte")
-        )
-
-        val t1 = Formatters.calculateInvoiceTotals(listOf(BigDecimal("1") to BigDecimal("185000.00")), BigDecimal.ZERO, BigDecimal("19.0"))
-        db.invoiceDao().upsert(
-            InvoiceEntity(
-                Formatters.newUuid(), companyId, "FA-2026-0001", "SPA Atlas Industrie",
-                "1 × Prestation sécurité mensuelle : 185 000,00 HT",
-                t1.taxableHt.toDouble(), 0.0, 19.0, t1.vatAmount.toDouble(), t1.totalTtc.toDouble(),
-                currency, "PAYÉE", now - 15 * day, now + 15 * day, now - 5 * day
-            )
-        )
-        val t2 = Formatters.calculateInvoiceTotals(listOf(BigDecimal("4") to BigDecimal("22500.00")), BigDecimal("5.0"), BigDecimal("19.0"))
-        db.invoiceDao().upsert(
-            InvoiceEntity(
-                Formatters.newUuid(), companyId, "FA-2026-0002", "EURL LogiTrans",
-                "4 × Intervention maintenance site : 22 500,00 HT",
-                t2.taxableHt.toDouble(), 5.0, 19.0, t2.vatAmount.toDouble(), t2.totalTtc.toDouble(),
-                currency, "EN ATTENTE", now - 2 * day, now + 28 * day, null
-            )
-        )
-
-        db.syncDao().upsertConflict(
-            SyncConflictEntity(
-                Formatters.newUuid(), companyId, "VÉHICULE", Formatters.newUuid(),
-                "Renault Master (01192-122-31)",
-                "Kilométrage local : 92 400 km (Modifié hors ligne)",
-                "Kilométrage serveur : 92 650 km (Simulation conflit)",
-                resolved = false
-            )
-        )
-        logAudit(companyId, actorName, "SYSTÈME", "Chargement données d'exemple", "Jeu de démonstration initial")
-    }
 }
