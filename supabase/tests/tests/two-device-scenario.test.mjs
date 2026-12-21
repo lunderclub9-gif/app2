@@ -229,8 +229,10 @@ test('scénario 2 appareils : création, réception, modification, hors ligne, r
     assert.equal(tomb.payload.registrationNumber, '12345-116'); // payload conservé pour la corbeille
 
     // 8) Conflit : Android modifie avec une version obsolète -> CONFLICT, serveur non écrasé.
-    const staleBaseVersion = android.records.get(`EMPLOYEE:${empId}`).version;
     const latestServerVersion = windows.records.get(`EMPLOYEE:${empId}`).version;
+    // Deliberately send the version that was current before the latest Windows edit.
+    const staleBaseVersion = Math.max(0, latestServerVersion - 1);
+    assert.ok(staleBaseVersion < latestServerVersion, 'Android request must carry a genuinely stale server version');
     const conflictOp = {
       id: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(),
       entityType: 'EMPLOYEE', entityId: empId, operation: 'UPDATE',
