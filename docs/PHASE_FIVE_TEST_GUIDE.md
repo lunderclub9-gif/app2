@@ -4,28 +4,32 @@ Ce guide sert à valider l’application sur un PC Windows et un téléphone And
 
 ## 1. Préparer les fichiers
 
-Récupérez uniquement les artefacts provenant d’un workflow GitHub Actions réussi :
+Récupérez uniquement les artefacts d'un workflow réussi sur **main après fusion de PR #21** :
 
-- installateur Windows `CompanyGuard-Setup-*.exe`;
-- APK Android signé;
-- fichier SHA-256 publié avec les artefacts;
-- ce dépôt ou la version de documentation correspondant au même commit.
+- installateur Windows `Revetement-Setup-1.0.0.exe`;
+- APK Android **release** `revetement-android.apk`, signé par la clé permanente du propriétaire;
+- fichier SHA-256 correspondant à chaque fichier;
+- documentation correspondant au même commit.
 
-Notez le commit, la version de l’installateur et l’empreinte de l’APK. Ne partagez jamais de mot de passe, clé `service_role`, chaîne PostgreSQL ou jeton de session dans une capture.
+N'installez pas les APK de validation d'un build PR : ils utilisent une clé éphémère et ne pourront pas être mis à jour par l'APK release signé par la clé permanente. Le workflow doit afficher une correspondance exacte de l'empreinte SHA-256 du certificat Android avant de distribuer l'APK officiel.
+
+Notez le commit, la version de l'installateur et l'empreinte de l'APK. Ne partagez jamais de mot de passe, clé `service_role`, chaîne PostgreSQL ou jeton de session dans une capture.
 
 ## 2. Installer
 
 ### Windows
 
-1. Sur Windows 10/11 64 bits, installez l’EXE.
-2. Vérifiez que l’application démarre et que le raccourci lance `CompanyGuard.exe`.
-3. Ouvrez REVÊTEMENT et vérifiez le logo, la langue française et le thème.
+1. Sur Windows 10/11 64 bits, lancez `Revetement-Setup-1.0.0.exe`.
+2. Le binaire interne s'appelle encore `CompanyGuard.exe`; ce nom technique est conservé pour compatibilité.
+3. L'installateur n'est pas signé Authenticode à ce stade. Windows SmartScreen peut donc afficher un avertissement; vérifiez le SHA-256 avant de choisir de continuer.
+4. Ouvrez REVÊTEMENT et vérifiez le logo, la langue française et le thème.
 
 ### Android
 
-1. Vérifiez l’empreinte SHA-256 de l’APK.
-2. Installez l’APK sur un téléphone de test.
-3. Ouvrez REVÊTEMENT et vérifiez la langue française, le nom visible et les autorisations demandées.
+1. Vérifiez le SHA-256 de `revetement-android.apk`.
+2. Vérifiez que la CI a confirmé le certificat permanent du propriétaire.
+3. Installez l'APK release sur le téléphone de test.
+4. Ouvrez REVÊTEMENT et vérifiez la langue française, le nom visible et les autorisations demandées.
 
 ## 3. Créer les comptes de test
 
@@ -91,6 +95,7 @@ Sur Windows puis sur Android :
 - Téléversez un PDF ou une image autorisée, vérifiez son téléchargement sur l’autre appareil, puis testez un fichier interdit ou trop volumineux.
 - Vérifiez qu’un document privé n’est pas accessible par une URL publique ou par un compte d’une autre entreprise.
 - Testez la déconnexion, le redémarrage, l’expiration de session et la reconnexion.
+- Testez qu'un appareil en attente d'approbation ne peut ni envoyer ni recevoir de données; cette vérification doit attendre la correction et le déploiement des RPC de production.
 
 ## 9. Sauvegarde locale et restauration
 
