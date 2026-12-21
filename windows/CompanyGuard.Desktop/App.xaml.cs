@@ -9,7 +9,7 @@ namespace CompanyGuard.Desktop;
 
 public sealed class UiPreferences
 {
-    public string ThemeMode { get; set; } = App.ThemeDark;
+    public string ThemeMode { get; set; } = App.ThemeLight;
     public Dictionary<string, string> ViewModes { get; set; } = new();
 }
 
@@ -57,7 +57,7 @@ public partial class App : Application
                 if (parsed is not null)
                 {
                     if (parsed.ThemeMode is not (ThemeLight or ThemeDark or ThemeSystem))
-                        parsed.ThemeMode = ThemeDark;
+                        parsed.ThemeMode = ThemeLight;
                     parsed.ViewModes ??= new Dictionary<string, string>();
                     return parsed;
                 }
@@ -105,7 +105,7 @@ public partial class App : Application
         {
             // Fallback sombre si registre indisponible
         }
-        return true;
+        return false;
     }
 
     public static void ApplyThemeMode(string mode)
