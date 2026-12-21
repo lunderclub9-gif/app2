@@ -271,7 +271,8 @@ public sealed record SyncOutboxEntity(
     string Status = "EN_ATTENTE",
     int Attempts = 0,
     string LastError = "",
-    long CreatedAt = 0
+    long CreatedAt = 0,
+    int BaseVersion = -1
 );
 
 public sealed record SyncConflictEntity(
@@ -284,7 +285,9 @@ public sealed record SyncConflictEntity(
     string ServerSummary,
     bool Resolved = false,
     string Resolution = "",
-    long DetectedAt = 0
+    long DetectedAt = 0,
+    string RemoteConflictId = "",
+    int BaseVersion = -1
 );
 
 public sealed record AuditLogEntity(

@@ -157,12 +157,14 @@ public sealed class DatabaseService
                 id TEXT PRIMARY KEY, companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL,
                 operation TEXT NOT NULL, payloadJson TEXT NOT NULL, idempotencyKey TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'EN_ATTENTE', attempts INTEGER NOT NULL DEFAULT 0,
-                lastError TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL
+                lastError TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL,
+                baseVersion INTEGER NOT NULL DEFAULT -1
             );
             CREATE TABLE IF NOT EXISTS sync_conflicts (
                 id TEXT PRIMARY KEY, companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL,
                 recordTitle TEXT NOT NULL, localSummary TEXT NOT NULL, serverSummary TEXT NOT NULL,
-                resolved INTEGER NOT NULL DEFAULT 0, resolution TEXT NOT NULL DEFAULT '', detectedAt INTEGER NOT NULL
+                resolved INTEGER NOT NULL DEFAULT 0, resolution TEXT NOT NULL DEFAULT '', detectedAt INTEGER NOT NULL,
+                remoteConflictId TEXT NOT NULL DEFAULT '', baseVersion INTEGER NOT NULL DEFAULT -1
             );
             CREATE TABLE IF NOT EXISTS audit_logs (
                 id TEXT PRIMARY KEY, companyId TEXT NOT NULL, actorName TEXT NOT NULL, module TEXT NOT NULL,
@@ -181,6 +183,29 @@ public sealed class DatabaseService
             CREATE INDEX IF NOT EXISTS idx_outbox_cid ON sync_outbox(companyId, status);
             """;
         cmd.ExecuteNonQuery();
+
+        // Additive local-schema migration for installations created by older builds.
+        EnsureColumn(conn, "sync_outbox", "baseVersion", "INTEGER NOT NULL DEFAULT -1");
+        EnsureColumn(conn, "sync_conflicts", "remoteConflictId", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(conn, "sync_conflicts", "baseVersion", "INTEGER NOT NULL DEFAULT -1");
+    }
+
+    private static void EnsureColumn(SqliteConnection conn, string table, string column, string definition)
+    {
+        using var check = conn.CreateCommand();
+        check.CommandText = $"PRAGMA table_info({table})";
+        using (var reader = check.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+        }
+
+        using var alter = conn.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+        alter.ExecuteNonQuery();
     }
 
     private static object DbVal(long? v) => v.HasValue ? v.Value : DBNull.Value;
@@ -675,11 +700,23 @@ public sealed class DatabaseService
         _ => null
     };
 
+    private static int GetEntityVersion(SqliteConnection conn, SqliteTransaction tx, string table, string companyId, string entityId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"SELECT version FROM {table} WHERE companyId=$c AND id=$id";
+        cmd.Parameters.AddWithValue("$c", companyId);
+        cmd.Parameters.AddWithValue("$id", entityId);
+        var value = cmd.ExecuteScalar();
+        return value is null || value == DBNull.Value ? -1 : Convert.ToInt32(value);
+    }
+
     public void MoveToTrash(string cid, string actorName, string entityType, string entityId, string label)
     {
         var table = TableForEntity(entityType) ?? throw new ArgumentException("Type inconnu.");
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
+        var baseVersion = GetEntityVersion(conn, tx, table, cid, entityId);
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         var updateCol = table == "doc_attachments" ? "" : ", updatedAt=$now";
@@ -689,7 +726,7 @@ public sealed class DatabaseService
         cmd.Parameters.AddWithValue("$id", entityId);
         cmd.Parameters.AddWithValue("$c", cid);
         cmd.ExecuteNonQuery();
-        EnqueueOutbox(conn, tx, cid, entityType, entityId, "SOFT_DELETE", JsonSerializer.Serialize(new { label }));
+        EnqueueOutbox(conn, tx, cid, entityType, entityId, "SOFT_DELETE", JsonSerializer.Serialize(new { label }), baseVersion);
         InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Mise à la corbeille ({entityType})", label);
         tx.Commit();
     }
@@ -699,6 +736,7 @@ public sealed class DatabaseService
         var table = TableForEntity(entityType) ?? throw new ArgumentException("Type inconnu.");
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
+        var baseVersion = GetEntityVersion(conn, tx, table, cid, entityId);
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         var updateCol = table == "doc_attachments" ? "" : ", updatedAt=$now";
@@ -708,7 +746,7 @@ public sealed class DatabaseService
         cmd.Parameters.AddWithValue("$id", entityId);
         cmd.Parameters.AddWithValue("$c", cid);
         cmd.ExecuteNonQuery();
-        EnqueueOutbox(conn, tx, cid, entityType, entityId, "RESTORE", JsonSerializer.Serialize(new { label }));
+        EnqueueOutbox(conn, tx, cid, entityType, entityId, "RESTORE", JsonSerializer.Serialize(new { label }), baseVersion);
         InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Restauration ({entityType})", label);
         tx.Commit();
     }
@@ -718,13 +756,14 @@ public sealed class DatabaseService
         var table = TableForEntity(entityType) ?? throw new ArgumentException("Type inconnu.");
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
+        var baseVersion = GetEntityVersion(conn, tx, table, cid, entityId);
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = $"DELETE FROM {table} WHERE id=$id AND companyId=$c";
         cmd.Parameters.AddWithValue("$id", entityId);
         cmd.Parameters.AddWithValue("$c", cid);
         cmd.ExecuteNonQuery();
-        EnqueueOutbox(conn, tx, cid, entityType, entityId, "HARD_DELETE", JsonSerializer.Serialize(new { label }));
+        EnqueueOutbox(conn, tx, cid, entityType, entityId, "HARD_DELETE", JsonSerializer.Serialize(new { label }), baseVersion);
         InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Suppression définitive ({entityType})", label);
         tx.Commit();
     }
@@ -798,11 +837,18 @@ public sealed class DatabaseService
         var list = new List<SyncOutboxEntity>();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT * FROM sync_outbox WHERE companyId=$c ORDER BY createdAt ASC";
+        cmd.CommandText = """
+            SELECT id, companyId, entityType, entityId, operation, payloadJson, idempotencyKey,
+                   status, attempts, lastError, createdAt, baseVersion
+            FROM sync_outbox WHERE companyId=$c ORDER BY createdAt ASC, rowid ASC
+            """;
         cmd.Parameters.AddWithValue("$c", cid);
         using var r = cmd.ExecuteReader();
         while (r.Read())
-            list.Add(new SyncOutboxEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt32(8), r.GetString(9), r.GetInt64(10)));
+            list.Add(new SyncOutboxEntity(
+                r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt32(8), r.GetString(9),
+                r.GetInt64(10), r.GetInt32(11)));
         return list;
     }
 
@@ -811,11 +857,18 @@ public sealed class DatabaseService
         var list = new List<SyncConflictEntity>();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT * FROM sync_conflicts WHERE companyId=$c ORDER BY resolved ASC, detectedAt DESC";
+        cmd.CommandText = """
+            SELECT id, companyId, entityType, entityId, recordTitle, localSummary, serverSummary,
+                   resolved, resolution, detectedAt, remoteConflictId, baseVersion
+            FROM sync_conflicts WHERE companyId=$c ORDER BY resolved ASC, detectedAt DESC
+            """;
         cmd.Parameters.AddWithValue("$c", cid);
         using var r = cmd.ExecuteReader();
         while (r.Read())
-            list.Add(new SyncConflictEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetInt32(7) == 1, r.GetString(8), r.GetInt64(9)));
+            list.Add(new SyncConflictEntity(
+                r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                r.GetString(5), r.GetString(6), r.GetInt32(7) == 1, r.GetString(8), r.GetInt64(9),
+                r.GetString(10), r.GetInt32(11)));
         return list;
     }
 
@@ -1082,25 +1135,186 @@ public sealed class DatabaseService
     internal static void InsertOutboxDirect(SqliteConnection c, SqliteTransaction tx, SyncOutboxEntity x)
     {
         using var cmd = c.CreateCommand(); cmd.Transaction = tx;
-        cmd.CommandText = "INSERT OR REPLACE INTO sync_outbox VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)";
+        cmd.CommandText = """
+            INSERT OR REPLACE INTO sync_outbox
+                (id, companyId, entityType, entityId, operation, payloadJson, idempotencyKey,
+                 status, attempts, lastError, createdAt, baseVersion)
+            VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            """;
         cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.EntityType);
         cmd.Parameters.AddWithValue("$3", x.EntityId); cmd.Parameters.AddWithValue("$4", x.Operation); cmd.Parameters.AddWithValue("$5", x.PayloadJson);
         cmd.Parameters.AddWithValue("$6", x.IdempotencyKey); cmd.Parameters.AddWithValue("$7", x.Status);
-        cmd.Parameters.AddWithValue("$8", x.Attempts); cmd.Parameters.AddWithValue("$9", x.LastError); cmd.Parameters.AddWithValue("$10", x.CreatedAt);
+        cmd.Parameters.AddWithValue("$8", x.Attempts); cmd.Parameters.AddWithValue("$9", x.LastError);
+        cmd.Parameters.AddWithValue("$10", x.CreatedAt); cmd.Parameters.AddWithValue("$11", x.BaseVersion);
         cmd.ExecuteNonQuery();
     }
 
-    private static void EnqueueOutbox(SqliteConnection c, SqliteTransaction tx, string cid, string entityType, string entityId, string op, string json)
-        => InsertOutboxDirect(c, tx, new SyncOutboxEntity(Formatters.NewUuid(), cid, entityType, entityId, op, json, Formatters.NewUuid(), "EN_ATTENTE", 0, "", Formatters.NowMs()));
+    private static int InferBaseVersion(string operation, string payloadJson)
+    {
+        if (string.Equals(operation, "CREATE", StringComparison.OrdinalIgnoreCase)) return 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(payloadJson) ? "{}" : payloadJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("baseVersion", out var baseElement) && baseElement.TryGetInt32(out var explicitBase))
+                return explicitBase;
+            if (root.TryGetProperty("version", out var versionElement) && versionElement.TryGetInt32(out var version))
+                return Math.Max(0, version - 1);
+        }
+        catch { }
+        return -1;
+    }
+
+    private static void EnqueueOutbox(
+        SqliteConnection c,
+        SqliteTransaction tx,
+        string cid,
+        string entityType,
+        string entityId,
+        string op,
+        string json,
+        int? explicitBaseVersion = null)
+    {
+        var baseVersion = explicitBaseVersion ?? InferBaseVersion(op, json);
+        using (var existing = c.CreateCommand())
+        {
+            existing.Transaction = tx;
+            existing.CommandText = """
+                SELECT MIN(baseVersion) FROM sync_outbox
+                WHERE companyId=$c AND entityId=$e
+                  AND status IN ('EN_ATTENTE','ÉCHEC','CONFLIT')
+                """;
+            existing.Parameters.AddWithValue("$c", cid);
+            existing.Parameters.AddWithValue("$e", entityId);
+            var value = existing.ExecuteScalar();
+            if (value is not null && value != DBNull.Value)
+                baseVersion = Math.Min(baseVersion, Convert.ToInt32(value));
+        }
+
+        InsertOutboxDirect(c, tx, new SyncOutboxEntity(
+            Formatters.NewUuid(), cid, entityType, entityId, op, json,
+            Formatters.NewUuid(), "EN_ATTENTE", 0, "", Formatters.NowMs(), baseVersion));
+    }
+
+    /// <summary>
+    /// Coalesces unsent edits for one record into its latest complete snapshot while retaining
+    /// the earliest known server base. For state transitions that cannot be combined safely,
+    /// every queued operation receives the same base so a later operation cannot overwrite
+    /// a conflict created by an earlier one.
+    /// </summary>
+    public int CoalescePendingOutbox(string cid)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        var pending = new List<SyncOutboxEntity>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                SELECT id, companyId, entityType, entityId, operation, payloadJson, idempotencyKey,
+                       status, attempts, lastError, createdAt, baseVersion
+                FROM sync_outbox
+                WHERE companyId=$c AND status IN ('EN_ATTENTE','ÉCHEC')
+                ORDER BY createdAt ASC, rowid ASC
+                """;
+            cmd.Parameters.AddWithValue("$c", cid);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                pending.Add(new SyncOutboxEntity(
+                    reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                    reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7),
+                    reader.GetInt32(8), reader.GetString(9), reader.GetInt64(10), reader.GetInt32(11)));
+        }
+
+        var changed = 0;
+        foreach (var group in pending.GroupBy(x => (x.EntityType, x.EntityId)))
+        {
+            var rows = group.ToList();
+            if (rows.Count < 2) continue;
+
+            var earliestBase = rows.Min(x => x.BaseVersion);
+            var first = rows[0];
+            var last = rows[^1];
+            var allStateEdits = rows.All(x => x.Operation is "CREATE" or "UPDATE" or "UPSERT");
+            var allSameOperation = rows.All(x => string.Equals(x.Operation, first.Operation, StringComparison.OrdinalIgnoreCase));
+
+            if (first.Operation == "CREATE" &&
+                rows.All(x => x.Attempts == 0) &&
+                last.Operation is "SOFT_DELETE" or "HARD_DELETE")
+            {
+                using var supersede = conn.CreateCommand();
+                supersede.Transaction = tx;
+                supersede.CommandText = """
+                    UPDATE sync_outbox SET status='SUPERSEDED', lastError='Création puis suppression locale avant synchronisation'
+                    WHERE companyId=$c AND entityId=$e AND status IN ('EN_ATTENTE','ÉCHEC')
+                    """;
+                supersede.Parameters.AddWithValue("$c", cid);
+                supersede.Parameters.AddWithValue("$e", first.EntityId);
+                changed += supersede.ExecuteNonQuery();
+                continue;
+            }
+
+            if (allStateEdits || allSameOperation)
+            {
+                var finalOperation = first.Operation == "CREATE" && allStateEdits
+                    ? "CREATE"
+                    : last.Operation;
+                using var keepLatest = conn.CreateCommand();
+                keepLatest.Transaction = tx;
+                keepLatest.CommandText = """
+                    UPDATE sync_outbox
+                    SET operation=$op, baseVersion=$base
+                    WHERE id=$id
+                    """;
+                keepLatest.Parameters.AddWithValue("$op", finalOperation);
+                keepLatest.Parameters.AddWithValue("$base", earliestBase);
+                keepLatest.Parameters.AddWithValue("$id", last.Id);
+                keepLatest.ExecuteNonQuery();
+
+                using var supersede = conn.CreateCommand();
+                supersede.Transaction = tx;
+                supersede.CommandText = """
+                    UPDATE sync_outbox SET status='SUPERSEDED', lastError='Fusionné dans la dernière modification locale'
+                    WHERE companyId=$c AND entityId=$e AND id<>$id
+                      AND status IN ('EN_ATTENTE','ÉCHEC')
+                    """;
+                supersede.Parameters.AddWithValue("$c", cid);
+                supersede.Parameters.AddWithValue("$e", first.EntityId);
+                supersede.Parameters.AddWithValue("$id", last.Id);
+                changed += supersede.ExecuteNonQuery() + 1;
+            }
+            else
+            {
+                using var preserveBase = conn.CreateCommand();
+                preserveBase.Transaction = tx;
+                preserveBase.CommandText = """
+                    UPDATE sync_outbox SET baseVersion=$base
+                    WHERE companyId=$c AND entityId=$e AND status IN ('EN_ATTENTE','ÉCHEC')
+                    """;
+                preserveBase.Parameters.AddWithValue("$base", earliestBase);
+                preserveBase.Parameters.AddWithValue("$c", cid);
+                preserveBase.Parameters.AddWithValue("$e", first.EntityId);
+                changed += preserveBase.ExecuteNonQuery();
+            }
+        }
+
+        tx.Commit();
+        return changed;
+    }
 
     internal static void UpsertConflict(SqliteConnection c, SqliteTransaction tx, SyncConflictEntity x)
     {
         using var cmd = c.CreateCommand(); cmd.Transaction = tx;
-        cmd.CommandText = "INSERT OR REPLACE INTO sync_conflicts VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9)";
+        cmd.CommandText = """
+            INSERT OR REPLACE INTO sync_conflicts
+                (id, companyId, entityType, entityId, recordTitle, localSummary, serverSummary,
+                 resolved, resolution, detectedAt, remoteConflictId, baseVersion)
+            VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            """;
         cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.EntityType);
         cmd.Parameters.AddWithValue("$3", x.EntityId); cmd.Parameters.AddWithValue("$4", x.RecordTitle); cmd.Parameters.AddWithValue("$5", x.LocalSummary);
         cmd.Parameters.AddWithValue("$6", x.ServerSummary); cmd.Parameters.AddWithValue("$7", x.Resolved ? 1 : 0); cmd.Parameters.AddWithValue("$8", x.Resolution);
-        cmd.Parameters.AddWithValue("$9", x.DetectedAt);
+        cmd.Parameters.AddWithValue("$9", x.DetectedAt); cmd.Parameters.AddWithValue("$10", x.RemoteConflictId); cmd.Parameters.AddWithValue("$11", x.BaseVersion);
         cmd.ExecuteNonQuery();
     }
 
