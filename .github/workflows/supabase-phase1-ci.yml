@@ -1,5 +1,9 @@
 name: Supabase Phase 1 Migrations CI
 
+concurrency:
+  group: revetement-postgres16-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: ["feature/**", "release/**", "main"]
