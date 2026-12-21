@@ -73,12 +73,12 @@ jobs:
       - name: Verify installer size & compute SHA-256 checksum
         shell: pwsh
         run: |
-          $exe = "release/windows/CompanyGuard-Setup-1.0.0.exe"
+          $exe = "release/windows/Revetement-Setup-1.0.0.exe"
           if (-not (Test-Path $exe)) { throw "Installateur manquant : $exe" }
           $len = (Get-Item $exe).Length
           if ($len -lt 1048576) { throw "Installateur anormalement petit : $len octets" }
           $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  CompanyGuard-Setup-1.0.0.exe" | Out-File -FilePath "$exe.sha256" -Encoding ascii
+          "$hash  Revetement-Setup-1.0.0.exe" | Out-File -FilePath "$exe.sha256" -Encoding ascii
           Write-Host "Taille : $len octets"
           Get-Content "$exe.sha256"
 
@@ -93,7 +93,7 @@ jobs:
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: company-guard-windows-installer
+          name: revetement-windows-installer
           path: |
-            release/windows/CompanyGuard-Setup-1.0.0.exe
-            release/windows/CompanyGuard-Setup-1.0.0.exe.sha256
+            release/windows/Revetement-Setup-1.0.0.exe
+            release/windows/Revetement-Setup-1.0.0.exe.sha256
