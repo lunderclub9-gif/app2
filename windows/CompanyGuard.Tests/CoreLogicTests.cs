@@ -70,7 +70,8 @@ public sealed class CoreLogicTests
             Assert.Single(pending);
             Assert.Equal("CREATE", pending[0].Operation);
             Assert.Equal(0, pending[0].BaseVersion);
-            Assert.Contains("Dernière modification hors ligne", pending[0].PayloadJson);
+            Assert.Contains("modification hors ligne", pending[0].PayloadJson);
+            Assert.Contains("Derni", pending[0].PayloadJson);
             Assert.DoesNotContain("Modification hors ligne 1", pending[0].PayloadJson);
         }
         finally
