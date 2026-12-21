@@ -57,7 +57,19 @@ jobs:
       - name: Verify PostgreSQL 16 server
         run: node verify-postgres.mjs
       - name: Run full server regression suite and four original exploit reproductions
-        run: npm test
+        run: |
+          mkdir -p test-results
+          set -o pipefail
+          npm test | tee test-results/postgres16.tap
+
+      - name: Upload PostgreSQL 16 integration test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres16-integration-test-report
+          path: supabase/tests/test-results/postgres16.tap
+          if-no-files-found: warn
+          retention-days: 7
 
   sanity-checks:
     name: Sécurité et syntaxe

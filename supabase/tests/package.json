@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Tests d'intégration complets contre PostgreSQL 16 réel pour les migrations et la sécurité REVÊTEMENT.",
   "scripts": {
-    "test": "node --test --test-concurrency=1 --test-timeout=180000 tests/*.test.mjs server-security.test.mjs"
+    "test": "node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=tap tests/*.test.mjs server-security.test.mjs"
   },
   "dependencies": {
     "pg": "8.16.3"
