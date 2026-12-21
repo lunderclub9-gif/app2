@@ -394,6 +394,67 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.equal(Number(localRecord.rows[0].version), 4);
       assert.equal(localRecord.rows[0].title, 'approved local edit');
 
+      // Missing server record: a stale UPDATE conflict can be kept locally as
+      // version 1 only while the server record remains absent at serverVersion 0.
+      const absentId = uid();
+      const absentConflictResult = await push(testDb, dbOwner.user, dbOwner.companyId, phone.device_id, [
+        operation(absentId, 'UPDATE', 1, { title: 'local edit for missing record' }),
+      ]);
+      assert.equal(absentConflictResult[0].status, 'CONFLICT');
+      assert.equal(absentConflictResult[0].serverVersion, 0);
+      const absentConflict = await db.query(
+        'SELECT id FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2 AND resolved=false',
+        [dbOwner.companyId, absentId],
+      );
+      const absentResolved = await testDb.asUser(dbOwner.user, (userDb) =>
+        userDb.query(
+          "SELECT public.resolve_sync_conflict($1, $2, 'KEEP_LOCAL') AS result",
+          [absentConflict.rows[0].id, phone.device_id],
+        )
+      );
+      assert.equal(absentResolved.rows[0].result.resolved, true);
+      assert.equal(absentResolved.rows[0].result.version, 1);
+      const recoveredAbsent = await db.query(
+        "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type='TASK' AND id=$2",
+        [dbOwner.companyId, absentId],
+      );
+      assert.equal(recoveredAbsent.rowCount, 1);
+      assert.equal(Number(recoveredAbsent.rows[0].version), 1);
+      assert.equal(recoveredAbsent.rows[0].title, 'local edit for missing record');
+
+      // If the server record appears after the conflict was captured, KEEP_LOCAL
+      // must leave the conflict open rather than overwriting the new server row.
+      const racedId = uid();
+      const racedConflictResult = await push(testDb, dbOwner.user, dbOwner.companyId, phone.device_id, [
+        operation(racedId, 'UPDATE', 1, { title: 'stale local update' }),
+      ]);
+      assert.equal(racedConflictResult[0].status, 'CONFLICT');
+      const racedConflict = await db.query(
+        'SELECT id FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2 AND resolved=false',
+        [dbOwner.companyId, racedId],
+      );
+      const serverCreate = await push(testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
+        operation(racedId, 'CREATE', 0, { title: 'server created after conflict' }),
+      ]);
+      assert.equal(serverCreate[0].status, 'APPLIED');
+      await expectSqlError(
+        () => testDb.asUser(dbOwner.user, (userDb) =>
+          userDb.query(
+            "SELECT public.resolve_sync_conflict($1, $2, 'KEEP_LOCAL')",
+            [racedConflict.rows[0].id, phone.device_id],
+          )
+        ),
+        /serveur a changé/i,
+      );
+      const racedState = await db.query(
+        "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type='TASK' AND id=$2",
+        [dbOwner.companyId, racedId],
+      );
+      assert.equal(Number(racedState.rows[0].version), 1);
+      assert.equal(racedState.rows[0].title, 'server created after conflict');
+      const racedStillOpen = await db.query('SELECT resolved FROM public.sync_conflicts WHERE id=$1', [racedConflict.rows[0].id]);
+      assert.equal(racedStillOpen.rows[0].resolved, false);
+
       // KEEP_SERVER resolves without changing the authoritative server record.
       const serverId = uid();
       await push(testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [

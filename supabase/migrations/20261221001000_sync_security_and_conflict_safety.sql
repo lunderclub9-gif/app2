@@ -674,42 +674,15 @@ BEGIN
        AND id = v_conflict.entity_id
      FOR UPDATE;
 
-    IF NOT FOUND OR v_record.version <> COALESCE(v_conflict.server_version, 0) THEN
-      RAISE EXCEPTION 'Le serveur a changé depuis le conflit. Gardez le conflit ouvert et rechargez la version actuelle.'
-        USING ERRCODE = '40001';
-    END IF;
-
-    v_next_version := v_record.version + 1;
-    IF v_conflict.operation IN ('SOFT_DELETE', 'HARD_DELETE') THEN
-      IF v_record.is_deleted THEN
-        RAISE EXCEPTION 'L''enregistrement est déjà supprimé.' USING ERRCODE = '40001';
+    IF NOT FOUND THEN
+      -- A missing-record UPDATE can be reconciled as CREATE only while the
+      -- recorded server version is still zero and the record remains absent.
+      IF COALESCE(v_conflict.server_version, 0) <> 0
+         OR v_conflict.operation NOT IN ('CREATE', 'UPDATE', 'UPSERT') THEN
+        RAISE EXCEPTION 'Le serveur a changé depuis le conflit. Gardez le conflit ouvert et rechargez la version actuelle.'
+          USING ERRCODE = '40001';
       END IF;
-      UPDATE public.business_records
-         SET version = v_next_version,
-             is_deleted = true,
-             deleted_at = v_now,
-             updated_at = GREATEST(v_record.updated_at + 1, v_now),
-             updated_by = v_uid
-       WHERE company_id = v_conflict.company_id
-         AND entity_type = v_conflict.entity_type
-         AND id = v_conflict.entity_id;
-    ELSIF v_conflict.operation = 'RESTORE' THEN
-      IF NOT v_record.is_deleted THEN
-        RAISE EXCEPTION 'L''enregistrement a déjà été restauré ou modifié.' USING ERRCODE = '40001';
-      END IF;
-      UPDATE public.business_records
-         SET version = v_next_version,
-             is_deleted = false,
-             deleted_at = NULL,
-             updated_at = GREATEST(v_record.updated_at + 1, v_now),
-             updated_by = v_uid
-       WHERE company_id = v_conflict.company_id
-         AND entity_type = v_conflict.entity_type
-         AND id = v_conflict.entity_id;
-    ELSE
-      IF v_record.is_deleted THEN
-        RAISE EXCEPTION 'L''enregistrement est supprimé. Une restauration explicite est requise.' USING ERRCODE = '40001';
-      END IF;
+      v_next_version := 1;
       v_local_payload := (v_conflict.local_payload - '_baseVersion' - 'baseVersion') ||
         jsonb_build_object(
           'id', v_conflict.entity_id,
@@ -730,14 +703,77 @@ BEGIN
           'totalTtc', v_totals.total_ttc
         );
       END IF;
-      UPDATE public.business_records
-         SET payload_json = v_local_payload,
-             version = v_next_version,
-             updated_at = GREATEST(v_record.updated_at + 1, v_now),
-             updated_by = v_uid
-       WHERE company_id = v_conflict.company_id
-         AND entity_type = v_conflict.entity_type
-         AND id = v_conflict.entity_id;
+      INSERT INTO public.business_records
+        (company_id, entity_type, id, payload_json, version, is_deleted,
+         deleted_at, updated_at, created_by, updated_by)
+      VALUES
+        (v_conflict.company_id, v_conflict.entity_type, v_conflict.entity_id,
+         v_local_payload, v_next_version, false, NULL, v_now, v_uid, v_uid);
+    ELSE
+      IF v_record.version <> COALESCE(v_conflict.server_version, 0) THEN
+        RAISE EXCEPTION 'Le serveur a changé depuis le conflit. Gardez le conflit ouvert et rechargez la version actuelle.'
+          USING ERRCODE = '40001';
+      END IF;
+      v_next_version := v_record.version + 1;
+      IF v_conflict.operation IN ('SOFT_DELETE', 'HARD_DELETE') THEN
+        IF v_record.is_deleted THEN
+          RAISE EXCEPTION 'L''enregistrement est déjà supprimé.' USING ERRCODE = '40001';
+        END IF;
+        UPDATE public.business_records
+           SET version = v_next_version,
+               is_deleted = true,
+               deleted_at = v_now,
+               updated_at = GREATEST(v_record.updated_at + 1, v_now),
+               updated_by = v_uid
+         WHERE company_id = v_conflict.company_id
+           AND entity_type = v_conflict.entity_type
+           AND id = v_conflict.entity_id;
+      ELSIF v_conflict.operation = 'RESTORE' THEN
+        IF NOT v_record.is_deleted THEN
+          RAISE EXCEPTION 'L''enregistrement a déjà été restauré ou modifié.' USING ERRCODE = '40001';
+        END IF;
+        UPDATE public.business_records
+           SET version = v_next_version,
+               is_deleted = false,
+               deleted_at = NULL,
+               updated_at = GREATEST(v_record.updated_at + 1, v_now),
+               updated_by = v_uid
+         WHERE company_id = v_conflict.company_id
+           AND entity_type = v_conflict.entity_type
+           AND id = v_conflict.entity_id;
+      ELSE
+        IF v_record.is_deleted THEN
+          RAISE EXCEPTION 'L''enregistrement est supprimé. Une restauration explicite est requise.' USING ERRCODE = '40001';
+        END IF;
+        v_local_payload := (v_conflict.local_payload - '_baseVersion' - 'baseVersion') ||
+          jsonb_build_object(
+            'id', v_conflict.entity_id,
+            'companyId', v_conflict.company_id,
+            'version', v_next_version,
+            'updatedAt', v_now
+          );
+        IF v_conflict.entity_type = 'INVOICE' AND (v_local_payload ? 'subtotalHt') THEN
+          SELECT * INTO v_totals
+            FROM public.compute_invoice_totals(
+              (v_local_payload->>'subtotalHt')::numeric,
+              COALESCE(NULLIF(v_local_payload->>'discountPercent', '')::numeric, 0),
+              COALESCE(NULLIF(v_local_payload->>'vatRatePercent', '')::numeric, 19)
+            );
+          v_local_payload := v_local_payload || jsonb_build_object(
+            'subtotalHt', v_totals.taxable_ht,
+            'vatAmount', v_totals.vat_amount,
+            'totalTtc', v_totals.total_ttc
+          );
+        END IF;
+        UPDATE public.business_records
+           SET payload_json = v_local_payload,
+               version = v_next_version,
+               updated_at = GREATEST(v_record.updated_at + 1, v_now),
+               updated_by = v_uid
+         WHERE company_id = v_conflict.company_id
+           AND entity_type = v_conflict.entity_type
+           AND id = v_conflict.entity_id;
+      END IF;
     END IF;
 
     INSERT INTO public.audit_logs
