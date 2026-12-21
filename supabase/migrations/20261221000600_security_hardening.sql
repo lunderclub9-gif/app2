@@ -8,6 +8,14 @@
 BEGIN;
 
 -- ============================================================
+-- 0. Table de suivi des migrations (créée si absente, pour portabilité)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.schema_migrations (
+  name TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ============================================================
 -- 1. schema_migrations : historique de migration, réservé à l'admin
 -- ============================================================
 ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
@@ -152,11 +160,11 @@ $$;
 --    (anon + authenticated). Rôles RLS et RPC SECURITY DEFINER
 --    conservent l'accès via le propriétaire.
 -- ============================================================
-REVOKE EXECUTE ON FUNCTION public.epoch_ms() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.epoch_ms() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.current_user_id() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.normalize_entity_type(TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.compute_invoice_totals(NUMERIC, NUMERIC, NUMERIC) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.touch_business_record() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.touch_business_record() FROM PUBLIC, anon;
 
 -- ============================================================
 -- 4. Allowlist explicite des RPC client
@@ -201,8 +209,10 @@ GRANT EXECUTE ON FUNCTION public.create_pairing_token(UUID, TEXT) TO authenticat
 GRANT EXECUTE ON FUNCTION public.revoke_pairing_token(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_pairing_token(TEXT, TEXT, TEXT) TO authenticated;
 
--- Helpers RLS : accessibles à authenticated (requis par les politiques RLS)
+-- Helpers RLS et triggers : accessibles à authenticated (requis par les politiques RLS, défauts et triggers)
+GRANT EXECUTE ON FUNCTION public.epoch_ms() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.safe_uuid(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.touch_business_record() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.company_role(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_company_member(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.has_company_role(UUID, TEXT[]) TO authenticated;
