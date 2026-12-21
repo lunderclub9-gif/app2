@@ -702,6 +702,7 @@ class CompanyGuardRepository(
         withContext(Dispatchers.IO) {
             db.withTransaction {
                 val baseVersion = currentEntityVersion(entityType, entityId) ?: 0
+                val wasAlreadyTombstoned = currentEntityIsDeleted(entityType, entityId)
                 when (entityType) {
                     "EMPLOYÉ" -> db.employeeDao().hardDelete(entityId)
                     "VÉHICULE" -> db.vehicleDao().hardDelete(entityId)
@@ -713,7 +714,12 @@ class CompanyGuardRepository(
                     "STOCK" -> db.stockDao().hardDelete(entityId)
                     "FACTURE" -> db.invoiceDao().hardDelete(entityId)
                 }
-                enqueueOutbox(companyId, entityType, entityId, "HARD_DELETE", JSONObject().put("label", label).toString(), baseVersion)
+                // The server keeps tombstones for cursor replication. If this row was
+                // already soft-deleted, its SOFT_DELETE was either queued or committed;
+                // sending HARD_DELETE would be a second delete against an existing tombstone.
+                if (!wasAlreadyTombstoned) {
+                    enqueueOutbox(companyId, entityType, entityId, "HARD_DELETE", JSONObject().put("label", label).toString(), baseVersion)
+                }
                 logAudit(companyId, actorName, "CORBEILLE", "Suppression définitive ($entityType)", label)
             }
         }
@@ -1060,6 +1066,25 @@ class CompanyGuardRepository(
         return if (mode == "CENTRAL_LINKED") SyncStates.PENDING_SYNC else SyncStates.LOCAL_ONLY
     }
 
+    private suspend fun currentEntityIsDeleted(entityType: String, entityId: String): Boolean {
+        val table = when (entityType) {
+            "EMPLOYÉ", "EMPLOYEE" -> "employees"
+            "VÉHICULE", "VEHICLE" -> "vehicles"
+            "ÉQUIPEMENT", "EQUIPMENT" -> "equipment"
+            "CONTRAT", "CONTRACT" -> "contracts"
+            "DOCUMENT" -> "doc_attachments"
+            "TÂCHE", "TASK" -> "tasks"
+            "RENDEZ-VOUS", "APPOINTMENT" -> "appointments"
+            "STOCK" -> "stock_items"
+            "FACTURE", "INVOICE" -> "invoices"
+            else -> return false
+        }
+        return db.openHelper.readableDatabase.query(
+            "SELECT isDeleted FROM $table WHERE id = ? LIMIT 1",
+            arrayOf(entityId)
+        ).use { cursor -> cursor.moveToFirst() && cursor.getInt(0) != 0 }
+    }
+
     private suspend fun currentEntityVersion(entityType: String, entityId: String): Int? {
         val table = when (entityType) {
             "EMPLOYÉ", "EMPLOYEE" -> "employees"
@@ -1093,13 +1118,10 @@ class CompanyGuardRepository(
         // captured before their local DAO mutation.
         val payloadVersion = try { JSONObject(payloadJson).optInt("version", 1) } catch (_: Exception) { 1 }
         val previous = db.syncDao().getLatestOutboxForEntity(companyId, entityType, entityId)
-        val authoritativeVersion = db.syncDao().getServerVersion(companyId, entityType, entityId)
         val derivedBase = when {
             operation == "CREATE" -> 0
-            previous != null && (previous.status == "EN_ATTENTE" || previous.status == "ÉCHEC") -> previous.baseVersion + 1
-            authoritativeVersion != null -> authoritativeVersion
             baseVersion != null -> baseVersion
-            previous != null -> previous.baseVersion + 1
+            previous != null && previous.status != "CONFLIT" -> previous.baseVersion + 1
             else -> (payloadVersion - 1).coerceAtLeast(0)
         }
         db.syncDao().insertOutbox(
