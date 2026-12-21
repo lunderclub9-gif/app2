@@ -1344,9 +1344,165 @@ public sealed class DatabaseService
 
     public void RecordConflict(SyncConflictEntity conflict)
     {
+        RecordConflictForEntity(conflict);
+    }
+
+    /// <summary>
+    /// Keeps a single active local conflict per company/entity. A later pull without a
+    /// remote conflict ID must not erase an ID already obtained from sync_push.
+    /// </summary>
+    public void RecordConflictForEntity(SyncConflictEntity conflict)
+    {
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
-        UpsertConflict(conn, tx, conflict);
+
+        string? existingId = null;
+        string existingRemoteId = "";
+        var existingBaseVersion = -1;
+        using (var find = conn.CreateCommand())
+        {
+            find.Transaction = tx;
+            find.CommandText = """
+                SELECT id, remoteConflictId, baseVersion
+                FROM sync_conflicts
+                WHERE companyId=$c AND entityType=$t AND entityId=$e AND resolved=0
+                ORDER BY detectedAt DESC LIMIT 1
+                """;
+            find.Parameters.AddWithValue("$c", conflict.CompanyId);
+            find.Parameters.AddWithValue("$t", conflict.EntityType);
+            find.Parameters.AddWithValue("$e", conflict.EntityId);
+            using var reader = find.ExecuteReader();
+            if (reader.Read())
+            {
+                existingId = reader.GetString(0);
+                existingRemoteId = reader.GetString(1);
+                existingBaseVersion = reader.GetInt32(2);
+            }
+        }
+
+        var saved = existingId is null
+            ? conflict
+            : conflict with
+            {
+                Id = existingId,
+                RemoteConflictId = string.IsNullOrWhiteSpace(conflict.RemoteConflictId)
+                    ? existingRemoteId : conflict.RemoteConflictId,
+                BaseVersion = conflict.BaseVersion < 0 ? existingBaseVersion : conflict.BaseVersion
+            };
+        UpsertConflict(conn, tx, saved);
+        tx.Commit();
+    }
+
+    public void MarkOutboxEntityStatus(string companyId, string entityId, string status, string lastError = "")
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE sync_outbox
+            SET status=$s, attempts=attempts+1, lastError=$e
+            WHERE companyId=$c AND entityId=$id
+              AND status IN ('EN_ATTENTE','ÉCHEC','CONFLIT')
+            """;
+        cmd.Parameters.AddWithValue("$s", status);
+        cmd.Parameters.AddWithValue("$e", lastError);
+        cmd.Parameters.AddWithValue("$c", companyId);
+        cmd.Parameters.AddWithValue("$id", entityId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Explicitly rebases a user-approved local conflict on the currently observed server
+    /// version. The new operation gets a fresh idempotency key; the original payload is kept.
+    /// A race after this read is still protected by the server's baseVersion comparison.
+    /// </summary>
+    public bool RequeueLocalConflict(string companyId, string actorName, SyncConflictEntity conflict,
+        bool serverRecordExists, int serverVersion)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+
+        SyncOutboxEntity? pending = null;
+        using (var find = conn.CreateCommand())
+        {
+            find.Transaction = tx;
+            find.CommandText = """
+                SELECT id, companyId, entityType, entityId, operation, payloadJson, idempotencyKey,
+                       status, attempts, lastError, createdAt, baseVersion
+                FROM sync_outbox
+                WHERE companyId=$c AND entityId=$e AND status='CONFLIT'
+                ORDER BY createdAt DESC, rowid DESC LIMIT 1
+                """;
+            find.Parameters.AddWithValue("$c", companyId);
+            find.Parameters.AddWithValue("$e", conflict.EntityId);
+            using var reader = find.ExecuteReader();
+            if (reader.Read())
+                pending = new SyncOutboxEntity(
+                    reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                    reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7),
+                    reader.GetInt32(8), reader.GetString(9), reader.GetInt64(10), reader.GetInt32(11));
+        }
+
+        if (pending is null)
+        {
+            tx.Rollback();
+            return false;
+        }
+
+        var operation = pending.Operation;
+        if (operation == "CREATE" && serverRecordExists) operation = "UPDATE";
+        else if (operation == "UPDATE" && !serverRecordExists) operation = "CREATE";
+        else if (operation is not ("CREATE" or "UPDATE" or "UPSERT" or "SOFT_DELETE" or "RESTORE" or "HARD_DELETE"))
+            operation = serverRecordExists ? "UPDATE" : "CREATE";
+
+        using (var supersede = conn.CreateCommand())
+        {
+            supersede.Transaction = tx;
+            supersede.CommandText = """
+                UPDATE sync_outbox
+                SET status='SUPERSEDED', lastError='Remplacé après choix explicite de garder la modification locale'
+                WHERE companyId=$c AND entityId=$e AND status IN ('EN_ATTENTE','ÉCHEC','CONFLIT')
+                """;
+            supersede.Parameters.AddWithValue("$c", companyId);
+            supersede.Parameters.AddWithValue("$e", conflict.EntityId);
+            supersede.ExecuteNonQuery();
+        }
+
+        var next = new SyncOutboxEntity(
+            Formatters.NewUuid(), companyId, pending.EntityType, pending.EntityId,
+            operation, pending.PayloadJson, Formatters.NewUuid(),
+            "EN_ATTENTE", 0, "", Formatters.NowMs(), serverRecordExists ? serverVersion : 0);
+        InsertOutboxDirect(conn, tx, next);
+        UpsertConflict(conn, tx, conflict with { Resolved = true, Resolution = "KEEP_LOCAL_REBASED" });
+        InsertAudit(conn, tx, companyId, actorName, "SYNC", "Résolution conflit (KEEP_LOCAL_REBASED)", conflict.RecordTitle);
+        tx.Commit();
+        return true;
+    }
+
+    public void RemoveLocalEntityForConflict(string companyId, string entityType, string entityId)
+    {
+        var table = (entityType ?? "").Trim().ToUpperInvariant() switch
+        {
+            "EMPLOYEE" or "EMPLOYÉ" => "employees",
+            "VEHICLE" or "VÉHICULE" => "vehicles",
+            "EQUIPMENT" or "ÉQUIPEMENT" => "equipment",
+            "CONTRACT" or "CONTRAT" => "contracts",
+            "DOCUMENT" => "doc_attachments",
+            "TASK" or "TÂCHE" => "tasks",
+            "APPOINTMENT" or "RENDEZ-VOUS" => "appointments",
+            "STOCK" => "stock_items",
+            "INVOICE" or "FACTURE" => "invoices",
+            _ => null
+        };
+        if (table is null) throw new ArgumentException("Type d'entité non pris en charge.", nameof(entityType));
+
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"DELETE FROM {table} WHERE companyId=$c AND id=$id";
+        cmd.Parameters.AddWithValue("$c", companyId);
+        cmd.Parameters.AddWithValue("$id", entityId);
+        cmd.ExecuteNonQuery();
         tx.Commit();
     }
 
