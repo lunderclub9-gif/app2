@@ -783,11 +783,11 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Connexion serveur privé -->
+                            <!-- Synchronisation sécurisée automatique -->
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Connexion serveur privé (indépendant de l'application)" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Cette application fonctionne sans serveur local. Saisissez manuellement l'URL HTTPS de votre serveur privé déployé séparément." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Synchronisation sécurisée" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="La connexion et la synchronisation entre vos appareils sont automatiques. Aucune adresse de serveur ni clé n'est à saisir. Hors ligne, l'application continue de fonctionner et envoie les modifications dès le retour d'Internet." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
                                     <WrapPanel Margin="0,0,0,8">
                                         <TextBlock Text="État : " Foreground="{DynamicResource TextMuted}"/>
                                         <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,0,18,0"/>
@@ -795,20 +795,12 @@
                                         <TextBlock Text="{Binding LastSyncLabel}" FontWeight="SemiBold"/>
                                     </WrapPanel>
                                     <WrapPanel>
-                                        <TextBox x:Name="SetCurrency" Width="70" Margin="0,0,8,8" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
+                                        <TextBlock Text="Devise :" VerticalAlignment="Center" Margin="0,0,6,8" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBox x:Name="SetCurrency" Width="70" Margin="0,0,10,8" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
+                                        <TextBlock Text="TVA % :" VerticalAlignment="Center" Margin="0,0,6,8" Foreground="{DynamicResource TextMuted}"/>
                                         <TextBox x:Name="SetVat" Width="60" Margin="0,0,8,8" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
-                                        <TextBox x:Name="SetServerUrl" Width="280" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="URL HTTPS"/>
-                                        <TextBox x:Name="SetServerPort" Width="80" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="Port"/>
-                                        <TextBox x:Name="SetWorkspaceId" Width="180" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="ID société"/>
-                                        <Button Content="Enregistrer" Style="{StaticResource PrimaryBtn}" Click="SaveSettings_Click" Margin="0,0,0,8"/>
-                                    </WrapPanel>
-                                    <WrapPanel Margin="0,2,0,0">
-                                        <TextBox x:Name="SetServerEmail" Width="220" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="E-mail compte serveur"/>
-                                        <PasswordBox x:Name="PwdServerPassword" Width="180" Padding="7,6" Margin="0,2,8,8" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
-                                        <Button Content="Tester" Style="{StaticResource SecondaryBtn}" Click="TestServer_Click" Margin="0,0,8,8"/>
-                                        <Button Content="Connecter" Style="{StaticResource PrimaryBtn}" Click="ConnectServer_Click" Margin="0,0,8,8"/>
-                                        <Button Content="Déconnecter" Style="{StaticResource SecondaryBtn}" Click="DisconnectServer_Click" Margin="0,0,8,8"/>
-                                        <Button Content="Synchroniser" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click" Margin="0,0,0,8"/>
+                                        <Button Content="Enregistrer" Style="{StaticResource SecondaryBtn}" Click="SaveSettings_Click" Margin="0,0,8,8"/>
+                                        <Button Content="Synchroniser maintenant" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click" Margin="0,0,0,8"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding SyncStatusMessage}" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="{Binding ServerHealthMessage}" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap"/>

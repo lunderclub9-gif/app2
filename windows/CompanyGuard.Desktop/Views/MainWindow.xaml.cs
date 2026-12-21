@@ -71,7 +71,6 @@ public partial class MainWindow : Window
             {
                 SetCurrency.Text = _vm.CurrentCompany.Currency;
                 SetVat.Text = _vm.CurrentCompany.DefaultVatRate.ToString("0.##", CultureInfo.InvariantCulture);
-                SetServerUrl.Text = _vm.CurrentCompany.ServerUrl;
             }
         }
     }
@@ -446,21 +445,10 @@ public partial class MainWindow : Window
         PwdNew.Clear();
     }
 
-    private async void TestServer_Click(object sender, RoutedEventArgs e)
+    private async void SyncNow_Click(object sender, RoutedEventArgs e)
     {
-        await _vm.TestServerHealthWithInputAsync(SetServerUrl.Text, SetServerPort.Text);
+        if (_vm.IsAuthenticated) await _vm.SyncNowAsync();
     }
-
-    private async void ConnectServer_Click(object sender, RoutedEventArgs e)
-    {
-        var pwd = PwdServerPassword.Password;
-        PwdServerPassword.Clear();
-        await _vm.ConnectToServerAsync(SetServerUrl.Text, SetServerPort.Text, SetWorkspaceId.Text, SetServerEmail.Text, pwd);
-    }
-
-    private void DisconnectServer_Click(object sender, RoutedEventArgs e) => _vm.DisconnectFromServer();
-
-    private async void SyncNow_Click(object sender, RoutedEventArgs e) => await _vm.SyncNowAsync();
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
@@ -469,6 +457,6 @@ public partial class MainWindow : Window
             _vm.StatusMessage = "Taux TVA invalide (0 à 50 %).";
             return;
         }
-        _vm.SaveCompanySettings(SetCurrency.Text.Trim().ToUpperInvariant(), vat, SetServerUrl.Text);
+        _vm.SaveCompanySettings(SetCurrency.Text.Trim().ToUpperInvariant(), vat);
     }
 }

@@ -1131,4 +1131,153 @@ public sealed class DatabaseService
     };
 
     private static string SerializeCanonical<T>(T value) => JsonSerializer.Serialize(value, CanonicalJsonOptions);
+
+    // ===================== Synchronisation cloud entrante (pull) =====================
+
+    public bool HasPendingOutboxForEntity(string cid, string entityId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sync_outbox WHERE companyId=$c AND entityId=$e AND status IN ('EN_ATTENTE','ÉCHEC','CONFLIT')";
+        cmd.Parameters.AddWithValue("$c", cid);
+        cmd.Parameters.AddWithValue("$e", entityId);
+        return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+    }
+
+    public void UpsertRemoteDocument(DocAttachmentEntity doc)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertDocument(conn, tx, doc);
+        tx.Commit();
+    }
+
+    private static string JStr(JsonElement p, string name, string fallback = "") =>
+        p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
+
+    private static long JLong(JsonElement p, string name, long fallback = 0)
+    {
+        if (!p.TryGetProperty(name, out var v)) return fallback;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var l)) return l;
+        if (v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), out var ls)) return ls;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d)) return (long)d;
+        return fallback;
+    }
+
+    private static long? JLongN(JsonElement p, string name)
+    {
+        if (!p.TryGetProperty(name, out var v) || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        return JLong(p, name, 0);
+    }
+
+    private static int JInt(JsonElement p, string name, int fallback = 0)
+    {
+        if (!p.TryGetProperty(name, out var v)) return fallback;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i)) return i;
+        if (v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), out var s)) return s;
+        return fallback;
+    }
+
+    private static double JDouble(JsonElement p, string name, double fallback = 0)
+    {
+        if (!p.TryGetProperty(name, out var v)) return fallback;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d)) return d;
+        if (v.ValueKind == JsonValueKind.String && double.TryParse(v.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var s)) return s;
+        return fallback;
+    }
+
+    private static bool JBool(JsonElement p, string name, bool fallback = false)
+    {
+        if (!p.TryGetProperty(name, out var v)) return fallback;
+        if (v.ValueKind == JsonValueKind.True) return true;
+        if (v.ValueKind == JsonValueKind.False) return false;
+        return fallback;
+    }
+
+    /// <summary>
+    /// Applique un enregistrement reçu du serveur (sync_pull) dans la base locale.
+    /// Retourne false si le type n'est pas géré localement.
+    /// </summary>
+    public bool ApplyRemoteChange(string localCompanyId, string entityType, string entityId, JsonElement p,
+        int version, bool isDeleted, long? deletedAt, long updatedAt)
+    {
+        var type = (entityType ?? "").Trim().ToUpperInvariant();
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        switch (type)
+        {
+            case "EMPLOYEE":
+                UpsertEmployee(conn, tx, new EmployeeEntity(
+                    entityId, localCompanyId, JStr(p, "fullName"), JStr(p, "jobTitle"),
+                    JStr(p, "department", "Opérations"), JStr(p, "phone"), JStr(p, "email"),
+                    JStr(p, "contractType", "CDI"), JStr(p, "status", "ACTIF"), JLongN(p, "documentExpiryAt"),
+                    JStr(p, "notes"), version, SyncStates.Synced, isDeleted, deletedAt,
+                    JLong(p, "createdAt", updatedAt), updatedAt));
+                break;
+            case "VEHICLE":
+                UpsertVehicle(conn, tx, new VehicleEntity(
+                    entityId, localCompanyId, JStr(p, "registrationNumber"), JStr(p, "brand"), JStr(p, "model"),
+                    JInt(p, "year", 2024), JInt(p, "mileageKm"), JStr(p, "assignedEmployee"), JStr(p, "status", "OPÉRATIONNEL"),
+                    JLongN(p, "insuranceExpiryAt"), JLongN(p, "inspectionExpiryAt"), JLongN(p, "nextMaintenanceAt"),
+                    JDouble(p, "totalExpenses"), JStr(p, "notes"), version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            case "EQUIPMENT":
+                UpsertEquipment(conn, tx, new EquipmentEntity(
+                    entityId, localCompanyId, JStr(p, "name"), JStr(p, "category", "Général"),
+                    JStr(p, "serialNumber"), JStr(p, "location"), JStr(p, "assignedEmployee"),
+                    JStr(p, "conditionStatus", "BON ÉTAT"), JLongN(p, "nextMaintenanceAt"), JStr(p, "notes"),
+                    version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            case "CONTRACT":
+                UpsertContract(conn, tx, new ContractEntity(
+                    entityId, localCompanyId, JStr(p, "title"), JStr(p, "partyName"), JStr(p, "contractType", "CLIENT"),
+                    JLong(p, "startDateAt", updatedAt), JLongN(p, "endDateAt"), JBool(p, "autoRenew"),
+                    JStr(p, "status", "ACTIF"), JDouble(p, "valueAmount"), JStr(p, "notes"),
+                    version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            case "DOCUMENT":
+            {
+                var existingPath = GetDocuments(localCompanyId, includeDeleted: true).FirstOrDefault(d => d.Id == entityId)?.LocalPath ?? "";
+                UpsertDocument(conn, tx, new DocAttachmentEntity(
+                    entityId, localCompanyId, JStr(p, "title", JStr(p, "fileName", "Document")), JStr(p, "fileName", "document"),
+                    JStr(p, "fileType", "UNKNOWN"), JStr(p, "category", "Administratif"),
+                    JStr(p, "linkedEntityType", "GÉNÉRAL"), JStr(p, "linkedEntityName"), JLong(p, "sizeBytes"),
+                    existingPath, JStr(p, "sha256Hash"), version, SyncStates.Synced, isDeleted, deletedAt,
+                    JLong(p, "createdAt", updatedAt)));
+                break;
+            }
+            case "TASK":
+                UpsertTask(conn, tx, new TaskEntity(
+                    entityId, localCompanyId, JStr(p, "title"), JStr(p, "description"), JStr(p, "assigneeName"),
+                    JStr(p, "priority", "NORMALE"), JStr(p, "status", "À FAIRE"), JLongN(p, "dueDateAt"),
+                    version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            case "APPOINTMENT":
+                UpsertAppointment(conn, tx, new AppointmentEntity(
+                    entityId, localCompanyId, JStr(p, "title"), JStr(p, "location"), JStr(p, "assignedEmployee"),
+                    JLong(p, "startsAt", updatedAt), JInt(p, "durationMinutes", 60), JStr(p, "recurrence", "AUCUNE"),
+                    JStr(p, "notes"), version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            case "STOCK":
+                UpsertStockItem(conn, tx, new StockItemEntity(
+                    entityId, localCompanyId, JStr(p, "name"), JStr(p, "sku"), JStr(p, "category", "Général"),
+                    JStr(p, "unit", "unité"), JDouble(p, "quantity"), JDouble(p, "minThreshold", 5),
+                    JStr(p, "location", "Dépôt principal"), JStr(p, "supplierName"), JDouble(p, "unitPrice"),
+                    version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            case "INVOICE":
+                UpsertInvoice(conn, tx, new InvoiceEntity(
+                    entityId, localCompanyId, JStr(p, "invoiceNumber"), JStr(p, "customerName"), JStr(p, "itemsSummary"),
+                    JDouble(p, "subtotalHt"), JDouble(p, "discountPercent"), JDouble(p, "vatRatePercent", 19),
+                    JDouble(p, "vatAmount"), JDouble(p, "totalTtc"), JStr(p, "currency", "DZD"),
+                    JStr(p, "status", "EN ATTENTE"), JLong(p, "issueDateAt", updatedAt), JLongN(p, "dueDateAt"),
+                    JLongN(p, "paidAt"), version, SyncStates.Synced, isDeleted, deletedAt, updatedAt));
+                break;
+            default:
+                tx.Rollback();
+                return false;
+        }
+        tx.Commit();
+        return true;
+    }
 }

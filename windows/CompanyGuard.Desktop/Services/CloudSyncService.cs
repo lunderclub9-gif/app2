@@ -1,0 +1,473 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+using CompanyGuard.Desktop.Config;
+using CompanyGuard.Desktop.Models;
+
+namespace CompanyGuard.Desktop.Services;
+
+public sealed record CloudConnectionResult(
+    bool Connected,
+    string Message,
+    string CloudCompanyId = "",
+    string Role = "",
+    bool PendingApproval = false
+);
+
+public sealed record CloudSyncSummary(
+    bool Success,
+    int Pushed,
+    int Duplicates,
+    int Conflicts,
+    int Pulled,
+    int DocumentsUploaded,
+    int DocumentsDownloaded,
+    string Message,
+    long? SyncedAtMs = null
+);
+
+/// <summary>
+/// Connexion automatique et synchronisation bidirectionnelle avec Supabase.
+/// - La session est conservée chiffrée (DPAPI) et renouvelée par refresh token.
+/// - L'entreprise locale est associée une seule fois à une entreprise cloud (table company_members).
+/// - La file locale sync_outbox reste la source de vérité hors ligne : rien n'est perdu sans réseau.
+/// </summary>
+public sealed class CloudSyncService
+{
+    private readonly SupabaseGateway _gateway = new();
+    private readonly CloudSessionStore _store = new();
+
+    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    public bool IsConfigured => SupabaseConfig.IsConfigured;
+    public CloudWorkspaceLink? GetLink(string localCompanyId) => _store.GetLink(localCompanyId);
+    public bool HasStoredSession => _store.LoadSession() is not null;
+    public void ClearSession() => _store.ClearSession();
+
+    private async Task<(CloudSession? Session, string Message)> EnsureSessionAsync(
+        string email, string? password, string fullName, bool allowSignUp, CancellationToken ct)
+    {
+        var existing = _store.LoadSession();
+        if (existing is not null && existing.ExpiresAtMs > Formatters.NowMs() + 5000)
+            return (existing, "");
+        if (existing is not null)
+        {
+            var refreshed = await _gateway.RefreshAsync(existing.RefreshToken, ct);
+            if (refreshed.Ok && refreshed.Session is not null)
+            {
+                _store.SaveSession(refreshed.Session);
+                return (refreshed.Session, "");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+            return (null, "Session cloud expirée. Reconnectez-vous à l'application.");
+
+        var signIn = await _gateway.SignInAsync(email, password, ct);
+        if (signIn.Ok && signIn.Session is not null)
+        {
+            _store.SaveSession(signIn.Session);
+            return (signIn.Session, "");
+        }
+
+        if (allowSignUp)
+        {
+            var signUp = await _gateway.SignUpAsync(email, password, fullName, ct);
+            if (signUp.Session is not null)
+            {
+                _store.SaveSession(signUp.Session);
+                return (signUp.Session, "");
+            }
+            if (signUp.Ok) return (null, signUp.Message); // confirmation e-mail requise
+            return (null, "Connexion cloud impossible : " + signUp.Message);
+        }
+
+        return (null, "Connexion cloud impossible : " + signIn.Message);
+    }
+
+    private static string NormalizeEntityType(string raw) => (raw ?? "").Trim().ToUpperInvariant() switch
+    {
+        "EMPLOYÉ" => "EMPLOYEE",
+        "VÉHICULE" => "VEHICLE",
+        "ÉQUIPEMENT" => "EQUIPMENT",
+        "CONTRAT" => "CONTRACT",
+        "TÂCHE" => "TASK",
+        "RENDEZ-VOUS" => "APPOINTMENT",
+        "FACTURE" => "INVOICE",
+        var other => other
+    };
+
+    // ===================== Connexion automatique =====================
+
+    public async Task<CloudConnectionResult> ConnectAsync(
+        DatabaseService db,
+        CompanyEntity localCompany,
+        UserAccountEntity user,
+        string? password,
+        bool allowSignUp,
+        CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+            return new CloudConnectionResult(false, "Synchronisation non configurée sur cette version.");
+
+        var (session, sessionError) = await EnsureSessionAsync(user.Email, password, user.FullName, allowSignUp, ct);
+        if (session is null) return new CloudConnectionResult(false, sessionError);
+
+        var workspaces = await FetchWorkspacesAsync(session.AccessToken, ct);
+        if (!workspaces.Ok) return new CloudConnectionResult(false, workspaces.Error);
+
+        var existingLink = _store.GetLink(localCompany.Id);
+        if (workspaces.Items.Count == 0)
+        {
+            var created = await _gateway.RpcAsync("create_company", new
+            {
+                p_name = localCompany.Name,
+                p_owner_name = user.FullName,
+                p_sector = localCompany.Sector,
+                p_currency = localCompany.Currency,
+                p_vat_rate = localCompany.DefaultVatRate
+            }, session.AccessToken, ct);
+            if (!created.Ok)
+                return new CloudConnectionResult(false, "Création de l'espace cloud impossible : " + created.Error);
+            workspaces = await FetchWorkspacesAsync(session.AccessToken, ct);
+            if (!workspaces.Ok || workspaces.Items.Count == 0)
+                return new CloudConnectionResult(false, "Espace cloud introuvable après création.");
+        }
+
+        var chosen = workspaces.Items.FirstOrDefault(w => w.CompanyId == existingLink?.CloudCompanyId);
+        if (string.IsNullOrEmpty(chosen.CompanyId)) chosen = workspaces.Items[0];
+        var deviceId = string.IsNullOrWhiteSpace(existingLink?.CloudDeviceId)
+            ? Guid.NewGuid().ToString()
+            : existingLink!.CloudDeviceId;
+
+        var link = new CloudWorkspaceLink(
+            localCompany.Id, chosen.CompanyId, chosen.Role, deviceId,
+            existingLink?.CursorUpdatedAt ?? 0, existingLink?.CursorEntityType ?? "", existingLink?.CursorId ?? "");
+        _store.SaveLink(link);
+
+        var reg = await _gateway.RpcAsync("register_device", new
+        {
+            p_company_id = chosen.CompanyId,
+            p_device_id = deviceId,
+            p_device_name = Environment.MachineName,
+            p_platform = "WINDOWS"
+        }, session.AccessToken, ct);
+        if (!reg.Ok)
+            return new CloudConnectionResult(false, "Appareil refusé : " + reg.Error);
+
+        var approval = reg.Data is { ValueKind: JsonValueKind.Array } arr && arr.GetArrayLength() > 0 &&
+                       arr[0].TryGetProperty("approval_status", out var st) ? st.GetString() ?? "" : "APPROUVÉ";
+        if (approval == "EN_ATTENTE")
+            return new CloudConnectionResult(false, "Cet appareil attend l'approbation d'un administrateur.", chosen.CompanyId, chosen.Role, true);
+
+        return new CloudConnectionResult(true,
+            $"Connecté à l'espace « {chosen.Name} » ({chosen.Role}).", chosen.CompanyId, chosen.Role);
+    }
+
+    private async Task<(bool Ok, List<(string CompanyId, string Name, string Role)> Items, string Error)> FetchWorkspacesAsync(string token, CancellationToken ct)
+    {
+        var items = new List<(string, string, string)>();
+        var res = await _gateway.RpcAsync("get_my_workspaces", new { }, token, ct);
+        if (!res.Ok) return (false, items, res.Error);
+        if (res.Data is { ValueKind: JsonValueKind.Array } arr)
+        {
+            foreach (var w in arr.EnumerateArray())
+            {
+                var cid = w.TryGetProperty("company_id", out var c) ? c.GetString() ?? "" : "";
+                var name = w.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                var role = w.TryGetProperty("role", out var r) ? r.GetString() ?? "LECTEUR" : "LECTEUR";
+                if (!string.IsNullOrWhiteSpace(cid)) items.Add((cid, name, role));
+            }
+        }
+        return (true, items, "");
+    }
+
+    // ===================== Synchronisation bidirectionnelle =====================
+
+    public async Task<CloudSyncSummary> SyncAsync(DatabaseService db, string localCompanyId, string actorName, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+            return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Synchronisation non configurée.");
+        var link = _store.GetLink(localCompanyId);
+        if (link is null)
+            return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Espace non encore associé au cloud. Reconnectez-vous.");
+        var session = _store.LoadSession();
+        if (session is null)
+            return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Session expirée. Reconnectez-vous à l'application.");
+
+        if (session.ExpiresAtMs <= Formatters.NowMs() + 5000)
+        {
+            var refreshed = await _gateway.RefreshAsync(session.RefreshToken, ct);
+            if (!refreshed.Ok || refreshed.Session is null)
+                return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Connexion perdue. Mode hors ligne actif.");
+            session = refreshed.Session;
+            _store.SaveSession(session);
+        }
+
+        int pushed = 0, duplicates = 0, conflicts = 0, pulled = 0, docsUp = 0, docsDown = 0;
+        var token = session.AccessToken;
+
+        // ----- 1) Push des opérations locales en attente -----
+        for (var batch = 0; batch < 10; batch++)
+        {
+            var pending = db.GetOutbox(localCompanyId)
+                .Where(o => o.Status == "EN_ATTENTE" || o.Status == "ÉCHEC")
+                .OrderBy(o => o.CreatedAt)
+                .Take(200)
+                .ToList();
+            if (pending.Count == 0) break;
+
+            var operations = pending.Select(o => new
+            {
+                id = o.Id,
+                entityType = NormalizeEntityType(o.EntityType),
+                entityId = o.EntityId,
+                operation = o.Operation,
+                idempotencyKey = o.IdempotencyKey,
+                payload = ParsePayload(o.PayloadJson)
+            }).ToList();
+
+            var pushRes = await _gateway.RpcAsync("sync_push", new
+            {
+                p_company_id = link.CloudCompanyId,
+                p_device_id = Guid.TryParse(link.CloudDeviceId, out var devGuid) ? devGuid : (Guid?)null,
+                p_operations = operations
+            }, token, ct);
+
+            if (!pushRes.Ok)
+            {
+                await TryRefreshAfterUnauthorizedAsync(pushRes.StatusCode, session, ct);
+                return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                    $"Connexion perdue pendant l'envoi : {pushRes.Error} Vos modifications restent en attente.");
+            }
+
+            var results = new Dictionary<string, JsonElement>();
+            if (pushRes.Data is { ValueKind: JsonValueKind.Object } root &&
+                root.TryGetProperty("results", out var resArr) && resArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in resArr.EnumerateArray())
+                {
+                    var key = item.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                    if (!string.IsNullOrEmpty(key)) results[key] = item;
+                }
+            }
+
+            foreach (var op in pending)
+            {
+                if (!results.TryGetValue(op.Id, out var item)) continue;
+                var status = item.TryGetProperty("status", out var stEl) ? stEl.GetString() ?? "" : "";
+                var message = item.TryGetProperty("message", out var mEl) ? mEl.GetString() ?? "" : "";
+                switch (status)
+                {
+                    case "APPLIED":
+                        if (NormalizeEntityType(op.EntityType) == "DOCUMENT")
+                        {
+                            var (okDoc, errDoc) = await UploadDocumentAsync(db, link, token, op, ct);
+                            if (okDoc) { db.MarkOutboxStatus(op.Id, "SYNCHRONISÉ"); docsUp++; pushed++; }
+                            else db.MarkOutboxStatus(op.Id, "ÉCHEC", errDoc);
+                        }
+                        else
+                        {
+                            db.MarkOutboxStatus(op.Id, "SYNCHRONISÉ");
+                            pushed++;
+                        }
+                        break;
+                    case "DUPLICATE":
+                        if (NormalizeEntityType(op.EntityType) == "DOCUMENT")
+                            await UploadDocumentAsync(db, link, token, op, ct);
+                        db.MarkOutboxStatus(op.Id, "SYNCHRONISÉ");
+                        duplicates++;
+                        break;
+                    case "CONFLICT":
+                        db.MarkOutboxStatus(op.Id, "CONFLIT", string.IsNullOrWhiteSpace(message) ? "Version divergente" : message);
+                        var eType = item.TryGetProperty("entityType", out var etEl) ? etEl.GetString() ?? "" : op.EntityType;
+                        var eId = item.TryGetProperty("entityId", out var eiEl) ? eiEl.GetString() ?? "" : op.EntityId;
+                        db.RecordConflict(new SyncConflictEntity(
+                            Formatters.NewUuid(), localCompanyId, eType, eId,
+                            $"{eType} {eId[..Math.Min(8, eId.Length)]}",
+                            "Modification locale en attente",
+                            string.IsNullOrWhiteSpace(message) ? "Version serveur plus récente" : message,
+                            false, "", Formatters.NowMs()));
+                        conflicts++;
+                        break;
+                    default:
+                        db.MarkOutboxStatus(op.Id, "ÉCHEC", string.IsNullOrWhiteSpace(message) ? "Rejeté par le serveur" : message);
+                        break;
+                }
+            }
+        }
+
+        // ----- 2) Pull des changements distants et application locale -----
+        var cursorAt = link.CursorUpdatedAt;
+        var cursorType = link.CursorEntityType;
+        var cursorId = link.CursorId;
+        for (var page = 0; page < 50; page++)
+        {
+            var pullRes = await _gateway.RpcAsync("sync_pull", new
+            {
+                p_company_id = link.CloudCompanyId,
+                p_since = cursorAt,
+                p_since_type = cursorType,
+                p_since_id = cursorId,
+                p_limit = 200
+            }, token, ct);
+
+            if (!pullRes.Ok)
+                return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                    $"Envoi OK ({pushed}), mais réception interrompue : {pullRes.Error}");
+
+            if (pullRes.Data is not { ValueKind: JsonValueKind.Object } body) break;
+            var changes = body.TryGetProperty("changes", out var chEl) && chEl.ValueKind == JsonValueKind.Array ? chEl : default;
+            if (changes.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var change in changes.EnumerateArray())
+                {
+                    var entityType = change.TryGetProperty("entityType", out var et) ? et.GetString() ?? "" : "";
+                    var id = change.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                    if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id)) continue;
+                    if (db.HasPendingOutboxForEntity(localCompanyId, id)) continue; // ne jamais écraser une modification locale non résolue
+                    var payload = change.TryGetProperty("payload", out var pEl) ? pEl : default;
+                    var version = change.TryGetProperty("version", out var vEl) && vEl.TryGetInt32(out var v) ? v : 1;
+                    var isDeleted = change.TryGetProperty("isDeleted", out var dEl) && dEl.ValueKind == JsonValueKind.True;
+                    long? deletedAt = change.TryGetProperty("deletedAt", out var daEl) && daEl.ValueKind == JsonValueKind.Number && daEl.TryGetInt64(out var da) ? da : null;
+                    var updatedAt = change.TryGetProperty("updatedAt", out var uEl) && uEl.TryGetInt64(out var u) ? u : Formatters.NowMs();
+                    if (payload.ValueKind == JsonValueKind.Object && db.ApplyRemoteChange(localCompanyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt))
+                        pulled++;
+                }
+            }
+
+            if (body.TryGetProperty("nextCursor", out var nc) && nc.ValueKind == JsonValueKind.Object)
+            {
+                cursorAt = nc.TryGetProperty("updatedAt", out var cu) && cu.TryGetInt64(out var cuv) ? cuv : cursorAt;
+                cursorType = nc.TryGetProperty("entityType", out var ctEl) ? ctEl.GetString() ?? cursorType : cursorType;
+                cursorId = nc.TryGetProperty("id", out var ciEl) ? ciEl.GetString() ?? cursorId : cursorId;
+            }
+            var hasMore = body.TryGetProperty("hasMore", out var hm) && hm.ValueKind == JsonValueKind.True;
+            link = link with { CursorUpdatedAt = cursorAt, CursorEntityType = cursorType, CursorId = cursorId };
+            _store.SaveLink(link);
+            if (!hasMore) break;
+        }
+
+        // ----- 3) Documents : téléchargement des pièces manquantes -----
+        try
+        {
+            var docsRes = await _gateway.SelectAsync(
+                "documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&order=created_at.desc&limit=500",
+                token, ct);
+            if (docsRes.Ok && docsRes.Data is { ValueKind: JsonValueKind.Array } docsArr)
+            {
+                var localDocs = db.GetDocuments(localCompanyId, includeDeleted: true).ToDictionary(d => d.Id);
+                foreach (var d in docsArr.EnumerateArray())
+                {
+                    var id = d.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                    if (string.IsNullOrEmpty(id)) continue;
+                    if (localDocs.TryGetValue(id, out var existing) && !string.IsNullOrEmpty(existing.LocalPath) && File.Exists(existing.LocalPath))
+                        continue;
+                    var storagePath = d.TryGetProperty("storage_path", out var spEl) ? spEl.GetString() ?? "" : "";
+                    var fileName = d.TryGetProperty("file_name", out var fnEl) ? fnEl.GetString() ?? "document" : "document";
+                    var hash = d.TryGetProperty("sha256_hash", out var hsEl) ? hsEl.GetString() ?? "" : "";
+                    if (string.IsNullOrEmpty(storagePath)) continue;
+                    var dl = await _gateway.DownloadDocumentAsync(storagePath, token, ct);
+                    if (!dl.Ok || dl.Bytes is null) continue;
+                    if (!string.IsNullOrEmpty(hash) && !SecurityService.Sha256Hex(dl.Bytes).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                        continue; // fichier altéré : ignoré
+                    var safeName = new string(fileName.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
+                    var dir = Path.Combine(db.DocumentsDirectory, localCompanyId);
+                    Directory.CreateDirectory(dir);
+                    var dest = Path.GetFullPath(Path.Combine(dir, $"{id}_{safeName}"));
+                    if (!dest.StartsWith(Path.GetFullPath(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                    File.WriteAllBytes(dest, dl.Bytes);
+                    var created = d.TryGetProperty("created_at", out var crEl) && crEl.TryGetInt64(out var cr) ? cr : Formatters.NowMs();
+                    db.UpsertRemoteDocument(new DocAttachmentEntity(
+                        id, localCompanyId,
+                        d.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? fileName : fileName,
+                        fileName,
+                        d.TryGetProperty("file_type", out var ftEl) ? ftEl.GetString() ?? "UNKNOWN" : "UNKNOWN",
+                        "Administratif", "GÉNÉRAL", "", dl.Bytes.Length, dest, hash, 1, SyncStates.Synced, false, null, created));
+                    docsDown++;
+                }
+            }
+        }
+        catch
+        {
+            // Le téléchargement des pièces jointes sera retenté à la prochaine synchronisation.
+        }
+
+        var syncedAt = Formatters.NowMs();
+        var msg = $"Synchronisation terminée : {pushed} envoyé(s), {duplicates} doublon(s), {conflicts} conflit(s), {pulled} reçu(s)" +
+                  (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") + ".";
+        return new CloudSyncSummary(true, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, syncedAt);
+    }
+
+    private async Task<(bool Ok, string Error)> UploadDocumentAsync(
+        DatabaseService db, CloudWorkspaceLink link, string token, SyncOutboxEntity op, CancellationToken ct)
+    {
+        try
+        {
+            var doc = db.GetDocuments(link.LocalCompanyId, includeDeleted: true).FirstOrDefault(d => d.Id == op.EntityId);
+            if (doc is null) return (false, "Document local introuvable.");
+            if (string.IsNullOrWhiteSpace(doc.LocalPath) || !File.Exists(doc.LocalPath))
+                return (false, "Fichier local introuvable.");
+            var bytes = File.ReadAllBytes(doc.LocalPath);
+            var sha = SecurityService.Sha256Hex(bytes);
+            if (!string.IsNullOrEmpty(doc.Sha256Hash) && !sha.Equals(doc.Sha256Hash, StringComparison.OrdinalIgnoreCase))
+                return (false, "Empreinte SHA-256 locale non conforme.");
+            var safeName = new string(doc.FileName.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
+            var objectPath = $"{link.CloudCompanyId}/{doc.Id}_{safeName}";
+            var up = await _gateway.UploadDocumentAsync(objectPath, bytes, ContentTypeFor(doc.FileType), token, ct);
+            if (!up.Ok) return (false, up.Error);
+            var reg = await _gateway.RpcAsync("register_document", new
+            {
+                p_id = doc.Id,
+                p_company_id = link.CloudCompanyId,
+                p_title = doc.Title,
+                p_file_name = doc.FileName,
+                p_file_type = doc.FileType,
+                p_size_bytes = bytes.Length,
+                p_sha256_hash = sha,
+                p_storage_path = objectPath
+            }, token, ct);
+            if (!reg.Ok && !reg.Error.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) &&
+                !reg.Error.Contains("existe déjà", StringComparison.OrdinalIgnoreCase))
+                return (false, reg.Error);
+            return (true, "");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private static string ContentTypeFor(string fileType) => (fileType ?? "").ToUpperInvariant() switch
+    {
+        "PDF" => "application/pdf",
+        "PNG" => "image/png",
+        "JPEG" => "image/jpeg",
+        "DOCX" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "XLSX" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "TXT" => "text/plain",
+        "CSV" => "text/csv",
+        _ => "application/octet-stream"
+    };
+
+    private static JsonElement ParsePayload(string raw)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(raw) ? "{}" : raw);
+            return doc.RootElement.Clone();
+        }
+        catch
+        {
+            using var doc = JsonDocument.Parse("{}");
+            return doc.RootElement.Clone();
+        }
+    }
+
+    private async Task TryRefreshAfterUnauthorizedAsync(int statusCode, CloudSession session, CancellationToken ct)
+    {
+        if (statusCode != 401) return;
+        var refreshed = await _gateway.RefreshAsync(session.RefreshToken, ct);
+        if (refreshed.Ok && refreshed.Session is not null) _store.SaveSession(refreshed.Session);
+    }
+}

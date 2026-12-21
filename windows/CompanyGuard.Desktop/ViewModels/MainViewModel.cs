@@ -12,7 +12,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 {
     public DatabaseService Db { get; }
     public BackupService Backups { get; }
-    private readonly SyncClientService _syncClient = new();
+    private readonly CloudSyncService _cloud = new();
+    private readonly System.Windows.Threading.DispatcherTimer _cloudSyncTimer;
+    private bool _syncInFlight;
+    private bool _cloudBusy;
     private readonly ReminderBackgroundService _reminderTimer;
     private readonly System.Windows.Threading.DispatcherTimer _idleLockTimer;
     private DateTime _lastActivityUtc = DateTime.UtcNow;
@@ -30,13 +33,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _authError = "";
     private bool _isRegisterMode;
     private string _searchQuery = "";
-    private string _serverHealthMessage = "Mode local hors ligne (aucun serveur requis).";
+    private string _serverHealthMessage = "Synchronisation automatique sécurisée.";
     private string _serverPort = "";
     private string _serverWorkspaceId = "";
     private bool _isServerConnected;
     private string _lastSyncLabel = "Jamais";
-    private string _syncStatusMessage = "Mode local hors ligne.";
-    private string _serverAccessToken = "";
+    private string _syncStatusMessage = "Mode hors ligne. Vos données restent disponibles localement.";
     private string _serverDeviceId = "";
     private PairingTokenState? _pairingSession;
     private DatabaseDiagnostics? _diagnostics;
@@ -83,7 +85,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string ServerPort { get => _serverPort; set => SetProperty(ref _serverPort, value); }
     public string ServerWorkspaceId { get => _serverWorkspaceId; set => SetProperty(ref _serverWorkspaceId, value); }
     public bool IsServerConnected { get => _isServerConnected; private set { SetProperty(ref _isServerConnected, value); OnPropertyChanged(nameof(WorkspaceBadge)); OnPropertyChanged(nameof(ConnectionStatusLabel)); } }
-    public string ConnectionStatusLabel => _isServerConnected ? "CONNECTÉ AU SERVEUR" : "HORS LIGNE (LOCAL)";
+    public string ConnectionStatusLabel => _cloudBusy ? "SYNCHRONISATION EN COURS" : _isServerConnected ? "SYNCHRONISÉ" : "MODE HORS LIGNE";
     public string LastSyncLabel { get => _lastSyncLabel; private set => SetProperty(ref _lastSyncLabel, value); }
     public string SyncStatusMessage { get => _syncStatusMessage; private set => SetProperty(ref _syncStatusMessage, value); }
     public PairingTokenState? PairingSession { get => _pairingSession; set => SetProperty(ref _pairingSession, value); }
@@ -91,11 +93,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public UserAccountEntity? CurrentUser { get => _currentUser; private set { SetProperty(ref _currentUser, value); OnPropertyChanged(nameof(IsAuthenticated)); } }
     public CompanyEntity? CurrentCompany { get => _currentCompany; private set { SetProperty(ref _currentCompany, value); OnPropertyChanged(nameof(IsAuthenticated)); } }
 
-    public string WorkspaceBadge => _isServerConnected
-        ? "SERVEUR CONNECTÉ"
-        : string.IsNullOrWhiteSpace(_currentCompany?.ServerUrl)
-            ? "LOCAL HORS LIGNE"
-            : "SERVEUR DÉCONNECTÉ";
+    public string WorkspaceBadge => _cloudBusy
+        ? "SYNCHRONISATION EN COURS"
+        : _isServerConnected
+            ? "ESPACE CLOUD CONNECTÉ"
+            : "LOCAL HORS LIGNE";
 
     // KPI summaries
     public int EmployeesCount => Employees.Count;
@@ -164,7 +166,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshCommand = new RelayCommand(RefreshActiveData);
         GeneratePairingCommand = new RelayCommand(GeneratePairingToken);
         RevokePairingCommand = new RelayCommand(RevokePairingToken);
-        TestServerCommand = new AsyncRelayCommand(TestServerHealthAsync);
+        TestServerCommand = new AsyncRelayCommand(SyncNowAsync);
 
         _reminderTimer = new ReminderBackgroundService(() =>
         {
@@ -186,6 +188,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         };
         _idleLockTimer.Start();
+
+        // Synchronisation automatique sobre : toutes les 2 minutes si connecté, et au retour du réseau.
+        _cloudSyncTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMinutes(2)
+        };
+        _cloudSyncTimer.Tick += async (_, _) => await AutoSyncTickAsync();
+        _cloudSyncTimer.Start();
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+    }
+
+    private void OnNetworkAvailabilityChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
+    {
+        if (!e.IsAvailable) return;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (IsAuthenticated && !_syncInFlight) _ = SyncNowAsync();
+        }));
+    }
+
+    private async Task AutoSyncTickAsync()
+    {
+        if (!IsAuthenticated || _syncInFlight || _currentUser is null || _currentCompany is null) return;
+        if (!_cloud.IsConfigured) return;
+        if (_cloud.GetLink(_currentCompany.Id) is null)
+        {
+            // Session locale restaurée : tentative de reconnexion silencieuse via le jeton conservé (DPAPI).
+            if (_cloud.HasStoredSession) await ConnectCloudAfterAuthAsync(_currentUser.Email, null, allowSignUp: false);
+            return;
+        }
+        await SyncNowAsync();
     }
 
     public void RecordUserActivity() => _lastActivityUtc = DateTime.UtcNow;
@@ -206,8 +239,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             CurrentUser = user;
             CurrentCompany = company;
             _lastActivityUtc = DateTime.UtcNow;
-            StatusMessage = $"Espace vierge « {company.Name} » créé en mode hors ligne.";
+            StatusMessage = $"Espace « {company.Name} » créé.";
             RefreshActiveData();
+            _ = ConnectCloudAfterAuthAsync(AuthEmail, password, allowSignUp: true);
             return true;
         }
         catch (Exception ex)
@@ -228,6 +262,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _lastActivityUtc = DateTime.UtcNow;
             StatusMessage = $"Bienvenue, {user.FullName}.";
             RefreshActiveData();
+            _ = ConnectCloudAfterAuthAsync(AuthEmail, password, allowSignUp: false);
             return true;
         }
         catch (Exception ex)
@@ -243,6 +278,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CurrentCompany = null;
         ActiveModule = "DASHBOARD";
         AuthError = "";
+        _serverDeviceId = "";
+        _serverWorkspaceId = "";
+        IsServerConnected = false;
+        SyncStatusMessage = "Mode hors ligne. Vos données restent disponibles localement.";
         StatusMessage = "Session verrouillée.";
     }
 
@@ -700,74 +739,162 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { StatusMessage = ex.Message; }
     }
 
-    public async Task ConnectToServerAsync(string rawUrl, string rawPort, string workspaceId, string email, string password)
+    /// <summary>
+    /// Connexion automatique et silencieuse à l'espace cloud COMPANY GUARD.
+    /// Aucune URL, clé ou port n'est demandé à l'utilisateur.
+    /// </summary>
+    public async Task ConnectCloudAfterAuthAsync(string email, string? password, bool allowSignUp)
     {
-        if (_currentUser is null || _currentCompany is null || !Roles.CanEditServerSettings(_currentUser.Role))
+        if (_currentUser is null || _currentCompany is null) return;
+        if (!_cloud.IsConfigured)
         {
-            StatusMessage = "Permission refusée : rôle administrateur requis.";
+            SyncStatusMessage = "Synchronisation indisponible sur cette version.";
             return;
         }
-        SyncStatusMessage = "Connexion au serveur privé…";
-        var res = await _syncClient.LoginAsync(rawUrl, rawPort, email, password, Environment.MachineName);
-        if (!res.Success)
+        if (_syncInFlight) return;
+        var user = _currentUser;
+        var company = _currentCompany;
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            ServerHealthMessage = "Compte sans adresse e-mail : synchronisation désactivée.";
+            SyncStatusMessage = "Mode hors ligne.";
+            return;
+        }
+
+        _syncInFlight = true;
+        _cloudBusy = true;
+        SyncStatusMessage = "Synchronisation en cours…";
+        OnPropertyChanged(nameof(ConnectionStatusLabel));
+        OnPropertyChanged(nameof(WorkspaceBadge));
+        try
+        {
+            var link = _cloud.GetLink(company.Id);
+            CloudConnectionResult res;
+            if (link is not null && string.IsNullOrEmpty(password))
+            {
+                // Déjà associé : la synchro régulière gère le renouvellement de session.
+                res = new CloudConnectionResult(true, "Connecté.", link.CloudCompanyId, link.Role);
+            }
+            else
+            {
+                res = await _cloud.ConnectAsync(Db, company, user, password, allowSignUp);
+            }
+
+            if (CurrentUser?.Id != user.Id) return; // session changée entre-temps
+
+            ServerHealthMessage = res.Message;
+            if (!res.Connected)
+            {
+                IsServerConnected = false;
+                SyncStatusMessage = res.Message;
+                StatusMessage = res.Message;
+                return;
+            }
+
+            IsServerConnected = true;
+            _serverWorkspaceId = res.CloudCompanyId;
+            _serverDeviceId = _cloud.GetLink(company.Id)?.CloudDeviceId ?? "";
+            if (_currentCompany is not null && _currentCompany.WorkspaceMode != "CLOUD")
+            {
+                var updated = _currentCompany with { WorkspaceMode = "CLOUD" };
+                Db.UpdateCompany(updated, user.FullName);
+                CurrentCompany = updated;
+            }
+        }
+        catch (Exception ex)
         {
             IsServerConnected = false;
-            ServerHealthMessage = res.Message;
-            SyncStatusMessage = "Non connecté (données locales préservées).";
-            StatusMessage = res.Message;
-            return;
+            ServerHealthMessage = "Connexion perdue. Mode hors ligne actif.";
+            SyncStatusMessage = "Mode hors ligne : " + ex.Message;
+            StatusMessage = SyncStatusMessage;
         }
-        _serverAccessToken = res.AccessToken;
-        _serverDeviceId = string.IsNullOrWhiteSpace(res.RemoteDeviceId) ? "windows-local" : res.RemoteDeviceId;
-        ServerPort = (rawPort ?? "").Trim();
-        ServerWorkspaceId = string.IsNullOrWhiteSpace(workspaceId) ? res.RemoteCompanyId : workspaceId.Trim();
-        var updated = _currentCompany with { ServerUrl = rawUrl.Trim(), WorkspaceMode = "CENTRAL_LINKED" };
-        Db.UpdateCompany(updated, _currentUser.FullName);
-        CurrentCompany = updated;
-        IsServerConnected = true;
-        ServerHealthMessage = res.Message;
-        SyncStatusMessage = "Connecté au serveur privé — prêt à synchroniser.";
-        StatusMessage = res.Message;
-        RefreshActiveData();
-    }
-
-    public void DisconnectFromServer()
-    {
-        _serverAccessToken = "";
-        IsServerConnected = false;
-        if (_currentUser is not null && _currentCompany is not null)
+        finally
         {
-            var updated = _currentCompany with { WorkspaceMode = "LOCAL_ONLY" };
-            Db.UpdateCompany(updated, _currentUser.FullName);
-            CurrentCompany = updated;
+            _syncInFlight = false;
+            _cloudBusy = false;
+            OnPropertyChanged(nameof(ConnectionStatusLabel));
+            OnPropertyChanged(nameof(WorkspaceBadge));
         }
-        SyncStatusMessage = "Déconnecté. Toutes les données locales et la file Outbox sont intactes.";
-        ServerHealthMessage = "Serveur déconnecté — mode hors ligne actif.";
-        StatusMessage = ServerHealthMessage;
-        RefreshActiveData();
+
+        if (IsServerConnected && CurrentUser?.Id == user.Id)
+            await SyncNowAsync();
     }
 
     public async Task SyncNowAsync()
     {
-        if (_currentCompany is null || _currentUser is null) return;
-        if (!IsServerConnected || string.IsNullOrWhiteSpace(_serverAccessToken))
+        if (_currentUser is null || _currentCompany is null) return;
+        if (!_cloud.IsConfigured)
         {
-            ServerHealthMessage = "Non connecté au serveur. Cliquez d'abord sur « Connecter ».";
-            SyncStatusMessage = ServerHealthMessage;
-            StatusMessage = ServerHealthMessage;
+            SyncStatusMessage = "Synchronisation indisponible sur cette version.";
             return;
         }
+        if (_syncInFlight) return;
+
+        var user = _currentUser;
+        var company = _currentCompany;
+        if (_cloud.GetLink(company.Id) is null)
+        {
+            if (!_cloud.HasStoredSession)
+            {
+                IsServerConnected = false;
+                ServerHealthMessage = "Connexion cloud requise : déconnectez-vous puis reconnectez-vous.";
+                SyncStatusMessage = ServerHealthMessage;
+                return;
+            }
+            // Association initiale / reconnexion silencieuse avec le jeton conservé.
+            if (_cloud.GetLink(company.Id) is null)
+            {
+                await ConnectCloudAfterAuthAsync(user.Email, null, allowSignUp: false);
+                return;
+            }
+        }
+
+        _syncInFlight = true;
+        _cloudBusy = true;
         SyncStatusMessage = "Synchronisation en cours…";
-        var summary = await _syncClient.PushAndPullAsync(Db, _currentCompany.Id, _currentCompany.ServerUrl, _serverAccessToken, _serverDeviceId, _serverPort, _serverWorkspaceId);
-        if (summary.SyncedAtMs.HasValue)
-            LastSyncLabel = DateTimeOffset.FromUnixTimeMilliseconds(summary.SyncedAtMs.Value).LocalDateTime.ToString("dd/MM/yyyy HH:mm");
-        ServerHealthMessage = summary.Message;
-        SyncStatusMessage = summary.Message;
-        StatusMessage = summary.Message;
-        RefreshActiveData();
+        OnPropertyChanged(nameof(ConnectionStatusLabel));
+        OnPropertyChanged(nameof(WorkspaceBadge));
+        try
+        {
+            var summary = await _cloud.SyncAsync(Db, company.Id, user.FullName);
+            if (CurrentUser?.Id != user.Id) return;
+            if (summary.SyncedAtMs.HasValue)
+                LastSyncLabel = DateTimeOffset.FromUnixTimeMilliseconds(summary.SyncedAtMs.Value).LocalDateTime.ToString("dd/MM/yyyy HH:mm");
+
+            if (summary.Success)
+            {
+                IsServerConnected = true;
+                ServerHealthMessage = "Synchronisation sécurisée active.";
+                SyncStatusMessage = summary.Message.StartsWith("Synchronisation terminée", StringComparison.OrdinalIgnoreCase)
+                    ? summary.Message
+                    : "Synchronisation terminée. " + summary.Message;
+                StatusMessage = SyncStatusMessage;
+            }
+            else
+            {
+                IsServerConnected = false;
+                ServerHealthMessage = "Connexion perdue. Mode hors ligne actif. Vos modifications restent en attente.";
+                SyncStatusMessage = summary.Message;
+                StatusMessage = summary.Message;
+            }
+            RefreshActiveData();
+        }
+        catch (Exception ex)
+        {
+            IsServerConnected = false;
+            ServerHealthMessage = "Connexion perdue. Mode hors ligne actif. Vos modifications restent en attente.";
+            SyncStatusMessage = "Mode hors ligne : " + ex.Message;
+        }
+        finally
+        {
+            _syncInFlight = false;
+            _cloudBusy = false;
+            OnPropertyChanged(nameof(ConnectionStatusLabel));
+            OnPropertyChanged(nameof(WorkspaceBadge));
+        }
     }
 
-    public void SaveCompanySettings(string currency, double vatRate, string serverUrl)
+    public void SaveCompanySettings(string currency, double vatRate)
     {
         if (_currentUser is null || _currentCompany is null) return;
         if (!Roles.CanEditServerSettings(_currentUser.Role))
@@ -775,24 +902,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusMessage = "Permission refusée : rôle administrateur requis.";
             return;
         }
-        var updated = _currentCompany with { Currency = currency, DefaultVatRate = vatRate, ServerUrl = serverUrl.Trim() };
+        var updated = _currentCompany with { Currency = currency, DefaultVatRate = vatRate };
         Db.UpdateCompany(updated, _currentUser.FullName);
         CurrentCompany = updated;
         StatusMessage = "Paramètres enregistrés.";
         RefreshActiveData();
-    }
-
-    public async Task TestServerHealthWithInputAsync(string rawUrl, string rawPort)
-    {
-        ServerHealthMessage = "Test en cours…";
-        var res = await _syncClient.TestHealthAsync(rawUrl, rawPort);
-        ServerHealthMessage = res.Message;
-    }
-
-    private async Task TestServerHealthAsync()
-    {
-        if (_currentCompany is null) return;
-        await TestServerHealthWithInputAsync(_currentCompany.ServerUrl, _serverPort);
     }
 
     private void GeneratePairingToken()
@@ -840,6 +954,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _idleLockTimer.Stop();
+        _cloudSyncTimer.Stop();
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         _reminderTimer.Dispose();
     }
 }
