@@ -8,6 +8,212 @@ namespace CompanyGuard.Tests;
 public sealed class CoreLogicTests
 {
     [Fact]
+    public void CloudWorkspaceLinks_AreScopedToBothLocalAndSupabaseIdentity()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_cloud_links_{Guid.NewGuid():N}");
+        try
+        {
+            var store = new CloudSessionStore(dir);
+            var link = new CloudWorkspaceLink(
+                "local-company",
+                "cloud-company-A",
+                "PROPRIÉTAIRE",
+                "device-A",
+                LocalUserId: "local-user-A",
+                CloudUserId: "supabase-user-A",
+                CloudEmail: "a@example.com");
+            store.SaveLink(link);
+
+            Assert.Equal(link, store.GetLink("local-company", "local-user-A", "supabase-user-A"));
+            Assert.Null(store.GetLink("local-company", "local-user-B", "supabase-user-B"));
+            Assert.Null(store.GetLink("local-company", "local-user-A", "supabase-user-B"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CloudBootstrapRoleMirror_UsesAuthoritativeRoleAndFailsClosedForUnknownRoles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_cloud_role_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (owner, company) = db.RegisterOwnerWorkspace(
+                "Cloud SARL", "Services", "Owner", "owner@cloud-role.dz", "StrongPass8!");
+
+            Assert.True(db.HasLocalAccount("OWNER@CLOUD-ROLE.DZ"));
+            Assert.False(db.HasLocalAccount("missing@cloud-role.dz"));
+
+            var reader = db.SetLocalUserRoleFromCloud(company.Id, owner.Id, Roles.Viewer);
+            Assert.Equal(Roles.Viewer, reader.Role);
+            Assert.False(Roles.CanWriteBusinessRecords(reader.Role));
+
+            var manager = db.SetLocalUserRoleFromCloud(company.Id, owner.Id, Roles.Manager);
+            Assert.Equal(Roles.Manager, manager.Role);
+            Assert.True(Roles.CanWriteBusinessRecords(manager.Role));
+
+            var unknown = db.SetLocalUserRoleFromCloud(company.Id, owner.Id, "unexpected-admin");
+            Assert.Equal(Roles.Viewer, unknown.Role);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CloudSessionMatchesOnlyItsOwnEmailAndRequiresAUserId()
+    {
+        var session = new CloudSession("access", "refresh", 123456, "supabase-user-A", "A@Example.com");
+        Assert.True(CloudSyncService.SessionMatchesEmail(session, "a@example.com"));
+        Assert.False(CloudSyncService.SessionMatchesEmail(session, "b@example.com"));
+        Assert.False(CloudSyncService.SessionMatchesEmail(session with { UserId = "" }, "a@example.com"));
+    }
+
+    [Fact]
+    public void Outbox_CapturesServerBaseAndCoalescesOfflineEditsWithoutLosingLatestPayload()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_outbox_base_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (user, company) = db.RegisterOwnerWorkspace("Base SARL", "Services", "Karim", "base@outbox.dz", "StrongPass8!");
+            var id = Formatters.NewUuid();
+            db.SaveEmployee(new EmployeeEntity(id, company.Id, "Initial", "Technicien", "IT"), user.FullName, true);
+
+            var created = db.GetOutbox(company.Id).Single(x => x.EntityId == id && x.Status == "EN_ATTENTE");
+            Assert.Equal("CREATE", created.Operation);
+            Assert.Equal(0, created.BaseVersion);
+
+            var employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { FullName = "Modification hors ligne 1" }, user.FullName, false);
+            employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { FullName = "Dernière modification hors ligne" }, user.FullName, false);
+
+            db.CoalescePendingOutbox(company.Id);
+            var pending = db.GetOutbox(company.Id)
+                .Where(x => x.EntityId == id && x.Status == "EN_ATTENTE")
+                .ToList();
+            Assert.Single(pending);
+            Assert.Equal("CREATE", pending[0].Operation);
+            Assert.Equal(0, pending[0].BaseVersion);
+            Assert.Contains("modification hors ligne", pending[0].PayloadJson);
+            Assert.Contains("Derni", pending[0].PayloadJson);
+            Assert.DoesNotContain("Modification hors ligne 1", pending[0].PayloadJson);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Outbox_UpdateUsesLastKnownServerVersion_NotLocalEditCounter()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_outbox_server_v_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (user, company) = db.RegisterOwnerWorkspace("Version SARL", "Services", "Sara", "version@outbox.dz", "StrongPass8!");
+            var id = Formatters.NewUuid();
+            using var json = System.Text.Json.JsonDocument.Parse("""
+                {"id":"placeholder","companyId":"placeholder","fullName":"Synchronisé","jobTitle":"Tech","department":"IT","version":7}
+                """);
+            Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", id, json.RootElement, 7, false, null, Formatters.NowMs()));
+
+            var remote = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(remote with { JobTitle = "Tech principal" }, user.FullName, false);
+
+            var pending = db.GetOutbox(company.Id).Single(x => x.EntityId == id && x.Status == "EN_ATTENTE");
+            Assert.Equal("UPDATE", pending.Operation);
+            Assert.Equal(7, pending.BaseVersion);
+            Assert.Contains("Tech principal", pending.PayloadJson);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ServerVersionLedger_PreventsLocalEditCounterFromBecomingNextBaseVersion()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_server_version_ledger_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (user, company) = db.RegisterOwnerWorkspace("Ledger SARL", "Services", "Nadia", "ledger@outbox.dz", "StrongPass8!");
+            var id = Formatters.NewUuid();
+            using var json = System.Text.Json.JsonDocument.Parse("""
+                {"fullName":"Remote","jobTitle":"Tech","department":"IT","version":5}
+                """);
+            Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", id, json.RootElement, 5, false, null, Formatters.NowMs()));
+
+            var employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { JobTitle = "Offline 1" }, user.FullName, false);
+            employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { JobTitle = "Offline 2" }, user.FullName, false);
+            db.CoalescePendingOutbox(company.Id);
+
+            var coalesced = db.GetOutbox(company.Id).Single(x => x.EntityId == id && x.Status == "EN_ATTENTE");
+            Assert.Equal(5, coalesced.BaseVersion);
+            Assert.Contains("Offline 2", coalesced.PayloadJson);
+
+            db.MarkOutboxStatus(coalesced.Id, "SYNCHRONISÉ");
+            db.RecordServerVersion(company.Id, "EMPLOYEE", id, 6);
+            employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { JobTitle = "Offline after accepted sync" }, user.FullName, false);
+
+            var next = db.GetOutbox(company.Id).Single(x => x.EntityId == id && x.Status == "EN_ATTENTE");
+            Assert.Equal(6, next.BaseVersion);
+            Assert.True(employee.Version > 6);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ConflictRebase_UsesFreshIdempotencyAndPreservesRemoteConflictIdAcrossPullUpdates()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_conflict_rebase_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (user, company) = db.RegisterOwnerWorkspace("Conflict SARL", "Services", "Ali", "conflict@outbox.dz", "StrongPass8!");
+            var id = Formatters.NewUuid();
+            db.SaveEmployee(new EmployeeEntity(id, company.Id, "Local", "Tech", "IT"), user.FullName, true);
+            db.MarkOutboxStatus(db.GetOutbox(company.Id).Single(x => x.EntityId == id).Id, "CONFLIT", "Stale version");
+            var conflict = new SyncConflictEntity(Formatters.NewUuid(), company.Id, "EMPLOYEE", id,
+                "Local", "Payload local", "Payload serveur", false, "", Formatters.NowMs(), "remote-conflict-id", 0);
+            db.RecordConflictForEntity(conflict);
+            db.RecordConflictForEntity(conflict with { RemoteConflictId = "", BaseVersion = -1, ServerSummary = "Latest pull summary" });
+
+            var current = db.GetConflicts(company.Id).Single(x => !x.Resolved && x.EntityId == id);
+            Assert.Equal("remote-conflict-id", current.RemoteConflictId);
+            Assert.Equal(0, current.BaseVersion);
+            Assert.Equal("Latest pull summary", current.ServerSummary);
+
+            Assert.True(db.RequeueLocalConflict(company.Id, user.FullName, current, serverRecordExists: true, serverVersion: 11));
+            var active = db.GetOutbox(company.Id).Where(x => x.EntityId == id && x.Status == "EN_ATTENTE").Single();
+            Assert.Equal("UPDATE", active.Operation);
+            Assert.Equal(11, active.BaseVersion);
+            Assert.NotEqual(conflict.RemoteConflictId, active.IdempotencyKey);
+            Assert.Contains("Local", active.PayloadJson);
+            Assert.Contains(db.GetOutbox(company.Id), x => x.EntityId == id && x.Status == "SUPERSEDED");
+            Assert.True(db.GetConflicts(company.Id).Single(x => x.EntityId == id).Resolved);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void PasswordHash_Uses210k_AndVerifiesLegacy100k()
     {
         var hashed = SecurityService.HashPassword("WindowsPass#2026");
