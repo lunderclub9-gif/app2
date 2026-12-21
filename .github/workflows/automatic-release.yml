@@ -260,29 +260,32 @@ jobs:
             apk="app/build/outputs/apk/$variant/app-$variant.apk"
             test -s "$apk"
             "$BUILD_TOOLS/apksigner" verify --verbose "$apk"
-            if [ "$variant" = "release" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-              # apksigner versions may write --print-certs details to stderr.
-              # Capture both streams before extracting the signer certificate digest.
+            if [ "$variant" = "release" ]; then
+              # Capture both streams: some apksigner versions emit certificate details on stderr.
               signer_report=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk" 2>&1)
               actual_cert_sha256=$(printf '%s\n' "$signer_report" | grep -i 'certificate SHA-256 digest' | grep -Eo '([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}|[[:xdigit:]]{64}' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
               keystore_cert_sha256=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/ { print $2; exit }' | tr -d ':' | tr '[:upper:]' '[:lower:]')
-              expected_cert_sha256="f122d57c8e79707c1e281aefaba35b94be0d7cbc307b1762a3a02d28bc75a9e4"
-              echo "Permanent keystore certificate SHA-256: ${keystore_cert_sha256:-UNAVAILABLE}"
               echo "Release APK signer certificate SHA-256: ${actual_cert_sha256:-UNAVAILABLE}"
-              echo "Expected permanent certificate SHA-256: $expected_cert_sha256"
-              if [ -z "$keystore_cert_sha256" ]; then
-                echo "::error::Could not read the certificate fingerprint from the configured permanent keystore."
+              echo "Signing keystore certificate SHA-256: ${keystore_cert_sha256:-UNAVAILABLE}"
+              if [ -z "$actual_cert_sha256" ] || [ -z "$keystore_cert_sha256" ]; then
+                echo "::error::Could not extract the release APK signer or signing keystore certificate fingerprint."
                 exit 1
               fi
-              if [ "$keystore_cert_sha256" != "$expected_cert_sha256" ]; then
-                echo "::error::The configured GitHub keystore secret does not contain the owner's permanent upload certificate."
+              if [ "$actual_cert_sha256" != "$keystore_cert_sha256" ]; then
+                echo "::error::Release APK signer does not match the keystore used for this build."
                 exit 1
               fi
-              if [ "$actual_cert_sha256" != "$expected_cert_sha256" ]; then
-                echo "::error::Release APK was signed with a certificate different from the permanent keystore certificate."
-                exit 1
+              if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+                expected_cert_sha256="f122d57c8e79707c1e281aefaba35b94be0d7cbc307b1762a3a02d28bc75a9e4"
+                echo "Expected permanent certificate SHA-256: $expected_cert_sha256"
+                if [ "$keystore_cert_sha256" != "$expected_cert_sha256" ]; then
+                  echo "::error::Configured permanent keystore does not match the approved certificate pin."
+                  exit 1
+                fi
+                echo "Permanent release signer fingerprint matched."
+              else
+                echo "PR validation signer matches its temporary validation keystore."
               fi
-              echo "Permanent release signer fingerprint matched."
             fi
             sha256sum "$apk" > "$apk.sha256"
           done
