@@ -18,6 +18,8 @@ Workflow: [Automatic Windows + Android Releases](https://github.com/lunderclub9-
 - Installer SHA-256: `cad3c1496a9541accb1d7d6e6bbf94b80f9d3ac5d2e07faa4133c6bc1b60681c`.
 - The checksum computed after downloading and extracting the artifact matched the accompanying `.sha256` file.
 - Authenticode certificate is not configured. The workflow explicitly reports that the installer is unsigned; Windows SmartScreen warnings are expected. Do not describe the installer as Authenticode-signed.
+- The separate Windows-only workflow also completed successfully: **7/7 xUnit tests passed, 0 failed, 0 errors**, installer size/hash validation passed, and the installer artifact was uploaded.
+- Separate Windows-only artifact SHA-256: `b082168c2eca5794c995cd255c7d4114a7f0b1173567fc90bc5e308d736ce8c8` (its own build output; do not confuse it with the combined workflow artifact hash above).
 
 ### Android
 - Job completed with failure at **Verify APK signatures and compute SHA-256**.
@@ -33,7 +35,7 @@ Android test artifact: `android-test-results` (retained for seven days).
 ### Separate Windows workflow
 Workflow: [Build Windows Desktop V1](https://github.com/lunderclub9-gif/app2/actions/runs/50897960786)
 
-At the time of this audit, the independent Windows packaging workflow was still running at the Inno Setup compilation step. The Windows installer from the combined workflow above is already available and verified by checksum.
+The independent Windows packaging workflow completed successfully, including Inno Setup compilation, installer size/SHA-256 verification, and upload of both installer and test-result artifacts. The standalone Windows artifact was downloaded; its included checksum file matched the computed installer SHA-256.
 
 No GitHub Release was published by the combined workflow.
 
