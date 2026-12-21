@@ -159,13 +159,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _darkTheme = App.ResolveEffectiveDark(_themeMode);
         Db = new DatabaseService();
         Backups = new BackupService(Db);
-        _isRegisterMode = !Db.HasAnyLocalAccount();
+        _isRegisterMode = !Db.HasAnyLocalAccount() && !_cloud.IsConfigured;
 
         NavigateCommand = new RelayCommand(p => { if (p is string mod) ActiveModule = mod; });
         LogoutCommand = new RelayCommand(Logout);
         RefreshCommand = new RelayCommand(RefreshActiveData);
-        GeneratePairingCommand = new RelayCommand(GeneratePairingToken);
-        RevokePairingCommand = new RelayCommand(RevokePairingToken);
+        GeneratePairingCommand = new AsyncRelayCommand(GeneratePairingTokenAsync);
+        RevokePairingCommand = new AsyncRelayCommand(RevokePairingTokenAsync);
         TestServerCommand = new AsyncRelayCommand(SyncNowAsync);
 
         _reminderTimer = new ReminderBackgroundService(() =>
@@ -247,6 +247,57 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             AuthError = ex.Message;
+            return false;
+        }
+    }
+
+    public async Task<bool> TryLoginAsync(string password)
+    {
+        AuthError = "";
+        var email = (AuthEmail ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            AuthError = "Adresse e-mail requise.";
+            return false;
+        }
+
+        // Existing local credentials remain authoritative. A wrong local password must
+        // never fall through to cloud authentication.
+        if (Db.HasLocalAccount(email))
+            return TryLogin(password);
+
+        try
+        {
+            var bootstrap = await _cloud.BootstrapSingleWorkspaceAsync(
+                Db,
+                email,
+                password,
+                string.IsNullOrWhiteSpace(AuthOwnerName) ? email.Split('@')[0] : AuthOwnerName.Trim());
+
+            if (!bootstrap.Success || bootstrap.User is null || bootstrap.Company is null)
+            {
+                AuthError = bootstrap.Message;
+                return false;
+            }
+
+            CurrentUser = bootstrap.User;
+            CurrentCompany = bootstrap.Company;
+            _lastActivityUtc = DateTime.UtcNow;
+            IsServerConnected = bootstrap.CloudConnected;
+            var link = _cloud.GetLink(bootstrap.Company.Id, bootstrap.User.Id);
+            _serverWorkspaceId = link?.CloudCompanyId ?? "";
+            _serverDeviceId = link?.CloudDeviceId ?? "";
+            StatusMessage = bootstrap.Message;
+            SyncStatusMessage = bootstrap.Message;
+            ServerHealthMessage = bootstrap.CloudConnected
+                ? "Connexion cloud active."
+                : bootstrap.PendingApproval ? "Appareil en attente d'approbation." : "Données locales prêtes ; synchronisation différée.";
+            RefreshActiveData();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AuthError = "Connexion cloud impossible : " + ex.Message;
             return false;
         }
     }
@@ -947,7 +998,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshActiveData();
     }
 
-    private void GeneratePairingToken()
+    private async Task GeneratePairingTokenAsync()
     {
         if (_currentUser is null || _currentCompany is null) return;
         if (!Roles.CanManageDevices(_currentUser.Role))
@@ -955,16 +1006,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusMessage = "Permission refusée : rôle administrateur requis.";
             return;
         }
-        var (token, exp) = SecurityService.GenerateOneTimePairingToken();
-        PairingSession = new PairingTokenState(token, exp, _currentCompany.Id);
-        StatusMessage = "Jeton QR unique généré (expire dans 5 minutes).";
+
+        try
+        {
+            var result = await _cloud.CreatePairingTokenAsync(
+                _currentCompany.Id, _currentUser.Id, Roles.Manager);
+            if (!result.Success || result.Token is null)
+            {
+                StatusMessage = result.Message;
+                PairingSession = null;
+                return;
+            }
+            PairingSession = result.Token;
+            StatusMessage = result.Message;
+        }
+        catch (Exception ex)
+        {
+            PairingSession = null;
+            StatusMessage = "Création du jeton impossible : " + ex.Message;
+        }
     }
 
-    private void RevokePairingToken()
+    private async Task RevokePairingTokenAsync()
     {
-        if (PairingSession is null) return;
-        PairingSession = PairingSession with { Revoked = true };
-        StatusMessage = "Jeton d'appairage révoqué.";
+        if (PairingSession is null || _currentUser is null || _currentCompany is null) return;
+        if (!Roles.CanManageDevices(_currentUser.Role))
+        {
+            StatusMessage = "Permission refusée : rôle administrateur requis.";
+            return;
+        }
+
+        var result = await _cloud.RevokePairingTokenAsync(
+            _currentCompany.Id, _currentUser.Id, PairingSession);
+        if (result.Success)
+        {
+            PairingSession = PairingSession with { Revoked = true };
+        }
+        StatusMessage = result.Message;
     }
 
     private void RunSearch()

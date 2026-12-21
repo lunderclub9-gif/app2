@@ -207,7 +207,7 @@
                     <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12" FontWeight="SemiBold"/>
 
                     <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="42" Click="OnAuthSubmit_Click"/>
-                    <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte local" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource AccentBlue}" Margin="0,12,0,0" Cursor="Hand" Click="OnToggleAuthMode_Click"/>
+                    <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte (local ou cloud)" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource AccentBlue}" Margin="0,12,0,0" Cursor="Hand" Click="OnToggleAuthMode_Click"/>
                 </StackPanel>
             </Border>
         </Grid>

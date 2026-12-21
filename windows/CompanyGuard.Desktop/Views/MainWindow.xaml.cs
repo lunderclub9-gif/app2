@@ -53,25 +53,35 @@ public partial class MainWindow : Window
         SyncAuthModeUi();
     }
 
-    private void OnAuthSubmit_Click(object sender, RoutedEventArgs e)
+    private async void OnAuthSubmit_Click(object sender, RoutedEventArgs e)
     {
-        _vm.AuthCompanyName = TxtCompanyName.Text;
-        _vm.AuthOwnerName = TxtOwnerName.Text;
-        _vm.AuthEmail = TxtAuthEmail.Text;
-
-        var ok = _vm.IsRegisterMode ? _vm.TryRegister(PwdAuth.Password) : _vm.TryLogin(PwdAuth.Password);
-        PwdAuth.Clear();
-        TxtAuthError.Text = _vm.AuthError;
-        if (ok)
+        BtnAuthSubmit.IsEnabled = false;
+        try
         {
-            AuthPanel.Visibility = Visibility.Collapsed;
-            MainShell.Visibility = Visibility.Visible;
-            ShowModule("DASHBOARD");
-            if (_vm.CurrentCompany is not null)
+            _vm.AuthCompanyName = TxtCompanyName.Text;
+            _vm.AuthOwnerName = TxtOwnerName.Text;
+            _vm.AuthEmail = TxtAuthEmail.Text;
+
+            var ok = _vm.IsRegisterMode
+                ? _vm.TryRegister(PwdAuth.Password)
+                : await _vm.TryLoginAsync(PwdAuth.Password);
+            PwdAuth.Clear();
+            TxtAuthError.Text = _vm.AuthError;
+            if (ok)
             {
-                SetCurrency.Text = _vm.CurrentCompany.Currency;
-                SetVat.Text = _vm.CurrentCompany.DefaultVatRate.ToString("0.##", CultureInfo.InvariantCulture);
+                AuthPanel.Visibility = Visibility.Collapsed;
+                MainShell.Visibility = Visibility.Visible;
+                ShowModule("DASHBOARD");
+                if (_vm.CurrentCompany is not null)
+                {
+                    SetCurrency.Text = _vm.CurrentCompany.Currency;
+                    SetVat.Text = _vm.CurrentCompany.DefaultVatRate.ToString("0.##", CultureInfo.InvariantCulture);
+                }
             }
+        }
+        finally
+        {
+            BtnAuthSubmit.IsEnabled = true;
         }
     }
 

@@ -35,6 +35,36 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void CloudBootstrapRoleMirror_UsesAuthoritativeRoleAndFailsClosedForUnknownRoles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_cloud_role_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (owner, company) = db.RegisterOwnerWorkspace(
+                "Cloud SARL", "Services", "Owner", "owner@cloud-role.dz", "StrongPass8!");
+
+            Assert.True(db.HasLocalAccount("OWNER@CLOUD-ROLE.DZ"));
+            Assert.False(db.HasLocalAccount("missing@cloud-role.dz"));
+
+            var reader = db.SetLocalUserRoleFromCloud(company.Id, owner.Id, Roles.Viewer);
+            Assert.Equal(Roles.Viewer, reader.Role);
+            Assert.False(Roles.CanWriteBusinessRecords(reader.Role));
+
+            var manager = db.SetLocalUserRoleFromCloud(company.Id, owner.Id, Roles.Manager);
+            Assert.Equal(Roles.Manager, manager.Role);
+            Assert.True(Roles.CanWriteBusinessRecords(manager.Role));
+
+            var unknown = db.SetLocalUserRoleFromCloud(company.Id, owner.Id, "unexpected-admin");
+            Assert.Equal(Roles.Viewer, unknown.Role);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void CloudSessionMatchesOnlyItsOwnEmailAndRequiresAUserId()
     {
         var session = new CloudSession("access", "refresh", 123456, "supabase-user-A", "A@Example.com");
