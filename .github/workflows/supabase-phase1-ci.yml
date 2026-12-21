@@ -82,6 +82,38 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       - name: Inspect hosted state before deploy (read-only)
         run: npm --prefix supabase/tools run verify || true
+      - name: Diagnose database connection
+        run: |
+          cd supabase/tools
+          cat > /tmp/diag.mjs << 'DIAGEOF'
+          import pg from 'pg';
+          const { Client } = pg;
+          const url = process.env.SUPABASE_DB_URL;
+          console.log('URL length:', url.length);
+          console.log('URL scheme:', url.split('://')[0]);
+          const client = new Client({ connectionString: url, ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: false } });
+          try {
+            await client.connect();
+            console.log('Connected successfully');
+            const res = await client.query("SELECT count(*) as n FROM information_schema.tables WHERE table_schema='public'");
+            console.log('Public tables:', res.rows[0].n);
+            try {
+              const res2 = await client.query("SELECT name FROM public.schema_migrations ORDER BY name");
+              console.log('Applied migrations:', res2.rows.map(r => r.name).join(', '));
+            } catch (e) {
+              console.log('schema_migrations not found (expected before first deploy):', e.message);
+            }
+            await client.end();
+          } catch (e) {
+            console.error('Connection error:', e.message);
+            console.error('Code:', e.code);
+            process.exit(1);
+          }
+          DIAGEOF
+          node /tmp/diag.mjs
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
       - name: Create backup (pg_dump custom format)
         run: |
           TS=$(date -u +%Y%m%dT%H%M%SZ)
