@@ -294,8 +294,22 @@ class CloudSyncClient(
                 return CloudConnectionOutcome(false, "Espace cloud introuvable après création.")
             }
         }
-        val chosen = workspacesOutcome.items.firstOrNull { it.first == existingLink?.cloudCompanyId }
-            ?: workspacesOutcome.items.first()
+        // Fail closed: never attach a local company to an arbitrary workspace.
+        val chosen = if (existingLink != null) {
+            workspacesOutcome.items.firstOrNull { it.first == existingLink.cloudCompanyId }
+                ?: return CloudConnectionOutcome(
+                    false,
+                    "L'espace cloud déjà associé n'est plus accessible. Aucune réassociation automatique n'a été effectuée. Vérifiez le compte ou demandez une réparation du lien."
+                )
+        } else {
+            if (workspacesOutcome.items.size != 1) {
+                return CloudConnectionOutcome(
+                    false,
+                    "Plusieurs espaces cloud sont disponibles. Sélectionnez explicitement l'entreprise à associer avant de continuer."
+                )
+            }
+            workspacesOutcome.items.single()
+        }
         val deviceId = existingLink?.deviceId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
 
         val reg = rpc(
