@@ -102,13 +102,14 @@ jobs:
       - name: Deploy migrations
         run: |
           cd supabase/tools
+          set +e
           node deploy.mjs > /tmp/deploy_output.txt 2>&1
           DEPLOY_EXIT=$?
           echo "===== DEPLOY OUTPUT ====="
           cat /tmp/deploy_output.txt
           echo "===== END DEPLOY OUTPUT ====="
           echo "Deploy exit code: $DEPLOY_EXIT"
-          cp /tmp/deploy_output.txt deploy_output.txt
+          cp /tmp/deploy_output.txt deploy_output.txt || true
           if [ $DEPLOY_EXIT -ne 0 ]; then
             echo "DEPLOY FAILED"
             exit $DEPLOY_EXIT
