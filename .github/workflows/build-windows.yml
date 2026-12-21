@@ -2,7 +2,7 @@ name: Build Windows Desktop V1
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/**", "release/**" ]
     paths:
       - "windows/**"
       - ".github/workflows/build-windows.yml"

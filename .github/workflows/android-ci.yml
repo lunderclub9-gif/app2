@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "feature/**" ]
+    branches: [ "main", "feature/**", "release/**" ]
     paths:
       - "app/**"
       - "gradle/**"
@@ -24,27 +24,46 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Create CI-only Android debug keystore
+        shell: bash
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Run unit & Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Run lintVitalRelease
         run: ./gradlew :app:lintVitalRelease --no-daemon
+
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
-      - name: Assemble signed release APK (when secrets configured)
-        if: env.KEYSTORE_BASE64 != ''
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Verify APK and compute SHA-256
+        shell: bash
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release-key.jks
-          ./gradlew :app:assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file=/tmp/release-key.jks \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
-          rm -f /tmp/release-key.jks
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          ls -lh "$apk"
+          cat "$apk.sha256"
+
+      - name: Upload installable Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: company-guard-android-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -52,3 +71,4 @@ jobs:
           name: android-test-results
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
+          retention-days: 14
