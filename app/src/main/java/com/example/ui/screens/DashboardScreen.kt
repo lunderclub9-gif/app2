@@ -167,7 +167,7 @@ fun DashboardScreen(
             }
         }
 
-        // Horizon Ardoise Financial Command Panel (restrained, crisp contrast in both themes)
+        // REVÊTEMENT Financial Command Panel (restrained, crisp contrast in both themes)
         item {
             Surface(
                 shape = RoundedCornerShape(14.dp),
