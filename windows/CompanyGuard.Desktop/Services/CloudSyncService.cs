@@ -41,40 +41,88 @@ public sealed class CloudSyncService
 
     public bool IsConfigured => SupabaseConfig.IsConfigured;
     public CloudWorkspaceLink? GetLink(string localCompanyId) => _store.GetLink(localCompanyId);
+    public CloudWorkspaceLink? GetLink(string localCompanyId, string localUserId)
+    {
+        var session = _store.LoadSession();
+        return session is null ? null : _store.GetLink(localCompanyId, localUserId, session.UserId);
+    }
     public bool HasStoredSession => _store.LoadSession() is not null;
     public void ClearSession() => _store.ClearSession();
+
+    /// <summary>
+    /// Clears the local credential first. Remote revocation is best-effort so offline
+    /// sign-out never leaves a reusable credential on this Windows installation.
+    /// </summary>
+    public async Task SignOutAsync(CancellationToken ct = default)
+    {
+        var session = _store.LoadSession();
+        _store.ClearSession();
+        if (session is null || string.IsNullOrWhiteSpace(session.AccessToken)) return;
+        try { await _gateway.SignOutAsync(session.AccessToken, ct); }
+        catch { /* Local sign-out remains effective while offline. */ }
+    }
 
     private async Task<(CloudSession? Session, string Message)> EnsureSessionAsync(
         string email, string? password, string fullName, bool allowSignUp, CancellationToken ct)
     {
+        var expectedEmail = NormalizeEmail(email);
+        if (string.IsNullOrWhiteSpace(expectedEmail))
+            return (null, "Adresse e-mail requise pour la session cloud.");
+
         var existing = _store.LoadSession();
+        if (existing is not null && !SessionMatchesEmail(existing, expectedEmail))
+        {
+            // A different local user must never inherit another Supabase account.
+            _store.ClearSession();
+            try { await _gateway.SignOutAsync(existing.AccessToken, ct); }
+            catch { /* The old local token is already removed. */ }
+            existing = null;
+        }
+
         if (existing is not null && existing.ExpiresAtMs > Formatters.NowMs() + 5000)
             return (existing, "");
+
         if (existing is not null)
         {
             var refreshed = await _gateway.RefreshAsync(existing.RefreshToken, ct);
-            if (refreshed.Ok && refreshed.Session is not null)
+            if (refreshed.Ok && refreshed.Session is not null &&
+                SessionMatchesEmail(refreshed.Session, expectedEmail))
             {
                 _store.SaveSession(refreshed.Session);
                 return (refreshed.Session, "");
             }
+
+            _store.ClearSession();
+            existing = null;
         }
 
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+        if (string.IsNullOrEmpty(password))
             return (null, "Session cloud expirée. Reconnectez-vous à l'application.");
 
-        var signIn = await _gateway.SignInAsync(email, password, ct);
+        var signIn = await _gateway.SignInAsync(expectedEmail, password, ct);
         if (signIn.Ok && signIn.Session is not null)
         {
+            if (!SessionMatchesEmail(signIn.Session, expectedEmail))
+            {
+                _store.ClearSession();
+                try { await _gateway.SignOutAsync(signIn.Session.AccessToken, ct); } catch { }
+                return (null, "Le compte cloud retourné ne correspond pas à l'adresse demandée.");
+            }
             _store.SaveSession(signIn.Session);
             return (signIn.Session, "");
         }
 
         if (allowSignUp)
         {
-            var signUp = await _gateway.SignUpAsync(email, password, fullName, ct);
+            var signUp = await _gateway.SignUpAsync(expectedEmail, password, fullName, ct);
             if (signUp.Session is not null)
             {
+                if (!SessionMatchesEmail(signUp.Session, expectedEmail))
+                {
+                    _store.ClearSession();
+                    try { await _gateway.SignOutAsync(signUp.Session.AccessToken, ct); } catch { }
+                    return (null, "Le compte cloud créé ne correspond pas à l'adresse demandée.");
+                }
                 _store.SaveSession(signUp.Session);
                 return (signUp.Session, "");
             }
@@ -84,6 +132,13 @@ public sealed class CloudSyncService
 
         return (null, "Connexion cloud impossible : " + signIn.Message);
     }
+
+    private static string NormalizeEmail(string? email)
+        => (email ?? "").Trim().ToLowerInvariant();
+
+    internal static bool SessionMatchesEmail(CloudSession session, string expectedEmail)
+        => !string.IsNullOrWhiteSpace(session.UserId) &&
+           string.Equals(NormalizeEmail(session.Email), NormalizeEmail(expectedEmail), StringComparison.Ordinal);
 
     private static string NormalizeEntityType(string raw) => (raw ?? "").Trim().ToUpperInvariant() switch
     {
@@ -116,7 +171,7 @@ public sealed class CloudSyncService
         var workspaces = await FetchWorkspacesAsync(session.AccessToken, ct);
         if (!workspaces.Ok) return new CloudConnectionResult(false, workspaces.Error);
 
-        var existingLink = _store.GetLink(localCompany.Id);
+        var existingLink = _store.GetLink(localCompany.Id, user.Id, session.UserId);
         if (workspaces.Items.Count == 0)
         {
             var created = await _gateway.RpcAsync("create_company", new
@@ -183,7 +238,8 @@ public sealed class CloudSyncService
 
         var link = new CloudWorkspaceLink(
             localCompany.Id, chosen.CompanyId, chosen.Role, dbDeviceId,
-            existingLink?.CursorUpdatedAt ?? 0, existingLink?.CursorEntityType ?? "", existingLink?.CursorId ?? "");
+            existingLink?.CursorUpdatedAt ?? 0, existingLink?.CursorEntityType ?? "", existingLink?.CursorId ?? "",
+            user.Id, session.UserId, session.Email);
         _store.SaveLink(link);
 
         if (approval == "EN_ATTENTE")

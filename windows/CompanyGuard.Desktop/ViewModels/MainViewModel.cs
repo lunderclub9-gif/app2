@@ -212,7 +212,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (!IsAuthenticated || _syncInFlight || _currentUser is null || _currentCompany is null) return;
         if (!_cloud.IsConfigured) return;
-        if (_cloud.GetLink(_currentCompany.Id) is null)
+        if (_cloud.GetLink(_currentCompany.Id, _currentUser.Id) is null)
         {
             // Session locale restaurée : tentative de reconnexion silencieuse via le jeton conservé (DPAPI).
             if (_cloud.HasStoredSession) await ConnectCloudAfterAuthAsync(_currentUser.Email, null, allowSignUp: false);
@@ -274,15 +274,40 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void Logout()
     {
+        // Remove the local cloud credential immediately; server revocation is best-effort.
+        _ = _cloud.SignOutAsync();
+
         CurrentUser = null;
         CurrentCompany = null;
         ActiveModule = "DASHBOARD";
         AuthError = "";
+        PairingSession = null;
         _serverDeviceId = "";
         _serverWorkspaceId = "";
         IsServerConnected = false;
         SyncStatusMessage = "Mode hors ligne. Vos données restent disponibles localement.";
         StatusMessage = "Session verrouillée.";
+
+        Employees.Clear();
+        Vehicles.Clear();
+        Equipment.Clear();
+        Contracts.Clear();
+        Documents.Clear();
+        Tasks.Clear();
+        Appointments.Clear();
+        StockItems.Clear();
+        StockMovements.Clear();
+        Invoices.Clear();
+        Reminders.Clear();
+        Trash.Clear();
+        SearchResults.Clear();
+        Devices.Clear();
+        Users.Clear();
+        Outbox.Clear();
+        Conflicts.Clear();
+        AuditLogs.Clear();
+        BackupRecords.Clear();
+        Diagnostics = "";
     }
 
     private bool RequireWrite()
@@ -771,7 +796,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(WorkspaceBadge));
         try
         {
-            var link = _cloud.GetLink(company.Id);
+            var link = _cloud.GetLink(company.Id, user.Id);
             CloudConnectionResult res;
             if (link is not null && string.IsNullOrEmpty(password))
             {
@@ -796,7 +821,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             IsServerConnected = true;
             _serverWorkspaceId = res.CloudCompanyId;
-            _serverDeviceId = _cloud.GetLink(company.Id)?.CloudDeviceId ?? "";
+            _serverDeviceId = _cloud.GetLink(company.Id, user.Id)?.CloudDeviceId ?? "";
             if (_currentCompany is not null && _currentCompany.WorkspaceMode != "CLOUD")
             {
                 var updated = _currentCompany with { WorkspaceMode = "CLOUD" };
@@ -835,7 +860,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         var user = _currentUser;
         var company = _currentCompany;
-        if (_cloud.GetLink(company.Id) is null)
+        if (_cloud.GetLink(company.Id, user.Id) is null)
         {
             if (!_cloud.HasStoredSession)
             {
@@ -845,7 +870,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 return;
             }
             // Association initiale / reconnexion silencieuse avec le jeton conservé.
-            if (_cloud.GetLink(company.Id) is null)
+            if (_cloud.GetLink(company.Id, user.Id) is null)
             {
                 await ConnectCloudAfterAuthAsync(user.Email, null, allowSignUp: false);
                 return;
@@ -859,7 +884,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(WorkspaceBadge));
         try
         {
-            var summary = await _cloud.SyncAsync(Db, company.Id, user.FullName);
+            var summary = await _cloud.SyncAsync(Db, company.Id, user.FullName, user.Id);
             if (CurrentUser?.Id != user.Id) return;
             if (summary.SyncedAtMs.HasValue)
                 LastSyncLabel = DateTimeOffset.FromUnixTimeMilliseconds(summary.SyncedAtMs.Value).LocalDateTime.ToString("dd/MM/yyyy HH:mm");

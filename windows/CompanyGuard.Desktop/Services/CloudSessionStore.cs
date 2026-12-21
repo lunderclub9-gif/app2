@@ -20,7 +20,10 @@ public sealed record CloudWorkspaceLink(
     string CloudDeviceId = "",
     long CursorUpdatedAt = 0,
     string CursorEntityType = "",
-    string CursorId = ""
+    string CursorId = "",
+    string LocalUserId = "",
+    string CloudUserId = "",
+    string CloudEmail = ""
 );
 
 /// <summary>
@@ -113,18 +116,37 @@ public sealed class CloudSessionStore
 
     public CloudWorkspaceLink? GetLink(string localCompanyId)
     {
-        var links = LoadLinks();
-        return links.TryGetValue(localCompanyId, out var link) ? link : null;
+        return LoadLinks().Values.FirstOrDefault(link =>
+            string.Equals(link.LocalCompanyId, localCompanyId, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Returns a binding only when both the local account and Supabase identity match.
+    /// Legacy bindings without identity metadata are deliberately not trusted.
+    /// </summary>
+    public CloudWorkspaceLink? GetLink(string localCompanyId, string localUserId, string cloudUserId)
+    {
+        if (string.IsNullOrWhiteSpace(localUserId) || string.IsNullOrWhiteSpace(cloudUserId))
+            return null;
+
+        return LoadLinks().Values.FirstOrDefault(link =>
+            string.Equals(link.LocalCompanyId, localCompanyId, StringComparison.Ordinal) &&
+            string.Equals(link.LocalUserId, localUserId, StringComparison.Ordinal) &&
+            string.Equals(link.CloudUserId, cloudUserId, StringComparison.Ordinal));
     }
 
     public void SaveLink(CloudWorkspaceLink link)
     {
+        if (string.IsNullOrWhiteSpace(link.LocalUserId) || string.IsNullOrWhiteSpace(link.CloudUserId))
+            throw new ArgumentException("Un lien cloud doit être associé à une identité locale et distante.");
+
         try
         {
             lock (Gate)
             {
                 var links = LoadLinks();
-                links[link.LocalCompanyId] = link;
+                var key = $"{link.LocalCompanyId}|{link.LocalUserId}|{link.CloudUserId}";
+                links[key] = link;
                 File.WriteAllText(LinksPath, JsonSerializer.Serialize(links, JsonOpts));
             }
         }

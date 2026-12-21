@@ -8,6 +8,42 @@ namespace CompanyGuard.Tests;
 public sealed class CoreLogicTests
 {
     [Fact]
+    public void CloudWorkspaceLinks_AreScopedToBothLocalAndSupabaseIdentity()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_cloud_links_{Guid.NewGuid():N}");
+        try
+        {
+            var store = new CloudSessionStore(dir);
+            var link = new CloudWorkspaceLink(
+                "local-company",
+                "cloud-company-A",
+                "PROPRIÉTAIRE",
+                "device-A",
+                LocalUserId: "local-user-A",
+                CloudUserId: "supabase-user-A",
+                CloudEmail: "a@example.com");
+            store.SaveLink(link);
+
+            Assert.Equal(link, store.GetLink("local-company", "local-user-A", "supabase-user-A"));
+            Assert.Null(store.GetLink("local-company", "local-user-B", "supabase-user-B"));
+            Assert.Null(store.GetLink("local-company", "local-user-A", "supabase-user-B"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CloudSessionMatchesOnlyItsOwnEmailAndRequiresAUserId()
+    {
+        var session = new CloudSession("access", "refresh", 123456, "supabase-user-A", "A@Example.com");
+        Assert.True(CloudSyncService.SessionMatchesEmail(session, "a@example.com"));
+        Assert.False(CloudSyncService.SessionMatchesEmail(session, "b@example.com"));
+        Assert.False(CloudSyncService.SessionMatchesEmail(session with { UserId = "" }, "a@example.com"));
+    }
+
+    [Fact]
     public void PasswordHash_Uses210k_AndVerifiesLegacy100k()
     {
         var hashed = SecurityService.HashPassword("WindowsPass#2026");
