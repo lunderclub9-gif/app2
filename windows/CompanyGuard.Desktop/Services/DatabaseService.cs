@@ -1,0 +1,1082 @@
+using System.IO;
+using System.Text.Json;
+using CompanyGuard.Desktop.Models;
+using Microsoft.Data.Sqlite;
+
+namespace CompanyGuard.Desktop.Services;
+
+/// <summary>
+/// Base locale SQLite (mode WAL) alignée sur le schéma Room Android et le contrat inter-plateformes.
+/// Stockée dans %LocalAppData%\CompanyGuard\ pour survivre aux mises à jour de l'application.
+/// </summary>
+public sealed class DatabaseService
+{
+    public string DataDirectory { get; }
+    public string DatabasePath { get; }
+    public string DocumentsDirectory { get; }
+    public string BackupsDirectory { get; }
+    private readonly string _connectionString;
+
+    public DatabaseService(string? customDataDir = null)
+    {
+        DataDirectory = customDataDir ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CompanyGuard"
+        );
+        Directory.CreateDirectory(DataDirectory);
+        DocumentsDirectory = Path.Combine(DataDirectory, "documents");
+        BackupsDirectory = Path.Combine(DataDirectory, "backups");
+        Directory.CreateDirectory(DocumentsDirectory);
+        Directory.CreateDirectory(BackupsDirectory);
+
+        DatabasePath = Path.Combine(DataDirectory, "company_guard_v2.db");
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = DatabasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared
+        }.ToString();
+
+        InitializeSchema();
+    }
+
+    internal SqliteConnection OpenConnection()
+    {
+        var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
+        pragma.ExecuteNonQuery();
+        return conn;
+    }
+
+    private void InitializeSchema()
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            CREATE TABLE IF NOT EXISTS companies (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, sector TEXT NOT NULL DEFAULT 'Services',
+                taxId TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL DEFAULT '', currency TEXT NOT NULL DEFAULT 'DZD',
+                defaultVatRate REAL NOT NULL DEFAULT 19.0, workspaceMode TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                serverUrl TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS user_accounts (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, fullName TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+                role TEXT NOT NULL, passwordHash TEXT NOT NULL, passwordSalt TEXT NOT NULL,
+                isCentralAccount INTEGER NOT NULL DEFAULT 0, isActive INTEGER NOT NULL DEFAULT 1,
+                lastLoginAt INTEGER NOT NULL, createdAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS connected_devices (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, userId TEXT NOT NULL, deviceName TEXT NOT NULL,
+                platform TEXT NOT NULL, pairingCode TEXT NOT NULL DEFAULT '', approvalStatus TEXT NOT NULL DEFAULT 'APPROUVÉ',
+                isCurrentDevice INTEGER NOT NULL DEFAULT 0, lastSeenAt INTEGER NOT NULL, lastSyncAt INTEGER,
+                isRevoked INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS employees (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, fullName TEXT NOT NULL, jobTitle TEXT NOT NULL,
+                department TEXT NOT NULL DEFAULT 'Opérations', phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+                contractType TEXT NOT NULL DEFAULT 'CDI', status TEXT NOT NULL DEFAULT 'ACTIF', documentExpiryAt INTEGER,
+                notes TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS vehicles (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, registrationNumber TEXT NOT NULL, brand TEXT NOT NULL,
+                model TEXT NOT NULL, year INTEGER NOT NULL DEFAULT 2024, mileageKm INTEGER NOT NULL DEFAULT 0,
+                assignedEmployee TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'OPÉRATIONNEL',
+                insuranceExpiryAt INTEGER, inspectionExpiryAt INTEGER, nextMaintenanceAt INTEGER,
+                totalExpenses REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1,
+                syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY', isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER,
+                updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS equipment (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Général',
+                serialNumber TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', assignedEmployee TEXT NOT NULL DEFAULT '',
+                conditionStatus TEXT NOT NULL DEFAULT 'BON ÉTAT', nextMaintenanceAt INTEGER, notes TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 1, syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER, updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS contracts (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, title TEXT NOT NULL, partyName TEXT NOT NULL,
+                contractType TEXT NOT NULL DEFAULT 'CLIENT', startDateAt INTEGER NOT NULL, endDateAt INTEGER,
+                autoRenew INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ACTIF', valueAmount REAL NOT NULL DEFAULT 0,
+                notes TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER, updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS doc_attachments (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, title TEXT NOT NULL, fileName TEXT NOT NULL,
+                fileType TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Administratif',
+                linkedEntityType TEXT NOT NULL DEFAULT 'GÉNÉRAL', linkedEntityName TEXT NOT NULL DEFAULT '',
+                sizeBytes INTEGER NOT NULL DEFAULT 0, localPath TEXT NOT NULL DEFAULT '', sha256Hash TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 1, syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER, createdAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                assigneeName TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT 'NORMALE',
+                status TEXT NOT NULL DEFAULT 'À FAIRE', dueDateAt INTEGER, version INTEGER NOT NULL DEFAULT 1,
+                syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY', isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER,
+                updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS appointments (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, title TEXT NOT NULL, location TEXT NOT NULL DEFAULT '',
+                assignedEmployee TEXT NOT NULL DEFAULT '', startsAt INTEGER NOT NULL, durationMinutes INTEGER NOT NULL DEFAULT 60,
+                recurrence TEXT NOT NULL DEFAULT 'AUCUNE', notes TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1,
+                syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY', isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER,
+                updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stock_items (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT 'Général', unit TEXT NOT NULL DEFAULT 'unité', quantity REAL NOT NULL DEFAULT 0,
+                minThreshold REAL NOT NULL DEFAULT 5, location TEXT NOT NULL DEFAULT 'Dépôt principal',
+                supplierName TEXT NOT NULL DEFAULT '', unitPrice REAL NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1,
+                syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY', isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER,
+                updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stock_movements (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, stockItemId TEXT NOT NULL, itemName TEXT NOT NULL,
+                movementType TEXT NOT NULL, quantityDelta REAL NOT NULL, resultingQuantity REAL NOT NULL,
+                reason TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS invoices (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, invoiceNumber TEXT NOT NULL, customerName TEXT NOT NULL,
+                itemsSummary TEXT NOT NULL, subtotalHt REAL NOT NULL, discountPercent REAL NOT NULL DEFAULT 0,
+                vatRatePercent REAL NOT NULL DEFAULT 19.0, vatAmount REAL NOT NULL, totalTtc REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'DZD', status TEXT NOT NULL DEFAULT 'EN ATTENTE',
+                issueDateAt INTEGER NOT NULL, dueDateAt INTEGER, paidAt INTEGER, version INTEGER NOT NULL DEFAULT 1,
+                syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY', isDeleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER,
+                updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS reminder_states (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, isRead INTEGER NOT NULL DEFAULT 0,
+                snoozedUntilAt INTEGER, updatedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sync_outbox (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL,
+                operation TEXT NOT NULL, payloadJson TEXT NOT NULL, idempotencyKey TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'EN_ATTENTE', attempts INTEGER NOT NULL DEFAULT 0,
+                lastError TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sync_conflicts (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL,
+                recordTitle TEXT NOT NULL, localSummary TEXT NOT NULL, serverSummary TEXT NOT NULL,
+                resolved INTEGER NOT NULL DEFAULT 0, resolution TEXT NOT NULL DEFAULT '', detectedAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, actorName TEXT NOT NULL, module TEXT NOT NULL,
+                action TEXT NOT NULL, targetLabel TEXT NOT NULL, createdAt INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS backup_records (
+                id TEXT PRIMARY KEY, companyId TEXT NOT NULL, fileName TEXT NOT NULL, filePath TEXT NOT NULL,
+                recordCount INTEGER NOT NULL, sizeBytes INTEGER NOT NULL, sha256Checksum TEXT NOT NULL,
+                encrypted INTEGER NOT NULL DEFAULT 1, verified INTEGER NOT NULL DEFAULT 1,
+                formatVersion INTEGER NOT NULL DEFAULT 3, encryptionMode TEXT NOT NULL DEFAULT 'PORTABLE_AES256GCM',
+                kdfInfo TEXT NOT NULL DEFAULT 'PBKDF2-HMAC-SHA256 (210 000 itér.)', createdAt INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_emp_cid ON employees(companyId, isDeleted);
+            CREATE INDEX IF NOT EXISTS idx_veh_cid ON vehicles(companyId, isDeleted);
+            CREATE INDEX IF NOT EXISTS idx_inv_cid ON invoices(companyId, isDeleted);
+            CREATE INDEX IF NOT EXISTS idx_outbox_cid ON sync_outbox(companyId, status);
+            """;
+        cmd.ExecuteNonQuery();
+    }
+
+    private static object DbVal(long? v) => v.HasValue ? v.Value : DBNull.Value;
+    private static long? GetLongOrNull(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
+
+    public bool HasAnyLocalAccount()
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM user_accounts";
+        return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+    }
+
+    public (UserAccountEntity User, CompanyEntity Company) RegisterOwnerWorkspace(
+        string companyName, string sector, string ownerName, string email, string password,
+        string currency = "DZD", bool loadStarterData = false)
+    {
+        var cleanEmail = email.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(cleanEmail) || !cleanEmail.Contains('@'))
+            throw new ArgumentException("Adresse e-mail invalide.");
+        if (password.Length < 6)
+            throw new ArgumentException("Le mot de passe doit contenir au moins 6 caractères.");
+
+        using var conn = OpenConnection();
+        using (var check = conn.CreateCommand())
+        {
+            check.CommandText = "SELECT COUNT(*) FROM user_accounts WHERE LOWER(email) = $e";
+            check.Parameters.AddWithValue("$e", cleanEmail);
+            if (Convert.ToInt32(check.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("Un compte utilise déjà cet e-mail localement.");
+        }
+
+        var now = Formatters.NowMs();
+        var companyId = Formatters.NewUuid();
+        var userId = Formatters.NewUuid();
+        var hashed = SecurityService.HashPassword(password);
+
+        var company = new CompanyEntity(companyId, companyName.Trim(), sector.Trim(), Email: cleanEmail, Currency: currency, CreatedAt: now, UpdatedAt: now);
+        var user = new UserAccountEntity(userId, companyId, ownerName.Trim(), cleanEmail, Roles.Owner, hashed.HashBase64, hashed.SaltStored, LastLoginAt: now, CreatedAt: now);
+        var device = new ConnectedDeviceEntity(Formatters.NewUuid(), companyId, userId, Environment.MachineName, "WINDOWS", SecurityService.GenerateDeviceCode(), "APPROUVÉ", true, now);
+
+        using var tx = conn.BeginTransaction();
+        UpsertCompany(conn, tx, company);
+        UpsertUser(conn, tx, user);
+        UpsertDevice(conn, tx, device);
+        InsertAudit(conn, tx, companyId, user.FullName, "SÉCURITÉ", "Création espace entreprise", company.Name);
+        tx.Commit();
+
+        if (loadStarterData)
+            SeedStarterWorkspace(companyId, currency, user.FullName);
+
+        return (user, company);
+    }
+
+    public (UserAccountEntity User, CompanyEntity Company) Login(string email, string password)
+    {
+        var cleanEmail = email.Trim().ToLowerInvariant();
+        using var conn = OpenConnection();
+        UserAccountEntity? user = null;
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id,companyId,fullName,email,role,passwordHash,passwordSalt,isCentralAccount,isActive,lastLoginAt,createdAt FROM user_accounts WHERE LOWER(email)=$e LIMIT 1";
+            cmd.Parameters.AddWithValue("$e", cleanEmail);
+            using var r = cmd.ExecuteReader();
+            if (r.Read())
+                user = new UserAccountEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetInt32(7) == 1, r.GetInt32(8) == 1, r.GetInt64(9), r.GetInt64(10));
+        }
+        if (user is null) throw new InvalidOperationException("Aucun compte local trouvé pour cet e-mail.");
+        if (!user.IsActive) throw new InvalidOperationException("Ce compte est désactivé.");
+        if (!SecurityService.VerifyPassword(password, user.PasswordHash, user.PasswordSalt))
+            throw new UnauthorizedAccessException("Mot de passe incorrect.");
+
+        var company = GetCompanyById(user.CompanyId) ?? throw new InvalidOperationException("Espace entreprise introuvable.");
+        var now = Formatters.NowMs();
+        UserAccountEntity updated;
+        if (SecurityService.NeedsPasswordRehash(user.PasswordSalt))
+        {
+            var rehashed = SecurityService.HashPassword(password);
+            updated = user with { PasswordHash = rehashed.HashBase64, PasswordSalt = rehashed.SaltStored, LastLoginAt = now };
+        }
+        else
+        {
+            updated = user with { LastLoginAt = now };
+        }
+
+        using var tx = conn.BeginTransaction();
+        UpsertUser(conn, tx, updated);
+        InsertAudit(conn, tx, company.Id, updated.FullName, "SÉCURITÉ", "Connexion locale réussie", updated.Email);
+        tx.Commit();
+        return (updated, company);
+    }
+
+    public CompanyEntity? GetCompanyById(string companyId)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id,name,sector,taxId,address,phone,email,currency,defaultVatRate,workspaceMode,serverUrl,createdAt,updatedAt FROM companies WHERE id=$id LIMIT 1";
+        cmd.Parameters.AddWithValue("$id", companyId);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        return new CompanyEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetDouble(8), r.GetString(9), r.GetString(10), r.GetInt64(11), r.GetInt64(12));
+    }
+
+    public void UpdateCompany(CompanyEntity company, string actorName)
+    {
+        var updated = company with { UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertCompany(conn, tx, updated);
+        EnqueueOutbox(conn, tx, updated.Id, "COMPANY", updated.Id, "UPDATE", JsonSerializer.Serialize(new { updated.Name, updated.Currency, updated.DefaultVatRate }));
+        InsertAudit(conn, tx, updated.Id, actorName, "PARAMÈTRES", "Mise à jour société", updated.Name);
+        tx.Commit();
+    }
+
+    // --- Employees ---
+    public List<EmployeeEntity> GetEmployees(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<EmployeeEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted
+            ? "SELECT * FROM employees WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted
+                ? "SELECT * FROM employees WHERE companyId=$c"
+                : "SELECT * FROM employees WHERE companyId=$c AND isDeleted=0 ORDER BY fullName ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new EmployeeEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetString(8), GetLongOrNull(r, 9), r.GetString(10), r.GetInt32(11), r.GetString(12), r.GetInt32(13) == 1, GetLongOrNull(r, 14), r.GetInt64(15), r.GetInt64(16)));
+        return list;
+    }
+
+    public void SaveEmployee(EmployeeEntity e, string actorName, bool isNew)
+    {
+        var now = Formatters.NowMs();
+        var saved = e with { Version = isNew ? 1 : e.Version + 1, SyncState = SyncStateFor(e.CompanyId), CreatedAt = isNew ? now : e.CreatedAt, UpdatedAt = now };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertEmployee(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "EMPLOYEE", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.FullName, saved.JobTitle }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "EMPLOYÉS", isNew ? "Ajout" : "Modification", saved.FullName);
+        tx.Commit();
+    }
+
+    // --- Vehicles ---
+    public List<VehicleEntity> GetVehicles(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<VehicleEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM vehicles WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM vehicles WHERE companyId=$c"
+            : "SELECT * FROM vehicles WHERE companyId=$c AND isDeleted=0 ORDER BY brand,model";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new VehicleEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetInt32(6), r.GetString(7), r.GetString(8), GetLongOrNull(r, 9), GetLongOrNull(r, 10), GetLongOrNull(r, 11), r.GetDouble(12), r.GetString(13), r.GetInt32(14), r.GetString(15), r.GetInt32(16) == 1, GetLongOrNull(r, 17), r.GetInt64(18)));
+        return list;
+    }
+
+    public void SaveVehicle(VehicleEntity v, string actorName, bool isNew)
+    {
+        var saved = v with { Version = isNew ? 1 : v.Version + 1, SyncState = SyncStateFor(v.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertVehicle(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "VEHICLE", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.RegistrationNumber, saved.Brand }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "FLOTTE", isNew ? "Ajout véhicule" : "Modification véhicule", $"{saved.Brand} {saved.Model}");
+        tx.Commit();
+    }
+
+    // --- Equipment ---
+    public List<EquipmentEntity> GetEquipment(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<EquipmentEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM equipment WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM equipment WHERE companyId=$c"
+            : "SELECT * FROM equipment WHERE companyId=$c AND isDeleted=0 ORDER BY name";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new EquipmentEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), GetLongOrNull(r, 8), r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetInt32(12) == 1, GetLongOrNull(r, 13), r.GetInt64(14)));
+        return list;
+    }
+
+    public void SaveEquipment(EquipmentEntity q, string actorName, bool isNew)
+    {
+        var saved = q with { Version = isNew ? 1 : q.Version + 1, SyncState = SyncStateFor(q.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertEquipment(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "EQUIPMENT", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Name, saved.SerialNumber }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "ÉQUIPEMENTS", isNew ? "Ajout" : "Modification", saved.Name);
+        tx.Commit();
+    }
+
+    // --- Contracts ---
+    public List<ContractEntity> GetContracts(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<ContractEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM contracts WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM contracts WHERE companyId=$c"
+            : "SELECT * FROM contracts WHERE companyId=$c AND isDeleted=0 ORDER BY endDateAt ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new ContractEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), GetLongOrNull(r, 6), r.GetInt32(7) == 1, r.GetString(8), r.GetDouble(9), r.GetString(10), r.GetInt32(11), r.GetString(12), r.GetInt32(13) == 1, GetLongOrNull(r, 14), r.GetInt64(15)));
+        return list;
+    }
+
+    public void SaveContract(ContractEntity c, string actorName, bool isNew)
+    {
+        var saved = c with { Version = isNew ? 1 : c.Version + 1, SyncState = SyncStateFor(c.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertContract(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "CONTRACT", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Title, saved.PartyName }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "CONTRATS", isNew ? "Création" : "Modification", saved.Title);
+        tx.Commit();
+    }
+
+    // --- Documents ---
+    public List<DocAttachmentEntity> GetDocuments(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<DocAttachmentEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM doc_attachments WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM doc_attachments WHERE companyId=$c"
+            : "SELECT * FROM doc_attachments WHERE companyId=$c AND isDeleted=0 ORDER BY createdAt DESC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new DocAttachmentEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt64(8), r.GetString(9), r.GetString(10), r.GetInt32(11), r.GetString(12), r.GetInt32(13) == 1, GetLongOrNull(r, 14), r.GetInt64(15)));
+        return list;
+    }
+
+    public DocAttachmentEntity ImportDocument(string cid, string actorName, string title, string category, string sourcePath)
+    {
+        var fi = new FileInfo(sourcePath);
+        if (!fi.Exists) throw new FileNotFoundException("Fichier source introuvable.", sourcePath);
+        using (var fs = File.OpenRead(sourcePath))
+        {
+            var check = SecurityService.ValidateAttachment(fi.Name, fi.Length, fs);
+            if (!check.Valid) throw new InvalidOperationException(check.ErrorMessage ?? "Fichier refusé.");
+            var dir = Path.Combine(DocumentsDirectory, cid);
+            Directory.CreateDirectory(dir);
+            var docId = Formatters.NewUuid();
+            var safeName = new string(fi.Name.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
+            var destPath = Path.Combine(dir, $"{docId}_{safeName}");
+            var bytes = File.ReadAllBytes(sourcePath);
+            File.WriteAllBytes(destPath, bytes);
+            var hash = SecurityService.Sha256Hex(bytes);
+
+            var doc = new DocAttachmentEntity(docId, cid, string.IsNullOrWhiteSpace(title) ? fi.Name : title.Trim(), fi.Name, check.DetectedType, category, "GÉNÉRAL", "", bytes.Length, destPath, hash, 1, SyncStateFor(cid), false, null, Formatters.NowMs());
+            using var conn = OpenConnection();
+            using var tx = conn.BeginTransaction();
+            UpsertDocument(conn, tx, doc);
+            EnqueueOutbox(conn, tx, cid, "DOCUMENT", doc.Id, "CREATE", JsonSerializer.Serialize(new { doc.Title, doc.Sha256Hash, doc.FileType }));
+            InsertAudit(conn, tx, cid, actorName, "DOCUMENTS", $"Import sécurisé ({check.DetectedType})", doc.Title);
+            tx.Commit();
+            return doc;
+        }
+    }
+
+    public bool VerifyDocumentIntegrity(DocAttachmentEntity doc)
+    {
+        if (!File.Exists(doc.LocalPath)) throw new FileNotFoundException("Fichier local introuvable.");
+        return SecurityService.Sha256Hex(File.ReadAllBytes(doc.LocalPath)).Equals(doc.Sha256Hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // --- Tasks & Appointments ---
+    public List<TaskEntity> GetTasks(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<TaskEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM tasks WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM tasks WHERE companyId=$c"
+            : "SELECT * FROM tasks WHERE companyId=$c AND isDeleted=0 ORDER BY dueDateAt ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new TaskEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), GetLongOrNull(r, 7), r.GetInt32(8), r.GetString(9), r.GetInt32(10) == 1, GetLongOrNull(r, 11), r.GetInt64(12)));
+        return list;
+    }
+
+    public void SaveTask(TaskEntity t, string actorName, bool isNew)
+    {
+        var saved = t with { Version = isNew ? 1 : t.Version + 1, SyncState = SyncStateFor(t.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertTask(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "TASK", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Title, saved.Status }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "TÂCHES", isNew ? "Création" : "Mise à jour", saved.Title);
+        tx.Commit();
+    }
+
+    public List<AppointmentEntity> GetAppointments(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<AppointmentEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM appointments WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM appointments WHERE companyId=$c"
+            : "SELECT * FROM appointments WHERE companyId=$c AND isDeleted=0 ORDER BY startsAt ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new AppointmentEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.GetInt32(6), r.GetString(7), r.GetString(8), r.GetInt32(9), r.GetString(10), r.GetInt32(11) == 1, GetLongOrNull(r, 12), r.GetInt64(13)));
+        return list;
+    }
+
+    public void SaveAppointment(AppointmentEntity a, string actorName, bool isNew)
+    {
+        var saved = a with { Version = isNew ? 1 : a.Version + 1, SyncState = SyncStateFor(a.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertAppointment(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "APPOINTMENT", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Title, saved.StartsAt }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "AGENDA", isNew ? "Planification" : "Modification", saved.Title);
+        tx.Commit();
+    }
+
+    // --- Stock & atomic movements ---
+    public List<StockItemEntity> GetStockItems(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<StockItemEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM stock_items WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM stock_items WHERE companyId=$c"
+            : "SELECT * FROM stock_items WHERE companyId=$c AND isDeleted=0 ORDER BY name ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new StockItemEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetDouble(6), r.GetDouble(7), r.GetString(8), r.GetString(9), r.GetDouble(10), r.GetInt32(11), r.GetString(12), r.GetInt32(13) == 1, GetLongOrNull(r, 14), r.GetInt64(15)));
+        return list;
+    }
+
+    public List<StockMovementEntity> GetStockMovements(string cid)
+    {
+        var list = new List<StockMovementEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM stock_movements WHERE companyId=$c ORDER BY createdAt DESC LIMIT 200";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new StockMovementEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetDouble(5), r.GetDouble(6), r.GetString(7), r.GetInt64(8)));
+        return list;
+    }
+
+    public void SaveStockItem(StockItemEntity s, string actorName, bool isNew)
+    {
+        var saved = s with { Version = isNew ? 1 : s.Version + 1, SyncState = SyncStateFor(s.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertStockItem(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "STOCK", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Name, saved.Quantity }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "STOCK", isNew ? "Ajout article" : "Modification article", saved.Name);
+        tx.Commit();
+    }
+
+    public StockItemEntity RecordStockMovement(string cid, string actorName, string itemId, string movementType, double quantityInput, string reason)
+    {
+        if (quantityInput < 0) throw new ArgumentException("La quantité doit être positive.");
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        StockItemEntity? item = null;
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "SELECT * FROM stock_items WHERE id=$id AND companyId=$c LIMIT 1";
+            cmd.Parameters.AddWithValue("$id", itemId);
+            cmd.Parameters.AddWithValue("$c", cid);
+            using var r = cmd.ExecuteReader();
+            if (r.Read())
+                item = new StockItemEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetDouble(6), r.GetDouble(7), r.GetString(8), r.GetString(9), r.GetDouble(10), r.GetInt32(11), r.GetString(12), r.GetInt32(13) == 1, GetLongOrNull(r, 14), r.GetInt64(15));
+        }
+        if (item is null) throw new InvalidOperationException("Article introuvable.");
+        var newQty = movementType switch
+        {
+            "ENTRÉE" => item.Quantity + quantityInput,
+            "SORTIE" => item.Quantity - quantityInput >= 0 ? item.Quantity - quantityInput : throw new InvalidOperationException($"Stock insuffisant (disponible : {item.Quantity} {item.Unit})."),
+            _ => quantityInput
+        };
+        var saved = item with { Quantity = newQty, Version = item.Version + 1, SyncState = SyncStateFor(cid), UpdatedAt = Formatters.NowMs() };
+        UpsertStockItem(conn, tx, saved);
+        var mov = new StockMovementEntity(Formatters.NewUuid(), cid, item.Id, item.Name, movementType, newQty - item.Quantity, newQty, reason.Trim(), Formatters.NowMs());
+        InsertStockMovement(conn, tx, mov);
+        EnqueueOutbox(conn, tx, cid, "STOCK", item.Id, "UPDATE", JsonSerializer.Serialize(new { item.Name, Quantity = newQty, Movement = movementType }));
+        InsertAudit(conn, tx, cid, actorName, "STOCK", $"Mouvement {movementType}", $"{item.Name} -> {newQty} {item.Unit}");
+        tx.Commit();
+        return saved;
+    }
+
+    // --- Invoices ---
+    public List<InvoiceEntity> GetInvoices(string cid, bool includeDeleted = false, bool onlyDeleted = false)
+    {
+        var list = new List<InvoiceEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = onlyDeleted ? "SELECT * FROM invoices WHERE companyId=$c AND isDeleted=1 ORDER BY deletedAt DESC"
+            : includeDeleted ? "SELECT * FROM invoices WHERE companyId=$c"
+            : "SELECT * FROM invoices WHERE companyId=$c AND isDeleted=0 ORDER BY issueDateAt DESC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new InvoiceEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7), r.GetDouble(8), r.GetDouble(9), r.GetString(10), r.GetString(11), r.GetInt64(12), GetLongOrNull(r, 13), GetLongOrNull(r, 14), r.GetInt32(15), r.GetString(16), r.GetInt32(17) == 1, GetLongOrNull(r, 18), r.GetInt64(19)));
+        return list;
+    }
+
+    public string NextInvoiceNumber(string cid)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM invoices WHERE companyId=$c";
+        cmd.Parameters.AddWithValue("$c", cid);
+        var count = Convert.ToInt32(cmd.ExecuteScalar()) + 1;
+        return $"FA-{DateTime.Now.Year}-{count:D4}";
+    }
+
+    public void SaveInvoice(InvoiceEntity inv, string actorName, bool isNew)
+    {
+        var saved = inv with { Version = isNew ? 1 : inv.Version + 1, SyncState = SyncStateFor(inv.CompanyId), UpdatedAt = Formatters.NowMs() };
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertInvoice(conn, tx, saved);
+        EnqueueOutbox(conn, tx, saved.CompanyId, "INVOICE", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.InvoiceNumber, saved.TotalTtc }));
+        InsertAudit(conn, tx, saved.CompanyId, actorName, "FACTURATION", isNew ? "Création facture" : "Mise à jour", $"{saved.InvoiceNumber} — {saved.CustomerName}");
+        tx.Commit();
+    }
+
+    // --- Trash ---
+    private static string? TableForEntity(string entityType) => entityType switch
+    {
+        "EMPLOYÉ" => "employees",
+        "VÉHICULE" => "vehicles",
+        "ÉQUIPEMENT" => "equipment",
+        "CONTRAT" => "contracts",
+        "DOCUMENT" => "doc_attachments",
+        "TÂCHE" => "tasks",
+        "RENDEZ-VOUS" => "appointments",
+        "STOCK" => "stock_items",
+        "FACTURE" => "invoices",
+        _ => null
+    };
+
+    public void MoveToTrash(string cid, string actorName, string entityType, string entityId, string label)
+    {
+        var table = TableForEntity(entityType) ?? throw new ArgumentException("Type inconnu.");
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        var updateCol = table == "doc_attachments" ? "" : ", updatedAt=$now";
+        cmd.CommandText = $"UPDATE {table} SET isDeleted=1, deletedAt=$now, version=version+1{updateCol}, syncState=$s WHERE id=$id AND companyId=$c";
+        cmd.Parameters.AddWithValue("$now", Formatters.NowMs());
+        cmd.Parameters.AddWithValue("$s", SyncStateFor(cid));
+        cmd.Parameters.AddWithValue("$id", entityId);
+        cmd.Parameters.AddWithValue("$c", cid);
+        cmd.ExecuteNonQuery();
+        EnqueueOutbox(conn, tx, cid, entityType, entityId, "SOFT_DELETE", JsonSerializer.Serialize(new { label }));
+        InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Mise à la corbeille ({entityType})", label);
+        tx.Commit();
+    }
+
+    public void RestoreFromTrash(string cid, string actorName, string entityType, string entityId, string label)
+    {
+        var table = TableForEntity(entityType) ?? throw new ArgumentException("Type inconnu.");
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        var updateCol = table == "doc_attachments" ? "" : ", updatedAt=$now";
+        cmd.CommandText = $"UPDATE {table} SET isDeleted=0, deletedAt=NULL, version=version+1{updateCol}, syncState=$s WHERE id=$id AND companyId=$c";
+        cmd.Parameters.AddWithValue("$now", Formatters.NowMs());
+        cmd.Parameters.AddWithValue("$s", SyncStateFor(cid));
+        cmd.Parameters.AddWithValue("$id", entityId);
+        cmd.Parameters.AddWithValue("$c", cid);
+        cmd.ExecuteNonQuery();
+        EnqueueOutbox(conn, tx, cid, entityType, entityId, "RESTORE", JsonSerializer.Serialize(new { label }));
+        InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Restauration ({entityType})", label);
+        tx.Commit();
+    }
+
+    public void PermanentlyDelete(string cid, string actorName, string entityType, string entityId, string label)
+    {
+        var table = TableForEntity(entityType) ?? throw new ArgumentException("Type inconnu.");
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"DELETE FROM {table} WHERE id=$id AND companyId=$c";
+        cmd.Parameters.AddWithValue("$id", entityId);
+        cmd.Parameters.AddWithValue("$c", cid);
+        cmd.ExecuteNonQuery();
+        EnqueueOutbox(conn, tx, cid, entityType, entityId, "HARD_DELETE", JsonSerializer.Serialize(new { label }));
+        InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Suppression définitive ({entityType})", label);
+        tx.Commit();
+    }
+
+    // --- Devices, Reminders, Sync, Audit, Backups, Diagnostics ---
+    public List<UserAccountEntity> GetUsers(string cid)
+    {
+        var list = new List<UserAccountEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM user_accounts WHERE companyId=$c ORDER BY createdAt ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new UserAccountEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetInt32(7) == 1, r.GetInt32(8) == 1, r.GetInt64(9), r.GetInt64(10)));
+        return list;
+    }
+
+    public List<ConnectedDeviceEntity> GetDevices(string cid)
+    {
+        var list = new List<ConnectedDeviceEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM connected_devices WHERE companyId=$c ORDER BY lastSeenAt DESC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new ConnectedDeviceEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetInt32(7) == 1, r.GetInt64(8), GetLongOrNull(r, 9), r.GetInt32(10) == 1));
+        return list;
+    }
+
+    public void ToggleDeviceApproval(string cid, string actorName, string deviceId, bool approve)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE connected_devices SET approvalStatus=$s, isRevoked=$r WHERE id=$id AND companyId=$c";
+        cmd.Parameters.AddWithValue("$s", approve ? "APPROUVÉ" : "RÉVOQUÉ");
+        cmd.Parameters.AddWithValue("$r", approve ? 0 : 1);
+        cmd.Parameters.AddWithValue("$id", deviceId);
+        cmd.Parameters.AddWithValue("$c", cid);
+        cmd.ExecuteNonQuery();
+        InsertAudit(conn, tx, cid, actorName, "APPAREILS", approve ? "Approbation appareil" : "Révocation appareil", deviceId[..Math.Min(8, deviceId.Length)]);
+        tx.Commit();
+    }
+
+    public List<ReminderStateEntity> GetReminderStates(string cid)
+    {
+        var list = new List<ReminderStateEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM reminder_states WHERE companyId=$c";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new ReminderStateEntity(r.GetString(0), r.GetString(1), r.GetInt32(2) == 1, GetLongOrNull(r, 3), r.GetInt64(4)));
+        return list;
+    }
+
+    public void SetReminderState(ReminderStateEntity st)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertReminderState(conn, tx, st);
+        tx.Commit();
+    }
+
+    public List<SyncOutboxEntity> GetOutbox(string cid)
+    {
+        var list = new List<SyncOutboxEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM sync_outbox WHERE companyId=$c ORDER BY createdAt ASC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new SyncOutboxEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt32(8), r.GetString(9), r.GetInt64(10)));
+        return list;
+    }
+
+    public List<SyncConflictEntity> GetConflicts(string cid)
+    {
+        var list = new List<SyncConflictEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM sync_conflicts WHERE companyId=$c ORDER BY resolved ASC, detectedAt DESC";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new SyncConflictEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetInt32(7) == 1, r.GetString(8), r.GetInt64(9)));
+        return list;
+    }
+
+    public void ResolveConflict(string cid, string actorName, SyncConflictEntity conflict, string choice)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertConflict(conn, tx, conflict with { Resolved = true, Resolution = choice });
+        InsertAudit(conn, tx, cid, actorName, "SYNC", $"Résolution conflit ({choice})", conflict.RecordTitle);
+        tx.Commit();
+    }
+
+    public List<AuditLogEntity> GetAuditLogs(string cid, int limit = 150)
+    {
+        var list = new List<AuditLogEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM audit_logs WHERE companyId=$c ORDER BY createdAt DESC LIMIT $l";
+        cmd.Parameters.AddWithValue("$c", cid);
+        cmd.Parameters.AddWithValue("$l", limit);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new AuditLogEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetInt64(6)));
+        return list;
+    }
+
+    public List<BackupRecordEntity> GetBackups(string cid)
+    {
+        var list = new List<BackupRecordEntity>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM backup_records WHERE companyId=$c ORDER BY createdAt DESC LIMIT 50";
+        cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new BackupRecordEntity(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt64(5), r.GetString(6), r.GetInt32(7) == 1, r.GetInt32(8) == 1, r.GetInt32(9), r.GetString(10), r.GetString(11), r.GetInt64(12)));
+        return list;
+    }
+
+    public void InsertBackupRecord(BackupRecordEntity b)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT OR REPLACE INTO backup_records VALUES ($id,$c,$fn,$fp,$rc,$sb,$sha,$enc,$ver,$fv,$em,$kdf,$ca)";
+        cmd.Parameters.AddWithValue("$id", b.Id);
+        cmd.Parameters.AddWithValue("$c", b.CompanyId);
+        cmd.Parameters.AddWithValue("$fn", b.FileName);
+        cmd.Parameters.AddWithValue("$fp", b.FilePath);
+        cmd.Parameters.AddWithValue("$rc", b.RecordCount);
+        cmd.Parameters.AddWithValue("$sb", b.SizeBytes);
+        cmd.Parameters.AddWithValue("$sha", b.Sha256Checksum);
+        cmd.Parameters.AddWithValue("$enc", b.Encrypted ? 1 : 0);
+        cmd.Parameters.AddWithValue("$ver", b.Verified ? 1 : 0);
+        cmd.Parameters.AddWithValue("$fv", b.FormatVersion);
+        cmd.Parameters.AddWithValue("$em", b.EncryptionMode);
+        cmd.Parameters.AddWithValue("$kdf", b.KdfInfo);
+        cmd.Parameters.AddWithValue("$ca", b.CreatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    public DatabaseDiagnostics GetDiagnostics(string cid)
+    {
+        var fi = new FileInfo(DatabasePath);
+        var wsMb = Environment.WorkingSet / (1024L * 1024L);
+        var pending = GetOutbox(cid).Count(x => x.Status == "EN_ATTENTE");
+        var conflicts = GetConflicts(cid).Count(x => !x.Resolved);
+        return new DatabaseDiagnostics(fi.Exists ? fi.Length : 0, wsMb, pending, conflicts, DatabasePath);
+    }
+
+    public void LogAuditPublic(string cid, string actorName, string module, string action, string targetLabel)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        InsertAudit(conn, tx, cid, actorName, module, action, targetLabel);
+        tx.Commit();
+    }
+
+    // --- Internal transactional upserts (reused by BackupService) ---
+    private string SyncStateFor(string companyId) =>
+        GetCompanyById(companyId)?.WorkspaceMode == "CENTRAL_LINKED" ? SyncStates.PendingSync : SyncStates.LocalOnly;
+
+    internal static void UpsertCompany(SqliteConnection c, SqliteTransaction tx, CompanyEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO companies VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.Name); cmd.Parameters.AddWithValue("$2", x.Sector);
+        cmd.Parameters.AddWithValue("$3", x.TaxId); cmd.Parameters.AddWithValue("$4", x.Address); cmd.Parameters.AddWithValue("$5", x.Phone);
+        cmd.Parameters.AddWithValue("$6", x.Email); cmd.Parameters.AddWithValue("$7", x.Currency); cmd.Parameters.AddWithValue("$8", x.DefaultVatRate);
+        cmd.Parameters.AddWithValue("$9", x.WorkspaceMode); cmd.Parameters.AddWithValue("$10", x.ServerUrl);
+        cmd.Parameters.AddWithValue("$11", x.CreatedAt); cmd.Parameters.AddWithValue("$12", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertUser(SqliteConnection c, SqliteTransaction tx, UserAccountEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO user_accounts VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.FullName);
+        cmd.Parameters.AddWithValue("$3", x.Email); cmd.Parameters.AddWithValue("$4", x.Role); cmd.Parameters.AddWithValue("$5", x.PasswordHash);
+        cmd.Parameters.AddWithValue("$6", x.PasswordSalt); cmd.Parameters.AddWithValue("$7", x.IsCentralAccount ? 1 : 0);
+        cmd.Parameters.AddWithValue("$8", x.IsActive ? 1 : 0); cmd.Parameters.AddWithValue("$9", x.LastLoginAt); cmd.Parameters.AddWithValue("$10", x.CreatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertDevice(SqliteConnection c, SqliteTransaction tx, ConnectedDeviceEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO connected_devices VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.UserId);
+        cmd.Parameters.AddWithValue("$3", x.DeviceName); cmd.Parameters.AddWithValue("$4", x.Platform); cmd.Parameters.AddWithValue("$5", x.PairingCode);
+        cmd.Parameters.AddWithValue("$6", x.ApprovalStatus); cmd.Parameters.AddWithValue("$7", x.IsCurrentDevice ? 1 : 0);
+        cmd.Parameters.AddWithValue("$8", x.LastSeenAt); cmd.Parameters.AddWithValue("$9", DbVal(x.LastSyncAt)); cmd.Parameters.AddWithValue("$10", x.IsRevoked ? 1 : 0);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertEmployee(SqliteConnection c, SqliteTransaction tx, EmployeeEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO employees VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.FullName);
+        cmd.Parameters.AddWithValue("$3", x.JobTitle); cmd.Parameters.AddWithValue("$4", x.Department); cmd.Parameters.AddWithValue("$5", x.Phone);
+        cmd.Parameters.AddWithValue("$6", x.Email); cmd.Parameters.AddWithValue("$7", x.ContractType); cmd.Parameters.AddWithValue("$8", x.Status);
+        cmd.Parameters.AddWithValue("$9", DbVal(x.DocumentExpiryAt)); cmd.Parameters.AddWithValue("$10", x.Notes);
+        cmd.Parameters.AddWithValue("$11", x.Version); cmd.Parameters.AddWithValue("$12", x.SyncState);
+        cmd.Parameters.AddWithValue("$13", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$14", DbVal(x.DeletedAt));
+        cmd.Parameters.AddWithValue("$15", x.CreatedAt); cmd.Parameters.AddWithValue("$16", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertVehicle(SqliteConnection c, SqliteTransaction tx, VehicleEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO vehicles VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.RegistrationNumber);
+        cmd.Parameters.AddWithValue("$3", x.Brand); cmd.Parameters.AddWithValue("$4", x.Model); cmd.Parameters.AddWithValue("$5", x.Year);
+        cmd.Parameters.AddWithValue("$6", x.MileageKm); cmd.Parameters.AddWithValue("$7", x.AssignedEmployee); cmd.Parameters.AddWithValue("$8", x.Status);
+        cmd.Parameters.AddWithValue("$9", DbVal(x.InsuranceExpiryAt)); cmd.Parameters.AddWithValue("$10", DbVal(x.InspectionExpiryAt));
+        cmd.Parameters.AddWithValue("$11", DbVal(x.NextMaintenanceAt)); cmd.Parameters.AddWithValue("$12", x.TotalExpenses);
+        cmd.Parameters.AddWithValue("$13", x.Notes); cmd.Parameters.AddWithValue("$14", x.Version); cmd.Parameters.AddWithValue("$15", x.SyncState);
+        cmd.Parameters.AddWithValue("$16", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$17", DbVal(x.DeletedAt)); cmd.Parameters.AddWithValue("$18", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertEquipment(SqliteConnection c, SqliteTransaction tx, EquipmentEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO equipment VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.Name);
+        cmd.Parameters.AddWithValue("$3", x.Category); cmd.Parameters.AddWithValue("$4", x.SerialNumber); cmd.Parameters.AddWithValue("$5", x.Location);
+        cmd.Parameters.AddWithValue("$6", x.AssignedEmployee); cmd.Parameters.AddWithValue("$7", x.ConditionStatus);
+        cmd.Parameters.AddWithValue("$8", DbVal(x.NextMaintenanceAt)); cmd.Parameters.AddWithValue("$9", x.Notes);
+        cmd.Parameters.AddWithValue("$10", x.Version); cmd.Parameters.AddWithValue("$11", x.SyncState);
+        cmd.Parameters.AddWithValue("$12", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$13", DbVal(x.DeletedAt)); cmd.Parameters.AddWithValue("$14", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertContract(SqliteConnection c, SqliteTransaction tx, ContractEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO contracts VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.Title);
+        cmd.Parameters.AddWithValue("$3", x.PartyName); cmd.Parameters.AddWithValue("$4", x.ContractType); cmd.Parameters.AddWithValue("$5", x.StartDateAt);
+        cmd.Parameters.AddWithValue("$6", DbVal(x.EndDateAt)); cmd.Parameters.AddWithValue("$7", x.AutoRenew ? 1 : 0); cmd.Parameters.AddWithValue("$8", x.Status);
+        cmd.Parameters.AddWithValue("$9", x.ValueAmount); cmd.Parameters.AddWithValue("$10", x.Notes); cmd.Parameters.AddWithValue("$11", x.Version);
+        cmd.Parameters.AddWithValue("$12", x.SyncState); cmd.Parameters.AddWithValue("$13", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$14", DbVal(x.DeletedAt));
+        cmd.Parameters.AddWithValue("$15", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertDocument(SqliteConnection c, SqliteTransaction tx, DocAttachmentEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO doc_attachments VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.Title);
+        cmd.Parameters.AddWithValue("$3", x.FileName); cmd.Parameters.AddWithValue("$4", x.FileType); cmd.Parameters.AddWithValue("$5", x.Category);
+        cmd.Parameters.AddWithValue("$6", x.LinkedEntityType); cmd.Parameters.AddWithValue("$7", x.LinkedEntityName);
+        cmd.Parameters.AddWithValue("$8", x.SizeBytes); cmd.Parameters.AddWithValue("$9", x.LocalPath); cmd.Parameters.AddWithValue("$10", x.Sha256Hash);
+        cmd.Parameters.AddWithValue("$11", x.Version); cmd.Parameters.AddWithValue("$12", x.SyncState);
+        cmd.Parameters.AddWithValue("$13", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$14", DbVal(x.DeletedAt)); cmd.Parameters.AddWithValue("$15", x.CreatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertTask(SqliteConnection c, SqliteTransaction tx, TaskEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO tasks VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.Title);
+        cmd.Parameters.AddWithValue("$3", x.Description); cmd.Parameters.AddWithValue("$4", x.AssigneeName); cmd.Parameters.AddWithValue("$5", x.Priority);
+        cmd.Parameters.AddWithValue("$6", x.Status); cmd.Parameters.AddWithValue("$7", DbVal(x.DueDateAt)); cmd.Parameters.AddWithValue("$8", x.Version);
+        cmd.Parameters.AddWithValue("$9", x.SyncState); cmd.Parameters.AddWithValue("$10", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$11", DbVal(x.DeletedAt));
+        cmd.Parameters.AddWithValue("$12", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertAppointment(SqliteConnection c, SqliteTransaction tx, AppointmentEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO appointments VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.Title);
+        cmd.Parameters.AddWithValue("$3", x.Location); cmd.Parameters.AddWithValue("$4", x.AssignedEmployee); cmd.Parameters.AddWithValue("$5", x.StartsAt);
+        cmd.Parameters.AddWithValue("$6", x.DurationMinutes); cmd.Parameters.AddWithValue("$7", x.Recurrence); cmd.Parameters.AddWithValue("$8", x.Notes);
+        cmd.Parameters.AddWithValue("$9", x.Version); cmd.Parameters.AddWithValue("$10", x.SyncState);
+        cmd.Parameters.AddWithValue("$11", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$12", DbVal(x.DeletedAt)); cmd.Parameters.AddWithValue("$13", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertStockItem(SqliteConnection c, SqliteTransaction tx, StockItemEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO stock_items VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.Name);
+        cmd.Parameters.AddWithValue("$3", x.Sku); cmd.Parameters.AddWithValue("$4", x.Category); cmd.Parameters.AddWithValue("$5", x.Unit);
+        cmd.Parameters.AddWithValue("$6", x.Quantity); cmd.Parameters.AddWithValue("$7", x.MinThreshold); cmd.Parameters.AddWithValue("$8", x.Location);
+        cmd.Parameters.AddWithValue("$9", x.SupplierName); cmd.Parameters.AddWithValue("$10", x.UnitPrice); cmd.Parameters.AddWithValue("$11", x.Version);
+        cmd.Parameters.AddWithValue("$12", x.SyncState); cmd.Parameters.AddWithValue("$13", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$14", DbVal(x.DeletedAt));
+        cmd.Parameters.AddWithValue("$15", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void InsertStockMovement(SqliteConnection c, SqliteTransaction tx, StockMovementEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO stock_movements VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.StockItemId);
+        cmd.Parameters.AddWithValue("$3", x.ItemName); cmd.Parameters.AddWithValue("$4", x.MovementType); cmd.Parameters.AddWithValue("$5", x.QuantityDelta);
+        cmd.Parameters.AddWithValue("$6", x.ResultingQuantity); cmd.Parameters.AddWithValue("$7", x.Reason); cmd.Parameters.AddWithValue("$8", x.CreatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertInvoice(SqliteConnection c, SqliteTransaction tx, InvoiceEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO invoices VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.InvoiceNumber);
+        cmd.Parameters.AddWithValue("$3", x.CustomerName); cmd.Parameters.AddWithValue("$4", x.ItemsSummary); cmd.Parameters.AddWithValue("$5", x.SubtotalHt);
+        cmd.Parameters.AddWithValue("$6", x.DiscountPercent); cmd.Parameters.AddWithValue("$7", x.VatRatePercent); cmd.Parameters.AddWithValue("$8", x.VatAmount);
+        cmd.Parameters.AddWithValue("$9", x.TotalTtc); cmd.Parameters.AddWithValue("$10", x.Currency); cmd.Parameters.AddWithValue("$11", x.Status);
+        cmd.Parameters.AddWithValue("$12", x.IssueDateAt); cmd.Parameters.AddWithValue("$13", DbVal(x.DueDateAt)); cmd.Parameters.AddWithValue("$14", DbVal(x.PaidAt));
+        cmd.Parameters.AddWithValue("$15", x.Version); cmd.Parameters.AddWithValue("$16", x.SyncState);
+        cmd.Parameters.AddWithValue("$17", x.IsDeleted ? 1 : 0); cmd.Parameters.AddWithValue("$18", DbVal(x.DeletedAt)); cmd.Parameters.AddWithValue("$19", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void UpsertReminderState(SqliteConnection c, SqliteTransaction tx, ReminderStateEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO reminder_states VALUES ($0,$1,$2,$3,$4)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId);
+        cmd.Parameters.AddWithValue("$2", x.IsRead ? 1 : 0); cmd.Parameters.AddWithValue("$3", DbVal(x.SnoozedUntilAt)); cmd.Parameters.AddWithValue("$4", x.UpdatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void InsertOutboxDirect(SqliteConnection c, SqliteTransaction tx, SyncOutboxEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO sync_outbox VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.EntityType);
+        cmd.Parameters.AddWithValue("$3", x.EntityId); cmd.Parameters.AddWithValue("$4", x.Operation); cmd.Parameters.AddWithValue("$5", x.PayloadJson);
+        cmd.Parameters.AddWithValue("$6", x.IdempotencyKey); cmd.Parameters.AddWithValue("$7", x.Status);
+        cmd.Parameters.AddWithValue("$8", x.Attempts); cmd.Parameters.AddWithValue("$9", x.LastError); cmd.Parameters.AddWithValue("$10", x.CreatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void EnqueueOutbox(SqliteConnection c, SqliteTransaction tx, string cid, string entityType, string entityId, string op, string json)
+        => InsertOutboxDirect(c, tx, new SyncOutboxEntity(Formatters.NewUuid(), cid, entityType, entityId, op, json, Formatters.NewUuid(), "EN_ATTENTE", 0, "", Formatters.NowMs()));
+
+    internal static void UpsertConflict(SqliteConnection c, SqliteTransaction tx, SyncConflictEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO sync_conflicts VALUES ($0,$1,$2,$3,$4,$5,$6,$7,$8,$9)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.EntityType);
+        cmd.Parameters.AddWithValue("$3", x.EntityId); cmd.Parameters.AddWithValue("$4", x.RecordTitle); cmd.Parameters.AddWithValue("$5", x.LocalSummary);
+        cmd.Parameters.AddWithValue("$6", x.ServerSummary); cmd.Parameters.AddWithValue("$7", x.Resolved ? 1 : 0); cmd.Parameters.AddWithValue("$8", x.Resolution);
+        cmd.Parameters.AddWithValue("$9", x.DetectedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    internal static void InsertAudit(SqliteConnection c, SqliteTransaction tx, string cid, string actorName, string module, string action, string targetLabel)
+        => InsertAuditDirect(c, tx, new AuditLogEntity(Formatters.NewUuid(), cid, actorName, module, action, targetLabel, Formatters.NowMs()));
+
+    internal static void InsertAuditDirect(SqliteConnection c, SqliteTransaction tx, AuditLogEntity x)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO audit_logs VALUES ($0,$1,$2,$3,$4,$5,$6)";
+        cmd.Parameters.AddWithValue("$0", x.Id); cmd.Parameters.AddWithValue("$1", x.CompanyId); cmd.Parameters.AddWithValue("$2", x.ActorName);
+        cmd.Parameters.AddWithValue("$3", x.Module); cmd.Parameters.AddWithValue("$4", x.Action); cmd.Parameters.AddWithValue("$5", x.TargetLabel);
+        cmd.Parameters.AddWithValue("$6", x.CreatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    private void SeedStarterWorkspace(string cid, string currency, string actor)
+    {
+        var now = Formatters.NowMs();
+        const long day = 86_400_000L;
+        SaveEmployee(new EmployeeEntity(Formatters.NewUuid(), cid, "Amine Benali", "Responsable Opérations", "Direction", "+213 550 12 34 56", "a.benali@entreprise.dz", "CDI", "ACTIF", now + 22 * day), actor, true);
+        SaveEmployee(new EmployeeEntity(Formatters.NewUuid(), cid, "Kenza Mansouri", "Gestionnaire Flotte", "Logistique", "+213 661 45 78 90", "k.mansouri@entreprise.dz", "CDI", "ACTIF", now + 180 * day), actor, true);
+        SaveVehicle(new VehicleEntity(Formatters.NewUuid(), cid, "00428-124-16", "Toyota", "Hilux", 2023, 48200, "Amine Benali", "OPÉRATIONNEL", now + 16 * day, now + 95 * day, now + 9 * day, 84500), actor, true);
+        SaveEquipment(new EquipmentEntity(Formatters.NewUuid(), cid, "Groupe électrogène 60 kVA", "Énergie", "GE-60-8821", "Site Alger Est", "Amine Benali", "BON ÉTAT", now + 28 * day), actor, true);
+        SaveContract(new ContractEntity(Formatters.NewUuid(), cid, "Maintenance annuelle parc IT", "SARL TechSolutions", "FOURNISSEUR", now - 300 * day, now + 14 * day, true, "EXPIRANT", 480000), actor, true);
+        SaveTask(new TaskEntity(Formatters.NewUuid(), cid, "Renouveler contrôle technique", "Prendre RDV centre agréé.", "Kenza Mansouri", "HAUTE", "EN COURS", now + 2 * day), actor, true);
+        SaveAppointment(new AppointmentEntity(Formatters.NewUuid(), cid, "Revue contrat Atlas", "Siège social", "Amine Benali", now + day, 60, "MENSUEL"), actor, true);
+        SaveStockItem(new StockItemEntity(Formatters.NewUuid(), cid, "Filtres à huile Hilux", "FLT-HLX-01", "Maintenance", "pièce", 3, 8, "Dépôt principal", "AutoPièces DZ", 2400), actor, true);
+        var totals = Formatters.CalculateInvoiceTotals([(1m, 185000m)], 0m, 19m);
+        SaveInvoice(new InvoiceEntity(Formatters.NewUuid(), cid, "FA-2026-0001", "SPA Atlas Industrie", "1 × Prestation sécurité mensuelle : 185 000,00 HT", (double)totals.TaxableHt, 0, 19, (double)totals.VatAmount, (double)totals.TotalTtc, currency, "PAYÉE", now - 10 * day, now + 20 * day, now - 3 * day), actor, true);
+    }
+}

@@ -347,5 +347,8 @@ data class BackupRecordEntity(
     val sha256Checksum: String,
     val encrypted: Boolean = true,
     val verified: Boolean = true,
+    val formatVersion: Int = 3,
+    val encryptionMode: String = "PORTABLE_AES256GCM",
+    val kdfInfo: String = "PBKDF2-HMAC-SHA256 (210 000 itér.)",
     val createdAt: Long = System.currentTimeMillis()
 )

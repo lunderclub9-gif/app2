@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,10 +22,13 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,9 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BackupRecordEntity
 import com.example.data.local.SyncConflictEntity
+import com.example.security.SecurityManager
 import com.example.ui.components.BadgeTone
 import com.example.ui.components.GuardCard
 import com.example.ui.components.InfoRow
@@ -69,11 +77,13 @@ fun SettingsSyncScreen(
     onRevokePairing: () -> Unit,
     onToggleDeviceApproval: (deviceId: String, approve: Boolean) -> Unit,
     onResolveConflict: (SyncConflictEntity, String) -> Unit,
-    onCreateBackup: () -> Unit,
+    onCreateBackup: (password: String) -> Unit,
     onVerifyBackup: (BackupRecordEntity) -> Unit,
-    onPreviewBackup: (BackupRecordEntity) -> Unit,
+    onExportBackup: (BackupRecordEntity, Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    onPreviewBackup: (BackupRecordEntity, password: String) -> Unit,
     onDismissBackupPreview: () -> Unit,
-    onRestoreBackup: (BackupRecordEntity) -> Unit,
+    onRestoreBackup: (BackupRecordEntity, password: String) -> Unit,
     onRefreshDiagnostics: () -> Unit,
     onExportCsv: () -> Unit,
     onLogout: () -> Unit
@@ -86,6 +96,35 @@ fun SettingsSyncScreen(
     val pendingOutbox = state.outbox.count { it.status == "EN_ATTENTE" }
     val openConflicts = state.conflicts.filter { !it.resolved }
 
+    // États des dialogues mot de passe portable (ne sont jamais persistés)
+    var showCreateBackupDialog by remember { mutableStateOf(false) }
+    var createPwd by remember { mutableStateOf("") }
+    var createPwdConfirm by remember { mutableStateOf("") }
+    var createPwdError by remember { mutableStateOf<String?>(null) }
+
+    var pendingUnlockRecord by remember { mutableStateOf<BackupRecordEntity?>(null) }
+    var unlockPwd by remember { mutableStateOf("") }
+    var activeRestorePassword by remember { mutableStateOf("") }
+    var pendingExportRecord by remember { mutableStateOf<BackupRecordEntity?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val rec = pendingExportRecord
+        if (uri != null && rec != null) {
+            onExportBackup(rec, uri)
+        }
+        pendingExportRecord = null
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportBackup(uri)
+        }
+    }
+
     LaunchedEffect(company?.id) {
         onRefreshDiagnostics()
     }
@@ -93,7 +132,7 @@ fun SettingsSyncScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         ModuleTopHeader(
             title = "Paramètres & Sync",
-            subtitle = "Sécurité, appareils, sauvegardes et serveur distant"
+            subtitle = "Sécurité, sauvegardes portables, appareils et serveur"
         )
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
@@ -147,12 +186,12 @@ fun SettingsSyncScreen(
                             Text("Serveur distant (Supabase auto-hébergé)", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            "L'application fonctionne hors ligne dès maintenant. Lorsque votre serveur HTTPS (ou WireGuard) sera installé, renseignez son URL ci-dessous pour tester /auth/v1/health.",
+                            "Mode hors ligne actif. La synchronisation centrale et l'appairage distant nécessitent le déploiement ultérieur de votre serveur HTTPS (ou WireGuard).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         InfoRow("File d'attente Outbox", "$pendingOutbox opération(s) locale(s)")
-                        InfoRow("État espace", if (serverUrl.isBlank()) "Local uniquement" else "Serveur configuré")
+                        InfoRow("État espace", if (serverUrl.isBlank()) "Local uniquement" else "Serveur configuré (non synchronisé)")
                         OutlinedTextField(
                             value = serverUrl,
                             onValueChange = { serverUrl = it },
@@ -222,6 +261,11 @@ fun SettingsSyncScreen(
                             Icon(Icons.Default.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text("Appareils & Appairage QR (optionnel)", style = MaterialTheme.typography.titleMedium)
                         }
+                        Text(
+                            "Jeton aléatoire local (24 octets, 5 min, usage unique, révocable). La validation atomique distante sera activée via RPC serveur claim_pairing_token.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         state.devices.forEach { d ->
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -257,6 +301,7 @@ fun SettingsSyncScreen(
                                         )
                                     }
                                     Text(ps.token, style = MaterialTheme.typography.labelSmall)
+                                    Text("Condensat serveur SHA-256 : ${ps.tokenHashSha256().take(16)}…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("Expire à : ${Formatters.formatDateTime(ps.expiresAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (usable) {
@@ -272,42 +317,106 @@ fun SettingsSyncScreen(
                 }
             }
 
-            // Sauvegardes chiffrées, vérification & restauration sécurisée
+            // Sauvegardes portables chiffrées, vérification & restauration sécurisée
             item {
                 GuardCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.Backup, contentDescription = null, tint = sem.success)
-                            Text("Sauvegardes chiffrées & Restauration", style = MaterialTheme.typography.titleMedium)
+                            Text("Sauvegardes portables chiffrées (V3)", style = MaterialTheme.typography.titleMedium)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onCreateBackup, modifier = Modifier.weight(1f)) {
-                                Text("Créer sauvegarde")
-                            }
-                            OutlinedButton(onClick = onExportCsv, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.size(4.dp))
-                                Text("Export CSV")
-                            }
-                        }
-                        state.backups.take(4).forEach { b ->
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(b.fileName, style = MaterialTheme.typography.labelMedium)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "${b.recordCount} élém. • ${Formatters.formatFileSize(b.sizeBytes)} • ${if (b.encrypted) "AES-256-GCM" else "SHA-256"}",
+                                    "• Intégrité fichier (SHA-256) : détecte troncature et corruption accidentelle.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                                    TextButton(onClick = { onVerifyBackup(b) }) {
-                                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.size(4.dp))
-                                        Text("Vérifier")
+                                Text(
+                                    "• Chiffrement & Authenticité (PBKDF2-HMAC-SHA256 210 000 itér. + AES-256-GCM + AAD) : indépendant du Keystore, restaurable après réinstallation ou sur Windows/Android avec votre mot de passe.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    createPwd = ""
+                                    createPwdConfirm = ""
+                                    createPwdError = null
+                                    showCreateBackupDialog = true
+                                },
+                                modifier = Modifier.weight(1f).testTag("create_backup_button")
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text("Créer .cgbak")
+                            }
+                            OutlinedButton(
+                                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier.weight(1f).testTag("import_backup_button")
+                            ) {
+                                Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text("Importer .cgbak")
+                            }
+                        }
+                        OutlinedButton(onClick = onExportCsv, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Exporter synthèse CSV")
+                        }
+                        state.backups.take(6).forEach { b ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(b.fileName, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                                        StatusBadge(
+                                            text = if (b.formatVersion >= 3) "PORTABLE V3" else "LEGACY",
+                                            tone = if (b.formatVersion >= 3) BadgeTone.SUCCESS else BadgeTone.WARNING
+                                        )
                                     }
-                                    TextButton(onClick = { onPreviewBackup(b) }) {
-                                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.size(4.dp))
-                                        Text("Restaurer")
+                                    Text(
+                                        "${b.recordCount} élém. • ${Formatters.formatFileSize(b.sizeBytes)} • ${b.kdfInfo}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "SHA-256 : ${b.sha256Checksum.take(20)}…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                                        TextButton(onClick = { onVerifyBackup(b) }) {
+                                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(3.dp))
+                                            Text("SHA-256")
+                                        }
+                                        TextButton(onClick = {
+                                            pendingExportRecord = b
+                                            exportLauncher.launch(b.fileName)
+                                        }) {
+                                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(3.dp))
+                                            Text("Exporter")
+                                        }
+                                        TextButton(onClick = {
+                                            unlockPwd = ""
+                                            pendingUnlockRecord = b
+                                        }) {
+                                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(3.dp))
+                                            Text("Restaurer")
+                                        }
                                     }
                                 }
                             }
@@ -329,7 +438,7 @@ fun SettingsSyncScreen(
                         }
                         state.diagnostics?.let { d ->
                             InfoRow("Taille base SQLite", Formatters.formatFileSize(d.dbSizeBytes))
-                            InfoRow("Android Keystore", if (d.keystoreAvailable) "Disponible" else "Mode test JVM")
+                            InfoRow("Android Keystore (session)", if (d.keystoreAvailable) "Disponible" else "Mode test JVM")
                             InfoRow("Mémoire JVM utilisée", "${d.jvmUsedMemoryMb} / ${d.jvmMaxMemoryMb} Mo")
                             InfoRow("Outbox en attente", "${d.pendingOutboxCount} opération(s)")
                             InfoRow("Conflits ouverts", "${d.openConflictsCount}")
@@ -374,37 +483,150 @@ fun SettingsSyncScreen(
         }
     }
 
+    // Dialogue création sauvegarde portable chiffrée
+    if (showCreateBackupDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateBackupDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Créer une sauvegarde portable chiffrée") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Choisissez un mot de passe fort (min. ${SecurityManager.BACKUP_MIN_PASSWORD_LEN} caractères). Conservez-le en lieu sûr : il est indispensable pour restaurer sur un autre appareil ou après réinstallation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = createPwd,
+                        onValueChange = { createPwd = it; createPwdError = null },
+                        label = { Text("Mot de passe de sauvegarde") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = createPwdConfirm,
+                        onValueChange = { createPwdConfirm = it; createPwdError = null },
+                        label = { Text("Confirmer le mot de passe") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    createPwdError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    when {
+                        createPwd.length < SecurityManager.BACKUP_MIN_PASSWORD_LEN ->
+                            createPwdError = "Minimum ${SecurityManager.BACKUP_MIN_PASSWORD_LEN} caractères requis."
+                        createPwd != createPwdConfirm ->
+                            createPwdError = "Les deux mots de passe ne correspondent pas."
+                        else -> {
+                            val chosen = createPwd
+                            createPwd = ""
+                            createPwdConfirm = ""
+                            showCreateBackupDialog = false
+                            onCreateBackup(chosen)
+                        }
+                    }
+                }) { Text("Chiffrer & Sauvegarder") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    createPwd = ""
+                    createPwdConfirm = ""
+                    showCreateBackupDialog = false
+                }) { Text("Annuler") }
+            }
+        )
+    }
+
+    // Dialogue saisie mot de passe pour prévisualiser / restaurer
+    pendingUnlockRecord?.let { rec ->
+        AlertDialog(
+            onDismissRequest = { unlockPwd = ""; pendingUnlockRecord = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Déchiffrer la sauvegarde") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(rec.fileName, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "Saisissez le mot de passe de cette archive pour vérifier l'authenticité AES-256-GCM et prévisualiser le contenu avant restauration.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = unlockPwd,
+                        onValueChange = { unlockPwd = it },
+                        label = { Text("Mot de passe") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    activeRestorePassword = unlockPwd
+                    unlockPwd = ""
+                    pendingUnlockRecord = null
+                    onPreviewBackup(rec, activeRestorePassword)
+                }) { Text("Vérifier & Prévisualiser") }
+            },
+            dismissButton = {
+                TextButton(onClick = { unlockPwd = ""; pendingUnlockRecord = null }) { Text("Annuler") }
+            }
+        )
+    }
+
     state.backupPreview?.let { preview ->
         AlertDialog(
-            onDismissRequest = onDismissBackupPreview,
+            onDismissRequest = { activeRestorePassword = ""; onDismissBackupPreview() },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Prévisualisation de restauration") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    StatusBadge(
-                        text = if (preview.integrityValid) "SHA-256 VALIDE" else "INVALIDE",
-                        tone = if (preview.integrityValid) BadgeTone.SUCCESS else BadgeTone.ERROR
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusBadge(
+                            text = if (preview.fileIntegrityValid) "SHA-256 OK" else "SHA-256 NOK",
+                            tone = if (preview.fileIntegrityValid) BadgeTone.SUCCESS else BadgeTone.ERROR
+                        )
+                        StatusBadge(
+                            text = if (preview.authenticityValid) "AES-GCM OK" else "AES-GCM NOK",
+                            tone = if (preview.authenticityValid) BadgeTone.SUCCESS else BadgeTone.ERROR
+                        )
+                    }
+                    Text(preview.encryptionSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(4.dp))
                     InfoRow("Entreprise", preview.companyName)
                     InfoRow("Employés", preview.employeesCount.toString())
                     InfoRow("Véhicules / Machines", "${preview.vehiclesCount} / ${preview.equipmentCount}")
                     InfoRow("Contrats", preview.contractsCount.toString())
+                    InfoRow("Documents (pièces)", "${preview.documentsCount} (${preview.attachmentsIncludedCount} jointes)")
                     InfoRow("Tâches / RDV", "${preview.tasksCount} / ${preview.appointmentsCount}")
-                    InfoRow("Stock / Factures", "${preview.stockCount} / ${preview.invoicesCount}")
+                    InfoRow("Stock / Mouvements", "${preview.stockCount} / ${preview.stockMovementsCount}")
+                    InfoRow("Factures", preview.invoicesCount.toString())
+                    InfoRow("Outbox / Rappels", "${preview.outboxCount} / ${preview.reminderStatesCount}")
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "La restauration applique les enregistrements dans une transaction SQLite atomique.",
+                        "La restauration prépare les pièces jointes, vérifie leurs empreintes SHA-256, puis applique les données dans une transaction SQLite atomique.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = { onRestoreBackup(preview.record) }) { Text("Confirmer la restauration") }
+                Button(onClick = {
+                    val pwd = activeRestorePassword
+                    activeRestorePassword = ""
+                    onRestoreBackup(preview.record, pwd)
+                }) { Text("Confirmer la restauration") }
             },
             dismissButton = {
-                TextButton(onClick = onDismissBackupPreview) { Text("Annuler") }
+                TextButton(onClick = { activeRestorePassword = ""; onDismissBackupPreview() }) { Text("Annuler") }
             }
         )
     }

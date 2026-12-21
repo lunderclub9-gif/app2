@@ -340,6 +340,8 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         onResolveConflict = vm::resolveConflict,
                                         onCreateBackup = vm::createBackup,
                                         onVerifyBackup = vm::verifyBackup,
+                                        onExportBackup = vm::exportBackupToUri,
+                                        onImportBackup = vm::importBackupFromUri,
                                         onPreviewBackup = vm::previewBackup,
                                         onDismissBackupPreview = vm::dismissBackupPreview,
                                         onRestoreBackup = vm::restoreBackup,

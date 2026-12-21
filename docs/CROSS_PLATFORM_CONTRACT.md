@@ -20,14 +20,21 @@
 - **Jeton QR unique** : 24 octets aléatoires `SecureRandom` encodés Base64URL, expiration **5 minutes**, usage unique (`consumed_at`), stocké côté serveur uniquement sous forme de condensat **SHA-256** (`token_hash`). Aucun secret `service_role` n'est jamais inclus.
 
 ## 4. Endpoints API futurs
-- `GET /auth/v1/health` (déjà testé réellement par Android via OkHttp)
+- `GET /auth/v1/health` (déjà testé réellement par Android via OkHttp et prévu côté Windows `SyncClientService`)
 - `POST /auth/v1/token?grant_type=password` (connexion centrale JWT)
-- `POST /rest/v1/rpc/claim_pairing_token` (consommation atomique QR 5 min)
-- `POST /rest/v1/sync_operations` (ingestion idempotente outbox)
+- `POST /rest/v1/rpc/claim_pairing_token` (consommation atomique QR 5 min — définie dans `DATABASE_SCHEMA.sql`)
+- `POST /rest/v1/rpc/revoke_pairing_token` (révocation admin — définie dans `DATABASE_SCHEMA.sql`)
+- `POST /rest/v1/rpc/record_sync_operation` (ingestion idempotente outbox — définie dans `DATABASE_SCHEMA.sql`)
 - `GET /rest/v1/<table>?company_id=eq.<uuid>&updated_at=gt.<checkpoint>` (récupération incrémentale)
 
-## 5. Écarts détectés & corrigés pendant l'audit
-- `docs/DATABASE_SCHEMA.sql` ne contenait pas encore `doc_attachments`, `tasks`, `appointments`, `stock_movements`, `sync_operations` → **corrigé en v2**.
-- `backup` Android ne sauvegardait que des résumés partiels sans fonction de restauration → **corrigé** (sauvegarde complète + prévisualisation + restauration atomique transactionnelle).
-- Vérification d'intégrité SHA-256 documentaire absente de l'UI → **corrigé**.
-- État d'expiration/révocation du jeton QR non affiché → **corrigé**.
+## 5. Sauvegarde portable inter-plateformes (`COMPANY_GUARD_ENC_V3`)
+- Voir la spécification complète dans `docs/BACKUP_FORMAT.md`.
+- PBKDF2-HMAC-SHA256 (210 000 itérations, sel aléatoire 32 octets) + AES-256-GCM (IV 12 octets, tag 128 bits) + AAD `COMPANY_GUARD_V3|<companyId>|<createdAt>`.
+- Identique octet par octet entre Android (`BackupManager.kt`) et Windows (`BackupService.cs`).
+
+## 6. Écarts détectés & corrigés
+- `docs/DATABASE_SCHEMA.sql` complété avec `doc_attachments`, `tasks`, `appointments`, `stock_movements`, `sync_operations` et les RPC atomiques `claim_pairing_token`, `revoke_pairing_token`, `record_sync_operation`.
+- `docs/RLS_POLICIES.sql` complété pour couvrir les 16 tables avec contrôle de rôle (`PROPRIÉTAIRE`/`ADMIN`/`GESTIONNAIRE`/`LECTEUR`).
+- Sauvegarde Android migrée vers `COMPANY_GUARD_ENC_V3` portable (indépendante d'Android Keystore) avec pièces jointes et restauration atomique.
+- Bug de double appel `HashPassword` lors du rehash legacy corrigé dans Windows `DatabaseService.cs`.
+

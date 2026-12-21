@@ -1,0 +1,135 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppDatabase
+import com.example.data.local.EmployeeEntity
+import com.example.data.repository.CompanyGuardRepository
+import com.example.security.SecurityManager
+import com.example.util.Formatters
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DatabaseMigrationAndOfflineTest {
+
+    @Test
+    fun migration1To2_preservesExistingBackupRecords() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "cg_migration_test_${System.nanoTime()}.db"
+        context.deleteDatabase(dbName)
+
+        // Crée un schéma backup_records v1 minimal
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS backup_records (
+                            id TEXT NOT NULL PRIMARY KEY,
+                            companyId TEXT NOT NULL,
+                            fileName TEXT NOT NULL,
+                            filePath TEXT NOT NULL,
+                            recordCount INTEGER NOT NULL,
+                            sizeBytes INTEGER NOT NULL,
+                            sha256Checksum TEXT NOT NULL,
+                            encrypted INTEGER NOT NULL,
+                            verified INTEGER NOT NULL,
+                            createdAt INTEGER NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        """
+                        INSERT INTO backup_records VALUES
+                        ('bk-1', 'cmp-1', 'old.cgbak', '/tmp/old.cgbak', 12, 2048, 'abc123', 1, 1, 1700000000000)
+                        """.trimIndent()
+                    )
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(config)
+        val rawDb = helper.writableDatabase
+        try {
+            AppDatabase.MIGRATION_1_2.migrate(rawDb)
+            val cursor = rawDb.query("SELECT id, fileName, recordCount, formatVersion, encryptionMode, kdfInfo FROM backup_records WHERE id = 'bk-1'")
+            try {
+                assertTrue(cursor.moveToFirst())
+                assertEquals("old.cgbak", cursor.getString(1))
+                assertEquals(12, cursor.getInt(2))
+                assertEquals(2, cursor.getInt(3))
+                assertEquals("LEGACY_KEYSTORE", cursor.getString(4))
+                assertTrue(cursor.getString(5).contains("Keystore"))
+            } finally {
+                cursor.close()
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun offlineRestart_persistsDataAndRehashesLegacyAccount() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "cg_offline_restart_${System.nanoTime()}.db"
+        context.deleteDatabase(dbName)
+
+        // Session 1 : création, ajout employé, fermeture DB
+        val db1 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
+        val repo1 = CompanyGuardRepository(context, db1)
+        val (user, company) = repo1.registerOwnerWorkspace(
+            "Persistance SARL", "Transport", "Hakim", "hakim@persist.dz", "Persist#2026", "DZD", false
+        ).getOrThrow()
+
+        // Force un hash legacy 100k pour vérifier la mise à niveau automatique à la reconnexion
+        val legacyHash = SecurityManager.hashPassword(
+            "Persist#2026".toCharArray(),
+            existingSalt = ByteArray(16) { (it + 3).toByte() },
+            iterations = SecurityManager.LEGACY_PBKDF2_ITERATIONS
+        )
+        db1.userAccountDao().upsert(user.copy(passwordHash = legacyHash.hashBase64, passwordSalt = legacyHash.saltBase64))
+        repo1.saveEmployee(EmployeeEntity(Formatters.newUuid(), company.id, "Mourad A.", "Chauffeur", "Flotte"), user.fullName, true)
+        db1.close()
+
+        // Session 2 : réouverture à froid
+        val db2 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
+        try {
+            val repo2 = CompanyGuardRepository(context, db2)
+            val saved = repo2.restoreSavedSession()
+            assertEquals(user.id, saved?.first)
+            assertEquals(company.id, saved?.second)
+            assertEquals("Mourad A.", repo2.observeEmployees(company.id).first().first().fullName)
+
+            val loggedIn = repo2.login("hakim@persist.dz", "Persist#2026").getOrThrow().first
+            assertFalse(SecurityManager.needsPasswordRehash(loggedIn.passwordSalt))
+            assertTrue(loggedIn.passwordSalt.startsWith("v2$210000$"))
+        } finally {
+            db2.close()
+            context.deleteDatabase(dbName)
+            SecurityManager.clearSession(context)
+        }
+    }
+}

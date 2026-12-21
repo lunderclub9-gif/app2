@@ -1,23 +1,34 @@
-# COMPANY GUARD — Rapport d'audit & État réel
+# COMPANY GUARD — Rapport d'état & Matrice de vérification
 
-## Matrice de vérification Android
+## 1. Android (Kotlin / Jetpack Compose / Room v2)
 | Domaine | Implémenté | Test unitaire | Test Robolectric | Appareil physique | Bloqué / Non testé |
 |---|---|---|---|---|---|
-| Auth locale PBKDF2 + session Keystore | Oui | — | Oui | Non testé | — |
-| Employés / Flotte / Équipements / Contrats | Oui | — | Partiel (Room) | Non testé | — |
-| Documents (SAF + octets magiques + SHA-256) | Oui | — | Oui (validation) | Non testé | Aperçu PDF natif système |
-| Tâches & Agenda (détection conflits) | Oui | — | Non | Non testé | — |
-| Stock atomique & mouvements | Oui | — | Oui | Non testé | — |
-| Facturation DZD HT/TVA/TTC (BigDecimal) + PDF | Oui | Oui (calcul) | Non (PDF) | Non testé | Impression physique |
-| Corbeille réversible & restauration | Oui | — | Oui | Non testé | — |
-| Sauvegarde complète + prévisu + restauration | Oui | — | Oui | Non testé | — |
-| Jeton QR unique 5 min (expiration/usage unique) | Oui | — | Oui | Non testé | Scan caméra QR Windows↔Android |
-| Droits par rôle (`RolePermissions`) | Oui | — | Oui | Non testé | — |
-| Diagnostic HTTPS `/auth/v1/health` | Oui | — | Oui (URL guard) | Non testé | Serveur réel non déployé |
-| Synchronisation distante Supabase | Contrats prêts | — | — | Bloqué | Serveur non installé |
+| Auth locale PBKDF2 210k + rehash legacy 100k | Oui | Oui | Oui | Non testé | — |
+| Session locale chiffrée Keystore + TTL 24h | Oui | Oui | Oui | Non testé | — |
+| CRUD complet (Employés, Flotte, Équipements, Contrats, Tâches, Agenda, Stock, Factures) | Oui | — | Oui | Non testé | — |
+| Migration Room `v1 -> v2` + redémarrage hors ligne | Oui | — | Oui | Non testé | — |
+| Stock atomique (concurrence) | Oui | — | Oui | Non testé | — |
+| Facturation DZD HT/TVA/TTC (BigDecimal, arrondis) | Oui | Oui | — | Non testé | Impression PDF physique |
+| Documents (SAF + octets magiques + SHA-256 + fichier manquant) | Oui | Oui | Oui | Non testé | Aperçu PDF natif système |
+| Sauvegarde portable `COMPANY_GUARD_ENC_V3` + pièces jointes + restauration atomique | Oui | Oui | Oui | Non testé | — |
+| Rejet sauvegarde : mauvais mdp / altérée / tronquée / AAD modifié / SHA-256 | Oui | Oui | Oui | Non testé | — |
+| Jeton QR unique 5 min (expiration/usage unique/révocation/SHA-256) | Oui | Oui | Oui | Non testé | Scan caméra + RPC serveur réel |
+| Contrôle d'accès par rôle (RBAC) | Oui | — | Oui | Non testé | — |
+| Diagnostic HTTPS `/auth/v1/health` | Oui | Oui | — | Non testé | Serveur réel non déployé |
+| Synchronisation distante Supabase | Contrats & RPC SQL prêts | — | — | Bloqué | Serveur non déployé |
 
-## Blocages environnementaux vérifiés (conteneur Linux Android)
-- **.NET SDK (`dotnet`), Wine, NSIS, Inno Setup** ne sont **pas installés** dans ce conteneur Linux gVisor (`x86_64`).
-- L'application **Windows 11 (.NET LTS / WPF / MVVM / SQLite)** et son **installateur `.exe`/`.msi`** ne peuvent donc **pas être compilés ni testés** dans cet environnement.
-- **Clé de signature Release** (`my-upload-key.jks` / variables `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) absente : impossible de signer un APK Release de production sans exposer ni modifier la configuration de signature.
-- **Dépôt Git** (`.git`) absent dans le répertoire de travail.
+Total tests Android exécutés (`./gradlew :app:testDebugUnitTest --rerun-tasks`) : **21 / 21 réussis, 0 échec, 0 ignoré**.
+
+## 2. Windows Desktop V1 (.NET 10 LTS / WPF / MVVM / SQLite)
+| Domaine | État |
+|---|---|
+| Code source complet (`windows/CompanyGuard.sln`) | **Implémenté** (non compilé sur Linux) |
+| Tests unitaires xUnit (`CompanyGuard.Tests/CoreLogicTests.cs`) | **Écrits** (5 tests, non exécutés sur Linux) |
+| Script d'installateur Inno Setup (`windows/installer/CompanyGuardSetup.iss`) | **Implémenté** (non compilé sur Linux) |
+| Workflow CI Windows 11 (`.github/workflows/build-windows.yml`) | **Implémenté** (prêt pour exécution GitHub Actions `windows-latest`) |
+| Exécutable / Installateur `.exe` dans `release/windows/` | **Bloqué** dans le conteneur Linux (absence de `dotnet`, `wine`, `iscc`) |
+| Mesures RAM / CPU / démarrage Windows | **Non mesuré** (conteneur Linux) |
+
+## 3. Infrastructure serveur future
+- Schéma SQL + RPC atomiques (`DATABASE_SCHEMA.sql`), RLS complètes (`RLS_POLICIES.sql`), Storage (`STORAGE_POLICIES.sql`), Realtime (`REALTIME_CONFIGURATION.sql`), et format de sauvegarde portable (`BACKUP_FORMAT.md`) : **prêts**.
+- Déploiement Supabase / Docker / PostgreSQL : **volontairement non effectué**.

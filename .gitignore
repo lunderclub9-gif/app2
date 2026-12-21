@@ -16,4 +16,14 @@
 local.properties
 .env
 debug.keystore
+debug.keystore.base64
+*.jks
+*.keystore
+*.p12
+*.pfx
 .android-preview/
+.build-outputs/
+windows/**/bin/
+windows/**/obj/
+release/android/*.apk
+release/windows/*.exe

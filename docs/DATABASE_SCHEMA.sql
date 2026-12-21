@@ -260,3 +260,129 @@ CREATE INDEX IF NOT EXISTS idx_stock_company ON stock_items(company_id);
 CREATE INDEX IF NOT EXISTS idx_stock_mov_item ON stock_movements(stock_item_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_invoices_company ON invoices(company_id, issue_date_at);
 CREATE INDEX IF NOT EXISTS idx_sync_ops_company ON sync_operations(company_id, applied_at);
+CREATE INDEX IF NOT EXISTS idx_pairing_company_exp ON pairing_sessions(company_id, expires_at);
+
+-- ============================================================
+-- RPC serveur atomiques (sécurité renforcée côté PostgreSQL)
+-- ============================================================
+
+-- Consommation atomique et à usage unique d'un jeton QR (validité 5 min).
+-- Le jeton en clair n'est jamais stocké : seul son SHA-256 hex (token_hash) est persisté.
+CREATE OR REPLACE FUNCTION public.claim_pairing_token(
+    p_token_hash TEXT,
+    p_device_name TEXT,
+    p_platform TEXT
+)
+RETURNS TABLE(device_id UUID, company_id UUID, approval_status TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_session public.pairing_sessions%ROWTYPE;
+    v_device_id UUID := gen_random_uuid();
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Authentification requise pour consommer un jeton d''appairage.';
+    END IF;
+    IF p_platform NOT IN ('WINDOWS', 'ANDROID') THEN
+        RAISE EXCEPTION 'Plateforme invalide : %', p_platform;
+    END IF;
+
+    -- Mise à jour atomique conditionnelle : empêche toute double utilisation concurrente.
+    UPDATE public.pairing_sessions
+    SET consumed_at = now()
+    WHERE token_hash = lower(trim(p_token_hash))
+      AND consumed_at IS NULL
+      AND revoked_at IS NULL
+      AND expires_at > now()
+    RETURNING * INTO v_session;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Jeton d''appairage invalide, expiré, révoqué ou déjà utilisé.';
+    END IF;
+
+    INSERT INTO public.connected_devices (
+        id, company_id, user_id, device_name, platform, approval_status, is_revoked, last_seen_at
+    ) VALUES (
+        v_device_id, v_session.company_id, auth.uid(),
+        left(coalesce(nullif(trim(p_device_name), ''), 'Appareil'), 120),
+        p_platform, 'EN_ATTENTE', false, now()
+    );
+
+    INSERT INTO public.audit_logs (company_id, actor_name, module, action, target_label)
+    VALUES (v_session.company_id, auth.uid()::text, 'APPAREILS', 'Consommation jeton QR atomique', p_platform || ' — ' || p_device_name);
+
+    RETURN QUERY SELECT v_device_id, v_session.company_id, 'EN_ATTENTE'::TEXT;
+END;
+$$;
+
+-- Révocation immédiate d'un jeton d'appairage (réservée PROPRIÉTAIRE / ADMIN).
+CREATE OR REPLACE FUNCTION public.revoke_pairing_token(p_token_hash TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_updated INT;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Authentification requise.';
+    END IF;
+
+    UPDATE public.pairing_sessions ps
+    SET revoked_at = now()
+    WHERE ps.token_hash = lower(trim(p_token_hash))
+      AND ps.revoked_at IS NULL
+      AND EXISTS (
+          SELECT 1 FROM public.company_members cm
+          WHERE cm.company_id = ps.company_id
+            AND cm.user_id = auth.uid()
+            AND cm.is_active = true
+            AND cm.role IN ('PROPRIÉTAIRE', 'ADMIN')
+      );
+
+    GET DIAGNOSTICS v_updated = ROW_COUNT;
+    RETURN v_updated > 0;
+END;
+$$;
+
+-- Enregistrement idempotent d'une opération de synchronisation issue de sync_outbox.
+CREATE OR REPLACE FUNCTION public.record_sync_operation(
+    p_idempotency_key UUID,
+    p_company_id UUID,
+    p_device_id UUID,
+    p_entity_type TEXT,
+    p_entity_id UUID,
+    p_operation TEXT,
+    p_client_version INT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF auth.uid() IS NULL OR NOT public.is_company_writer(p_company_id) THEN
+        RAISE EXCEPTION 'Accès refusé pour cette entreprise.';
+    END IF;
+
+    INSERT INTO public.sync_operations (
+        idempotency_key, company_id, device_id, entity_type, entity_id, operation, client_version
+    ) VALUES (
+        p_idempotency_key, p_company_id, p_device_id, p_entity_type, p_entity_id, p_operation, p_client_version
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING;
+
+    RETURN FOUND;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.claim_pairing_token(TEXT, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.revoke_pairing_token(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.record_sync_operation(UUID, UUID, UUID, TEXT, UUID, TEXT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.claim_pairing_token(TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.revoke_pairing_token(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_sync_operation(UUID, UUID, UUID, TEXT, UUID, TEXT, INT) TO authenticated;
+

@@ -33,6 +33,9 @@ interface UserAccountDao {
     @Query("SELECT COUNT(*) FROM user_accounts")
     suspend fun countAll(): Int
 
+    @Query("SELECT * FROM user_accounts WHERE companyId = :companyId")
+    suspend fun getAllSnapshot(companyId: String): List<UserAccountEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(user: UserAccountEntity)
 }
@@ -44,6 +47,9 @@ interface DeviceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(device: ConnectedDeviceEntity)
+
+    @Query("SELECT * FROM connected_devices WHERE companyId = :companyId")
+    suspend fun getAllSnapshot(companyId: String): List<ConnectedDeviceEntity>
 
     @Query("UPDATE connected_devices SET approvalStatus = :status, isRevoked = :revoked WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, revoked: Boolean)
@@ -155,6 +161,9 @@ interface DocumentDao {
 
     @Query("SELECT * FROM doc_attachments WHERE companyId = :companyId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun observeDeleted(companyId: String): Flow<List<DocAttachmentEntity>>
+
+    @Query("SELECT * FROM doc_attachments WHERE companyId = :companyId")
+    suspend fun getAllSnapshot(companyId: String): List<DocAttachmentEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: DocAttachmentEntity)
@@ -285,6 +294,9 @@ interface ReminderStateDao {
     @Query("SELECT * FROM reminder_states WHERE companyId = :companyId")
     fun observeByCompany(companyId: String): Flow<List<ReminderStateEntity>>
 
+    @Query("SELECT * FROM reminder_states WHERE companyId = :companyId")
+    suspend fun getAllSnapshot(companyId: String): List<ReminderStateEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(state: ReminderStateEntity)
 }
@@ -303,8 +315,14 @@ interface SyncDao {
     @Update
     suspend fun updateOutbox(entry: SyncOutboxEntity)
 
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt ASC")
+    suspend fun getAllOutboxSnapshot(companyId: String): List<SyncOutboxEntity>
+
     @Query("SELECT * FROM sync_conflicts WHERE companyId = :companyId ORDER BY resolved ASC, detectedAt DESC")
     fun observeConflicts(companyId: String): Flow<List<SyncConflictEntity>>
+
+    @Query("SELECT * FROM sync_conflicts WHERE companyId = :companyId")
+    suspend fun getAllConflictsSnapshot(companyId: String): List<SyncConflictEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertConflict(conflict: SyncConflictEntity)
@@ -314,6 +332,9 @@ interface SyncDao {
 interface AuditDao {
     @Query("SELECT * FROM audit_logs WHERE companyId = :companyId ORDER BY createdAt DESC LIMIT 100")
     fun observeByCompany(companyId: String): Flow<List<AuditLogEntity>>
+
+    @Query("SELECT * FROM audit_logs WHERE companyId = :companyId ORDER BY createdAt ASC")
+    suspend fun getAllSnapshot(companyId: String): List<AuditLogEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: AuditLogEntity)

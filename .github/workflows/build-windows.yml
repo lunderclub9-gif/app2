@@ -1,0 +1,88 @@
+name: Build Windows Desktop V1
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "windows/**"
+      - ".github/workflows/build-windows.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "windows/**"
+  workflow_dispatch:
+
+jobs:
+  build-test-package-windows:
+    name: Build, Test & Package Windows 11 Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore windows/CompanyGuard.sln
+
+      - name: Build solution (Release)
+        run: dotnet build windows/CompanyGuard.sln -c Release --no-restore
+
+      - name: Run unit tests (xUnit)
+        run: dotnet test windows/CompanyGuard.Tests/CompanyGuard.Tests.csproj -c Release --no-build --logger "trx;LogFileName=windows-tests.trx"
+
+      - name: Publish self-contained win-x64 executable
+        run: >
+          dotnet publish windows/CompanyGuard.Desktop/CompanyGuard.Desktop.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishReadyToRun=false
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish/windows
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe introuvable après installation."
+          }
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release/windows | Out-Null
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\installer\CompanyGuardSetup.iss
+
+      - name: Compute SHA-256 checksum
+        shell: pwsh
+        run: |
+          $exe = "release/windows/CompanyGuard-Setup-1.0.0.exe"
+          if (-not (Test-Path $exe)) { throw "Installateur manquant : $exe" }
+          $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CompanyGuard-Setup-1.0.0.exe" | Out-File -FilePath "$exe.sha256" -Encoding ascii
+          Get-Content "$exe.sha256"
+
+      - name: Upload Windows test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-results
+          path: windows/CompanyGuard.Tests/TestResults/*.trx
+          if-no-files-found: ignore
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: company-guard-windows-installer
+          path: |
+            release/windows/CompanyGuard-Setup-1.0.0.exe
+            release/windows/CompanyGuard-Setup-1.0.0.exe.sha256

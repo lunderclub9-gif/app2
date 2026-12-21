@@ -392,29 +392,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun actorName(): String = _baseState.value.currentUser?.fullName ?: "Système"
     private fun companyId(): String? = _baseState.value.currentCompany?.id
 
+    private fun requireWritePermission(): Boolean {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        return if (!SecurityManager.RolePermissions.canWriteBusinessRecords(role)) {
+            notify("Permission refusée : compte en lecture seule.")
+            false
+        } else true
+    }
+
     // CRUD
     fun saveEmployee(entity: EmployeeEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveEmployee(entity, actorName(), isNew)
         notify(if (isNew) "Employé ajouté." else "Employé mis à jour.")
     }
 
     fun saveVehicle(entity: VehicleEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveVehicle(entity, actorName(), isNew)
         notify(if (isNew) "Véhicule enregistré." else "Véhicule mis à jour.")
     }
 
     fun saveEquipment(entity: EquipmentEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveEquipment(entity, actorName(), isNew)
         notify(if (isNew) "Équipement ajouté." else "Équipement mis à jour.")
     }
 
     fun saveContract(entity: ContractEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveContract(entity, actorName(), isNew)
         notify(if (isNew) "Contrat créé." else "Contrat mis à jour.")
     }
 
     fun importDocument(title: String, category: String, linkedType: String, linkedName: String, uri: Uri) =
         viewModelScope.launch {
+            if (!requireWritePermission()) return@launch
             val cid = companyId() ?: return@launch
             repo.importDocumentFromUri(cid, actorName(), title, category, linkedType, linkedName, uri)
                 .onSuccess { notify("Document importé et vérifié (${it.fileType}).") }
@@ -430,21 +443,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveTask(entity: TaskEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveTask(entity, actorName(), isNew)
         notify(if (isNew) "Tâche ajoutée." else "Tâche mise à jour.")
     }
 
     fun saveAppointment(entity: AppointmentEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveAppointment(entity, actorName(), isNew)
         notify(if (isNew) "Rendez-vous planifié." else "Rendez-vous mis à jour.")
     }
 
     fun saveStockItem(entity: StockItemEntity, isNew: Boolean) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         repo.saveStockItem(entity, actorName(), isNew)
         notify(if (isNew) "Article ajouté au stock." else "Article mis à jour.")
     }
 
     fun recordStockMovement(itemId: String, type: String, qty: Double, reason: String) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         val cid = companyId() ?: return@launch
         repo.recordStockMovement(cid, actorName(), itemId, type, qty, reason)
             .onSuccess { notify("Mouvement $type enregistré (nouveau stock : ${it.quantity} ${it.unit}).") }
@@ -461,6 +478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         status: String,
         dueDateAt: Long?
     ) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         val company = _baseState.value.currentCompany ?: return@launch
         val num = existing?.invoiceNumber ?: repo.nextInvoiceNumber(company.id)
         val totals = Formatters.calculateInvoiceTotals(
@@ -498,12 +516,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun moveToTrash(entityType: String, entityId: String, label: String) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         val cid = companyId() ?: return@launch
         repo.moveToTrash(cid, actorName(), entityType, entityId, label)
         notify("Déplacé vers la corbeille.")
     }
 
     fun restoreFromTrash(entry: TrashEntry) = viewModelScope.launch {
+        if (!requireWritePermission()) return@launch
         val cid = companyId() ?: return@launch
         repo.restoreFromTrash(cid, actorName(), entry.entityType, entry.id, entry.title)
         notify("« ${entry.title} » restauré.")
@@ -607,36 +627,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify("Conflit résolu : $choice.")
     }
 
-    fun createBackup() = viewModelScope.launch {
+    fun createBackup(password: String) = viewModelScope.launch {
         val cid = companyId() ?: return@launch
-        repo.createEncryptedBackup(cid, actorName())
-            .onSuccess { notify("Sauvegarde complète créée (${it.recordCount} élém., SHA-256 vérifié).") }
+        repo.createPortableBackup(cid, actorName(), password.toCharArray())
+            .onSuccess { notify("Sauvegarde portable créée (${it.recordCount} élém., AES-256-GCM + SHA-256).") }
             .onFailure { notify("Erreur de sauvegarde : ${it.message}") }
     }
 
     fun verifyBackup(record: BackupRecordEntity) = viewModelScope.launch {
-        val valid = repo.verifyBackupIntegrity(record)
-        notify(if (valid) "Intégrité SHA-256 confirmée." else "ALERTE : empreinte SHA-256 invalide !")
+        val check = repo.checkBackupFileIntegrity(record)
+        notify(check.note)
     }
 
-    fun previewBackup(record: BackupRecordEntity) = viewModelScope.launch {
-        repo.previewBackup(record)
+    fun exportBackupToUri(record: BackupRecordEntity, destUri: Uri) = viewModelScope.launch {
+        repo.exportBackupToUri(record, destUri)
+            .onSuccess { bytes -> notify("Sauvegarde exportée (${Formatters.formatFileSize(bytes)}).") }
+            .onFailure { notify("Erreur export : ${it.message}") }
+    }
+
+    fun importBackupFromUri(srcUri: Uri) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.importBackupFileFromUri(cid, actorName(), srcUri)
+            .onSuccess { notify("Archive importée (${it.fileName}). Saisissez le mot de passe pour vérifier/restaurer.") }
+            .onFailure { notify("Erreur import : ${it.message}") }
+    }
+
+    fun previewBackup(record: BackupRecordEntity, password: String) = viewModelScope.launch {
+        repo.previewPortableBackup(record, password.toCharArray())
             .onSuccess { preview -> _baseState.update { it.copy(backupPreview = preview) } }
-            .onFailure { notify(it.message ?: "Impossible de prévisualiser la sauvegarde.") }
+            .onFailure { notify(it.message ?: "Impossible de déchiffrer la sauvegarde.") }
     }
 
     fun dismissBackupPreview() = _baseState.update { it.copy(backupPreview = null) }
 
-    fun restoreBackup(record: BackupRecordEntity) = viewModelScope.launch {
+    fun restoreBackup(record: BackupRecordEntity, password: String) = viewModelScope.launch {
         val role = _baseState.value.currentUser?.role ?: "LECTEUR"
         if (!SecurityManager.RolePermissions.canRestoreBackup(role)) {
             notify("Permission refusée : rôle administrateur requis.")
             return@launch
         }
-        repo.restoreBackup(record, actorName())
+        repo.restorePortableBackup(record, password.toCharArray(), actorName())
             .onSuccess { count ->
                 _baseState.update { it.copy(backupPreview = null) }
-                notify("Restauration terminée : $count enregistrement(s) restaurés.")
+                notify("Restauration atomique terminée : $count enregistrement(s) restaurés.")
             }
             .onFailure { notify(it.message ?: "Échec de la restauration.") }
     }
@@ -644,8 +677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshDiagnostics() = viewModelScope.launch {
         val cid = companyId() ?: return@launch
         val raw = repo.getDatabaseDiagnostics(cid)
-        val openConflicts = _baseState.value.conflicts.count { !it.resolved }
-        _baseState.update { it.copy(diagnostics = raw.copy(openConflictsCount = openConflicts)) }
+        _baseState.update { it.copy(diagnostics = raw) }
     }
 
     fun exportCsv() = viewModelScope.launch {
