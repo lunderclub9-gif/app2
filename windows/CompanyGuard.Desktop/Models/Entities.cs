@@ -356,7 +356,8 @@ public sealed record PairingTokenState(
     long ExpiresAt,
     string CompanyId,
     bool Consumed = false,
-    bool Revoked = false
+    bool Revoked = false,
+    string RemoteTokenId = ""
 )
 {
     public bool IsExpired(long? nowMs = null) => (nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) >= ExpiresAt;

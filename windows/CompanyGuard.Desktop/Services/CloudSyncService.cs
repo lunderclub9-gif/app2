@@ -14,6 +14,17 @@ public sealed record CloudConnectionResult(
     bool PendingApproval = false
 );
 
+public sealed record CloudBootstrapResult(
+    bool Success,
+    UserAccountEntity? User,
+    CompanyEntity? Company,
+    bool CloudConnected,
+    bool PendingApproval,
+    string Message
+);
+
+public sealed record CloudPairingResult(bool Success, PairingTokenState? Token, string Message);
+
 public sealed record CloudSyncSummary(
     bool Success,
     int Pushed,
@@ -190,7 +201,7 @@ public sealed class CloudSyncService
         }
 
         // Fail closed: never attach a local company to an arbitrary workspace.
-        (string CompanyId, string Name, string Role) chosen;
+        (string CompanyId, string Name, string Role, string Currency) chosen;
         if (existingLink is not null)
         {
             chosen = workspaces.Items.FirstOrDefault(w => w.CompanyId == existingLink.CloudCompanyId);
@@ -249,9 +260,144 @@ public sealed class CloudSyncService
             $"Connecté à l'espace « {chosen.Name} » ({chosen.Role}).", chosen.CompanyId, chosen.Role);
     }
 
-    private async Task<(bool Ok, List<(string CompanyId, string Name, string Role)> Items, string Error)> FetchWorkspacesAsync(string token, CancellationToken ct)
+    /// <summary>
+    /// First sign-in on a clean Windows installation for a pre-existing cloud member.
+    /// Creates a local cache only after confirming exactly one active cloud workspace;
+    /// the local role is copied from the server, never assumed to be Owner.
+    /// </summary>
+    public async Task<CloudBootstrapResult> BootstrapSingleWorkspaceAsync(
+        DatabaseService db, string email, string password, string fullName, CancellationToken ct = default)
     {
-        var items = new List<(string, string, string)>();
+        if (!IsConfigured)
+            return new CloudBootstrapResult(false, null, null, false, false,
+                "Connexion cloud non configurée sur cette version.");
+
+        var normalizedEmail = (email ?? "").Trim().ToLowerInvariant();
+        if (db.HasLocalAccount(normalizedEmail))
+            return new CloudBootstrapResult(false, null, null, false, false,
+                "Ce compte existe déjà localement. Utilisez la connexion locale.");
+
+        var (session, sessionError) = await EnsureSessionAsync(
+            normalizedEmail, password, fullName, allowSignUp: false, ct);
+        if (session is null)
+            return new CloudBootstrapResult(false, null, null, false, false, sessionError);
+
+        var workspaces = await FetchWorkspacesAsync(session.AccessToken, ct);
+        if (!workspaces.Ok)
+            return new CloudBootstrapResult(false, null, null, false, false,
+                "Compte cloud authentifié, mais impossible de lire ses entreprises : " + workspaces.Error);
+
+        if (workspaces.Items.Count == 0)
+            return new CloudBootstrapResult(false, null, null, false, false,
+                "Compte cloud reconnu, mais aucun espace entreprise ne lui est associé. Demandez au propriétaire une invitation ou un jeton d'appairage. Aucun espace local n'a été créé.");
+
+        if (workspaces.Items.Count > 1)
+            return new CloudBootstrapResult(false, null, null, false, false,
+                "Ce compte appartient à plusieurs entreprises. La sélection multi-entreprise sur un nouvel appareil n'est pas encore disponible. Aucun lien arbitraire ni espace local n'a été créé.");
+
+        var workspace = workspaces.Items[0];
+        (UserAccountEntity User, CompanyEntity Company) local;
+        try
+        {
+            local = db.RegisterOwnerWorkspace(
+                workspace.Name,
+                "Services",
+                string.IsNullOrWhiteSpace(fullName) ? normalizedEmail.Split('@')[0] : fullName.Trim(),
+                normalizedEmail,
+                password,
+                workspace.Currency);
+            var mirroredUser = db.SetLocalUserRoleFromCloud(local.Company.Id, local.User.Id, workspace.Role);
+            local = (mirroredUser, local.Company);
+        }
+        catch (Exception ex)
+        {
+            return new CloudBootstrapResult(false, null, null, false, false,
+                "Authentification cloud réussie, mais création du cache local impossible : " + ex.Message);
+        }
+
+        var connection = await ConnectAsync(db, local.Company, local.User, password, allowSignUp: false, ct);
+        if (connection.Connected)
+        {
+            var sync = await SyncAsync(db, local.Company.Id, local.User.FullName, local.User.Id, ct);
+            var message = sync.Success
+                ? $"{connection.Message} {sync.Message}"
+                : $"{connection.Message} Synchronisation différée : {sync.Message}";
+            return new CloudBootstrapResult(true, local.User, local.Company, true, false, message);
+        }
+
+        if (connection.PendingApproval)
+            return new CloudBootstrapResult(true, local.User, local.Company, false, true,
+                connection.Message + " Les données locales sont prêtes ; la synchronisation attend l'approbation.");
+
+        return new CloudBootstrapResult(true, local.User, local.Company, false, false,
+            "Compte et entreprise récupérés localement. Connexion cloud différée : " + connection.Message);
+    }
+
+    private async Task<(CloudSession? Session, CloudWorkspaceLink? Link, string Error)> GetLinkedSessionAsync(
+        string localCompanyId, string localUserId, CancellationToken ct)
+    {
+        var stored = _store.LoadSession();
+        if (stored is null || string.IsNullOrWhiteSpace(stored.UserId))
+            return (null, null, "Session cloud absente. Reconnectez-vous.");
+        var (session, error) = await EnsureSessionAsync(stored.Email, null, "", allowSignUp: false, ct);
+        if (session is null) return (null, null, error);
+        var link = _store.GetLink(localCompanyId, localUserId, session.UserId);
+        return link is null
+            ? (session, null, "Aucun lien cloud pour ce compte et cette entreprise.")
+            : (session, link, "");
+    }
+
+    public async Task<CloudPairingResult> CreatePairingTokenAsync(
+        string localCompanyId, string localUserId, string roleToGrant = "GESTIONNAIRE",
+        CancellationToken ct = default)
+    {
+        var (session, link, error) = await GetLinkedSessionAsync(localCompanyId, localUserId, ct);
+        if (session is null || link is null)
+            return new CloudPairingResult(false, null, error);
+
+        var role = roleToGrant is "ADMIN" or "GESTIONNAIRE" or "LECTEUR"
+            ? roleToGrant : "GESTIONNAIRE";
+        var result = await _gateway.RpcAsync("create_pairing_token", new
+        {
+            p_company_id = link.CloudCompanyId,
+            p_role_to_grant = role
+        }, session.AccessToken, ct);
+        if (!result.Ok || result.Data is not { ValueKind: JsonValueKind.Array } rows || rows.GetArrayLength() == 0)
+            return new CloudPairingResult(false, null,
+                "Création du jeton refusée par le serveur : " + (result.Error.Length == 0 ? "Réponse invalide." : result.Error));
+
+        var row = rows[0];
+        var id = row.TryGetProperty("id", out var idElement) ? idElement.GetString() ?? "" : "";
+        var token = row.TryGetProperty("token", out var tokenElement) ? tokenElement.GetString() ?? "" : "";
+        var expiresAt = row.TryGetProperty("expires_at", out var expiresElement) && expiresElement.TryGetInt64(out var value)
+            ? value : 0;
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(token) || expiresAt <= Formatters.NowMs())
+            return new CloudPairingResult(false, null, "Le serveur a renvoyé un jeton d'appairage invalide.");
+
+        return new CloudPairingResult(true,
+            new PairingTokenState(token, expiresAt, localCompanyId, RemoteTokenId: id),
+            $"Jeton d'appairage créé sur le serveur (rôle : {role}). Expiration dans 5 minutes.");
+    }
+
+    public async Task<(bool Success, string Message)> RevokePairingTokenAsync(
+        string localCompanyId, string localUserId, PairingTokenState pairing, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(pairing.RemoteTokenId))
+            return (false, "Ce jeton n'a pas d'identifiant serveur ; aucun faux succès n'a été affiché.");
+
+        var (session, link, error) = await GetLinkedSessionAsync(localCompanyId, localUserId, ct);
+        if (session is null || link is null) return (false, error);
+
+        var result = await _gateway.RpcAsync("revoke_pairing_token",
+            new { p_id = pairing.RemoteTokenId }, session.AccessToken, ct);
+        return result.Ok
+            ? (true, "Jeton d'appairage révoqué sur le serveur.")
+            : (false, "Révocation refusée par le serveur : " + result.Error);
+    }
+
+    private async Task<(bool Ok, List<(string CompanyId, string Name, string Role, string Currency)> Items, string Error)> FetchWorkspacesAsync(string token, CancellationToken ct)
+    {
+        var items = new List<(string, string, string, string)>();
         var res = await _gateway.RpcAsync("get_my_workspaces", new { }, token, ct);
         if (!res.Ok) return (false, items, res.Error);
         if (res.Data is { ValueKind: JsonValueKind.Array } arr)
@@ -261,7 +407,8 @@ public sealed class CloudSyncService
                 var cid = w.TryGetProperty("company_id", out var c) ? c.GetString() ?? "" : "";
                 var name = w.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                 var role = w.TryGetProperty("role", out var r) ? r.GetString() ?? "LECTEUR" : "LECTEUR";
-                if (!string.IsNullOrWhiteSpace(cid)) items.Add((cid, name, role));
+                var currency = w.TryGetProperty("currency", out var cur) ? cur.GetString() ?? "DZD" : "DZD";
+                if (!string.IsNullOrWhiteSpace(cid)) items.Add((cid, name, role, currency));
             }
         }
         return (true, items, "");

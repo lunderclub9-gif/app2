@@ -233,6 +233,60 @@ public sealed class DatabaseService
         return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
     }
 
+    public bool HasLocalAccount(string email)
+    {
+        var cleanEmail = (email ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(cleanEmail)) return false;
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM user_accounts WHERE LOWER(email)=$e";
+        cmd.Parameters.AddWithValue("$e", cleanEmail);
+        return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+    }
+
+    /// <summary>
+    /// Mirrors the authoritative cloud role onto a freshly-created local account.
+    /// Unknown roles are always mapped to read-only; never default to Owner/Admin.
+    /// </summary>
+    public UserAccountEntity SetLocalUserRoleFromCloud(string companyId, string userId, string cloudRole)
+    {
+        var safeRole = cloudRole switch
+        {
+            Roles.Owner => Roles.Owner,
+            Roles.Admin => Roles.Admin,
+            Roles.Manager => Roles.Manager,
+            Roles.Viewer => Roles.Viewer,
+            _ => Roles.Viewer
+        };
+
+        using var conn = OpenConnection();
+        UserAccountEntity user;
+        using (var find = conn.CreateCommand())
+        {
+            find.CommandText = """
+                SELECT id,companyId,fullName,email,role,passwordHash,passwordSalt,
+                       isCentralAccount,isActive,lastLoginAt,createdAt
+                FROM user_accounts WHERE id=$u AND companyId=$c LIMIT 1
+                """;
+            find.Parameters.AddWithValue("$u", userId);
+            find.Parameters.AddWithValue("$c", companyId);
+            using var reader = find.ExecuteReader();
+            if (!reader.Read()) throw new InvalidOperationException("Compte local miroir introuvable.");
+            user = new UserAccountEntity(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetString(4), reader.GetString(5), reader.GetString(6),
+                reader.GetInt32(7) == 1, reader.GetInt32(8) == 1, reader.GetInt64(9), reader.GetInt64(10));
+        }
+
+        var updated = user with { Role = safeRole };
+        using var tx = conn.BeginTransaction();
+        UpsertUser(conn, tx, updated);
+        InsertAudit(conn, tx, companyId, user.FullName, "SÉCURITÉ",
+            "Synchronisation du rôle cloud", $"{user.Email} → {safeRole}");
+        tx.Commit();
+        return updated;
+    }
+
     public (UserAccountEntity User, CompanyEntity Company) RegisterOwnerWorkspace(
         string companyName, string sector, string ownerName, string email, string password,
         string currency = "DZD")
