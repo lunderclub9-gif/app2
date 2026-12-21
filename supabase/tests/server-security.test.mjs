@@ -496,6 +496,26 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.deepEqual(result, []);
     });
 
+    await t.test('device registration requires current membership in the target company', async () => {
+      const alpha = await owner(testDb, 'RegistrationAlpha');
+      const beta = await owner(testDb, 'RegistrationBeta');
+      await expectSqlError(
+        () => testDb.asUser(beta.user, (userDb) =>
+          userDb.query(
+            "SELECT * FROM public.register_device($1, NULL, 'forged device', 'ANDROID')",
+            [alpha.companyId],
+          )
+        ),
+        /Accès refusé pour cette entreprise/i,
+      );
+      const count = await countRows(
+        db,
+        'SELECT count(*) AS count FROM public.connected_devices WHERE company_id=$1',
+        [alpha.companyId],
+      );
+      assert.equal(count, 0);
+    });
+
     await t.test('cross-company push, pull and table reads remain isolated', async () => {
       const alpha = await owner(testDb, 'TenantA');
       const beta = await owner(testDb, 'TenantB');
@@ -569,6 +589,57 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.equal(second.rows[0].id, beta.user.id);
       assert.equal(second.rows[0].email, beta.user.email);
       assert.notEqual(first.rows[0].id, second.rows[0].id);
+    });
+
+    await t.test('sign-out clears server claims and switching account on the same connection cannot inherit company context', async () => {
+      const alpha = await owner(testDb, 'AccountSwitchA');
+      const beta = await owner(testDb, 'AccountSwitchB');
+      const client = new pg.Client({ connectionString: ctx.connectionString });
+      await client.connect();
+      try {
+        await client.query('SET ROLE authenticated');
+
+        await client.query(
+          "SELECT set_config('request.jwt.claims', $1, false)",
+          [JSON.stringify({ sub: alpha.user.id, email: alpha.user.email, role: 'authenticated' })],
+        );
+        const alphaSession = await client.query('SELECT auth.uid() AS id, auth.email() AS email');
+        assert.equal(alphaSession.rows[0].id, alpha.user.id);
+        const alphaWorkspace = await client.query('SELECT company_id FROM public.get_my_workspaces()');
+        assert.deepEqual(alphaWorkspace.rows.map((row) => row.company_id), [alpha.companyId]);
+
+        // Sign-out: clear all claims on this very same connection.
+        await client.query("SELECT set_config('request.jwt.claims', '{}', false)");
+        const signedOut = await client.query('SELECT auth.uid() AS id, auth.email() AS email');
+        assert.equal(signedOut.rows[0].id, null);
+        assert.equal(signedOut.rows[0].email, null);
+        const noWorkspace = await client.query('SELECT company_id FROM public.get_my_workspaces()');
+        assert.equal(noWorkspace.rowCount, 0);
+        const noCompanyData = await client.query(
+          'SELECT id FROM public.business_records WHERE company_id=$1',
+          [alpha.companyId],
+        );
+        assert.equal(noCompanyData.rowCount, 0);
+
+        // A different login on the same connection sees only its own company.
+        await client.query(
+          "SELECT set_config('request.jwt.claims', $1, false)",
+          [JSON.stringify({ sub: beta.user.id, email: beta.user.email, role: 'authenticated' })],
+        );
+        const betaSession = await client.query('SELECT auth.uid() AS id, auth.email() AS email');
+        assert.equal(betaSession.rows[0].id, beta.user.id);
+        assert.equal(betaSession.rows[0].email, beta.user.email);
+        const betaWorkspace = await client.query('SELECT company_id FROM public.get_my_workspaces()');
+        assert.deepEqual(betaWorkspace.rows.map((row) => row.company_id), [beta.companyId]);
+        const noAlphaData = await client.query(
+          'SELECT id FROM public.business_records WHERE company_id=$1',
+          [alpha.companyId],
+        );
+        assert.equal(noAlphaData.rowCount, 0);
+      } finally {
+        try { await client.query('RESET ROLE'); } catch {}
+        await client.end();
+      }
     });
 
     await t.test('a fresh database connection after simulated restart resumes sync safely', async () => {
