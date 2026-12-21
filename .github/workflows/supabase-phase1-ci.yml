@@ -100,7 +100,15 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       - name: Deploy migrations
-        run: npm --prefix supabase/tools run deploy
+        run: |
+          cd supabase/tools
+          node deploy.mjs 2>&1 | tee /tmp/deploy_output.txt
+          DEPLOY_EXIT=${PIPESTATUS[0]}
+          echo "Deploy exit code: $DEPLOY_EXIT"
+          if [ $DEPLOY_EXIT -ne 0 ]; then
+            echo "DEPLOY FAILED"
+            exit $DEPLOY_EXIT
+          fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       - name: Verify hosted schema (after deploy)
