@@ -46,8 +46,8 @@ class CompanyGuardRobolectricTest {
     }
 
     @Test
-    fun appName_isCompanyGuard() {
-        assertEquals("COMPANY GUARD", context.getString(R.string.app_name))
+    fun appName_isRevetement() {
+        assertEquals("REVÊTEMENT", context.getString(R.string.app_name))
     }
 
     @Test
