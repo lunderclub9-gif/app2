@@ -134,8 +134,22 @@ public sealed class CloudSyncService
                 return new CloudConnectionResult(false, "Espace cloud introuvable après création.");
         }
 
-        var chosen = workspaces.Items.FirstOrDefault(w => w.CompanyId == existingLink?.CloudCompanyId);
-        if (string.IsNullOrEmpty(chosen.CompanyId)) chosen = workspaces.Items[0];
+        // Fail closed: never attach a local company to an arbitrary workspace.
+        (string CompanyId, string Name, string Role) chosen;
+        if (existingLink is not null)
+        {
+            chosen = workspaces.Items.FirstOrDefault(w => w.CompanyId == existingLink.CloudCompanyId);
+            if (string.IsNullOrWhiteSpace(chosen.CompanyId))
+                return new CloudConnectionResult(false,
+                    "L'espace cloud déjà associé n'est plus accessible. Aucune réassociation automatique n'a été effectuée. Vérifiez le compte ou demandez une réparation du lien.");
+        }
+        else
+        {
+            if (workspaces.Items.Count != 1)
+                return new CloudConnectionResult(false,
+                    "Plusieurs espaces cloud sont disponibles. Sélectionnez explicitement l'entreprise à associer avant de continuer.");
+            chosen = workspaces.Items[0];
+        }
         var deviceId = string.IsNullOrWhiteSpace(existingLink?.CloudDeviceId)
             ? Guid.NewGuid().ToString()
             : existingLink!.CloudDeviceId;
