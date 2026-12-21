@@ -1,25 +1,31 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- COMPANY GUARD V2 — Horizon Ardoise (Thème clair Architectural Daylight) -->
-    <SolidColorBrush x:Key="BgPrimary" Color="#F4F6FA"/>
-    <SolidColorBrush x:Key="BgAbyss" Color="#ECEFF5"/>
-    <SolidColorBrush x:Key="BgSidebar" Color="#ECEFF5"/>
+    <!-- COMPANY GUARD — BLUE COMMAND (Thème clair) -->
+    <SolidColorBrush x:Key="BgPrimary" Color="#F1F5F9"/>
+    <SolidColorBrush x:Key="BgAbyss" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="BgSidebar" Color="#101D32"/>
     <SolidColorBrush x:Key="BgSurface" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="BgSurfaceAlt" Color="#F0F3F9"/>
-    <SolidColorBrush x:Key="BgSurfaceHigh" Color="#E4E9F2"/>
-    <SolidColorBrush x:Key="BorderSubtle" Color="#D2DAE6"/>
-    <SolidColorBrush x:Key="BorderFine" Color="#E4EAF2"/>
-    <SolidColorBrush x:Key="TextPrimary" Color="#141C2B"/>
-    <SolidColorBrush x:Key="TextMuted" Color="#556277"/>
-    <SolidColorBrush x:Key="AccentBlue" Color="#1E5ED6"/>
-    <SolidColorBrush x:Key="AccentBlueHover" Color="#184EB5"/>
-    <SolidColorBrush x:Key="AccentBlueContainer" Color="#E6EEFD"/>
-    <SolidColorBrush x:Key="AccentSuccess" Color="#0E8F63"/>
-    <SolidColorBrush x:Key="AccentSuccessContainer" Color="#E2F7EE"/>
-    <SolidColorBrush x:Key="AccentWarning" Color="#C4730A"/>
-    <SolidColorBrush x:Key="AccentWarningContainer" Color="#FEF3DF"/>
-    <SolidColorBrush x:Key="AccentDanger" Color="#C93240"/>
-    <SolidColorBrush x:Key="AccentDangerContainer" Color="#FCE6E8"/>
-    <SolidColorBrush x:Key="AccentInfo" Color="#027AA8"/>
-    <SolidColorBrush x:Key="AccentInfoContainer" Color="#E0F2FA"/>
+    <SolidColorBrush x:Key="BgSurfaceAlt" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="BgSurfaceHigh" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="BorderSubtle" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="BorderFine" Color="#F1F5F9"/>
+    <SolidColorBrush x:Key="TextPrimary" Color="#172033"/>
+    <SolidColorBrush x:Key="TextMuted" Color="#64748B"/>
+    <SolidColorBrush x:Key="AccentBlue" Color="#2563EB"/>
+    <SolidColorBrush x:Key="AccentBlueHover" Color="#1D4ED8"/>
+    <SolidColorBrush x:Key="AccentBlueContainer" Color="#DBEAFE"/>
+    <SolidColorBrush x:Key="AccentSuccess" Color="#16A34A"/>
+    <SolidColorBrush x:Key="AccentSuccessContainer" Color="#DCFCE7"/>
+    <SolidColorBrush x:Key="AccentWarning" Color="#F59E0B"/>
+    <SolidColorBrush x:Key="AccentWarningContainer" Color="#FEF3C7"/>
+    <SolidColorBrush x:Key="AccentDanger" Color="#DC2626"/>
+    <SolidColorBrush x:Key="AccentDangerContainer" Color="#FEE2E2"/>
+    <SolidColorBrush x:Key="AccentInfo" Color="#0F766E"/>
+    <SolidColorBrush x:Key="AccentInfoContainer" Color="#CCFBF1"/>
+    <!-- Sidebar-specific (always dark navy) -->
+    <SolidColorBrush x:Key="SidebarBg" Color="#101D32"/>
+    <SolidColorBrush x:Key="SidebarText" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="SidebarTextMuted" Color="#94A3B8"/>
+    <SolidColorBrush x:Key="SidebarHover" Color="#172B46"/>
+    <SolidColorBrush x:Key="SidebarSelected" Color="#2563EB"/>
 </ResourceDictionary>
