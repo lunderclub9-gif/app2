@@ -201,6 +201,9 @@ interface AppointmentDao {
     @Query("SELECT * FROM appointments WHERE companyId = :companyId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun observeDeleted(companyId: String): Flow<List<AppointmentEntity>>
 
+    @Query("SELECT * FROM appointments WHERE companyId = :companyId")
+    suspend fun getAllSnapshot(companyId: String): List<AppointmentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AppointmentEntity)
 
@@ -230,6 +233,9 @@ interface StockDao {
 
     @Query("SELECT * FROM stock_movements WHERE companyId = :companyId ORDER BY createdAt DESC LIMIT 100")
     fun observeMovements(companyId: String): Flow<List<StockMovementEntity>>
+
+    @Query("SELECT * FROM stock_movements WHERE companyId = :companyId ORDER BY createdAt ASC")
+    suspend fun getAllMovementsSnapshot(companyId: String): List<StockMovementEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItem(item: StockItemEntity)

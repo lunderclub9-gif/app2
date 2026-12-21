@@ -53,12 +53,57 @@ object SecurityManager {
         }
     }
 
+    data class PairingTokenState(
+        val token: String,
+        val expiresAt: Long,
+        val companyId: String,
+        val consumed: Boolean = false,
+        val revoked: Boolean = false
+    ) {
+        fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean = nowMs >= expiresAt
+        fun isUsable(nowMs: Long = System.currentTimeMillis()): Boolean = !consumed && !revoked && !isExpired(nowMs)
+    }
+
+    object RolePermissions {
+        fun canManageDevices(role: String): Boolean = role == "PROPRIÉTAIRE" || role == "ADMIN"
+        fun canPermanentlyDelete(role: String): Boolean = role == "PROPRIÉTAIRE" || role == "ADMIN"
+        fun canRestoreBackup(role: String): Boolean = role == "PROPRIÉTAIRE" || role == "ADMIN"
+        fun canEditServerSettings(role: String): Boolean = role == "PROPRIÉTAIRE" || role == "ADMIN"
+        fun canWriteBusinessRecords(role: String): Boolean = role != "LECTEUR"
+    }
+
     fun generateOneTimePairingToken(): Pair<String, Long> {
         val bytes = ByteArray(24)
         secureRandom.nextBytes(bytes)
         val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val expiresAt = System.currentTimeMillis() + 5L * 60L * 1000L // 5 minutes
         return token to expiresAt
+    }
+
+    fun validatePairingToken(
+        session: PairingTokenState?,
+        candidateToken: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Result<PairingTokenState> {
+        if (session == null) return Result.failure(IllegalStateException("Aucun jeton d'appairage actif."))
+        if (session.revoked) return Result.failure(SecurityException("Ce jeton d'appairage a été révoqué."))
+        if (session.consumed) return Result.failure(SecurityException("Ce jeton d'appairage a déjà été utilisé (usage unique)."))
+        if (session.isExpired(nowMs)) return Result.failure(SecurityException("Ce jeton d'appairage a expiré (validité 5 minutes)."))
+        val expected = session.token.toByteArray(Charsets.UTF_8)
+        val actual = candidateToken.trim().toByteArray(Charsets.UTF_8)
+        if (!MessageDigest.isEqual(expected, actual)) {
+            return Result.failure(SecurityException("Jeton d'appairage invalide."))
+        }
+        return Result.success(session.copy(consumed = true))
+    }
+
+    fun isKeystoreAvailable(): Boolean {
+        return try {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun generateDeviceCode(): String {

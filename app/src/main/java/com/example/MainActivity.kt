@@ -280,6 +280,7 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         onSaveContract = vm::saveContract,
                                         onDeleteContract = { vm.moveToTrash("CONTRAT", it.id, it.title) },
                                         onImportDocument = vm::importDocument,
+                                        onVerifyDocument = vm::verifyDocumentIntegrity,
                                         onDeleteDocument = { vm.moveToTrash("DOCUMENT", it.id, it.title) }
                                     )
                                     AppRoute.OPERATIONS -> OperationsScreen(
@@ -334,10 +335,15 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         onSaveCompanyPrefs = vm::updateCompanyPreferences,
                                         onTestServer = vm::testServerConnection,
                                         onGeneratePairing = vm::generatePairingSession,
+                                        onRevokePairing = vm::revokePairingSession,
                                         onToggleDeviceApproval = vm::toggleDeviceApproval,
                                         onResolveConflict = vm::resolveConflict,
                                         onCreateBackup = vm::createBackup,
                                         onVerifyBackup = vm::verifyBackup,
+                                        onPreviewBackup = vm::previewBackup,
+                                        onDismissBackupPreview = vm::dismissBackupPreview,
+                                        onRestoreBackup = vm::restoreBackup,
+                                        onRefreshDiagnostics = vm::refreshDiagnostics,
                                         onExportCsv = vm::exportCsv,
                                         onLogout = vm::logout
                                     )

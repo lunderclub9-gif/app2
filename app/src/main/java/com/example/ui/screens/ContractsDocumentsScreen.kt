@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderShared
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -69,6 +70,7 @@ fun ContractsDocumentsScreen(
     onSaveContract: (ContractEntity, Boolean) -> Unit,
     onDeleteContract: (ContractEntity) -> Unit,
     onImportDocument: (title: String, category: String, linkedType: String, linkedName: String, uri: Uri) -> Unit,
+    onVerifyDocument: (DocAttachmentEntity) -> Unit,
     onDeleteDocument: (DocAttachmentEntity) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -181,13 +183,16 @@ fun ContractsDocumentsScreen(
                                             Text("${doc.fileName} • ${Formatters.formatFileSize(doc.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         StatusBadge(doc.fileType, BadgeTone.INFO)
+                                        IconButton(onClick = { onVerifyDocument(doc) }) {
+                                            Icon(Icons.Default.VerifiedUser, contentDescription = "Vérifier SHA-256", tint = MaterialTheme.colorScheme.primary)
+                                        }
                                         IconButton(onClick = { deleteDocCandidate = doc }) {
                                             Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.cd_delete), tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                     InfoRow("Catégorie", doc.category)
                                     if (doc.linkedEntityName.isNotBlank()) InfoRow("Lié à", "${doc.linkedEntityType} : ${doc.linkedEntityName}")
-                                    InfoRow("SHA-256", doc.sha256Hash.take(18) + "…", mono = true)
+                                    InfoRow("SHA-256", doc.sha256Hash.take(24) + "…", mono = true)
                                 }
                             }
                         }

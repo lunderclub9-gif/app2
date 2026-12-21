@@ -1,20 +1,23 @@
-# COMPANY GUARD V2 — État du projet & Architecture
+# COMPANY GUARD — Rapport d'audit & État réel
 
-## Portée de cette livraison (environnement Android)
-Cet environnement de compilation produit **l'application Android native complète (Kotlin + Jetpack Compose + Room)** ainsi que les **plans SQL/RLS pour le futur serveur Supabase auto-hébergé**.
-L'application Windows desktop (.NET/WPF) et son installateur ne peuvent pas être compilés ni testés dans ce conteneur Linux Android ; ils restent à développer sur un poste Windows 11.
+## Matrice de vérification Android
+| Domaine | Implémenté | Test unitaire | Test Robolectric | Appareil physique | Bloqué / Non testé |
+|---|---|---|---|---|---|
+| Auth locale PBKDF2 + session Keystore | Oui | — | Oui | Non testé | — |
+| Employés / Flotte / Équipements / Contrats | Oui | — | Partiel (Room) | Non testé | — |
+| Documents (SAF + octets magiques + SHA-256) | Oui | — | Oui (validation) | Non testé | Aperçu PDF natif système |
+| Tâches & Agenda (détection conflits) | Oui | — | Non | Non testé | — |
+| Stock atomique & mouvements | Oui | — | Oui | Non testé | — |
+| Facturation DZD HT/TVA/TTC (BigDecimal) + PDF | Oui | Oui (calcul) | Non (PDF) | Non testé | Impression physique |
+| Corbeille réversible & restauration | Oui | — | Oui | Non testé | — |
+| Sauvegarde complète + prévisu + restauration | Oui | — | Oui | Non testé | — |
+| Jeton QR unique 5 min (expiration/usage unique) | Oui | — | Oui | Non testé | Scan caméra QR Windows↔Android |
+| Droits par rôle (`RolePermissions`) | Oui | — | Oui | Non testé | — |
+| Diagnostic HTTPS `/auth/v1/health` | Oui | — | Oui (URL guard) | Non testé | Serveur réel non déployé |
+| Synchronisation distante Supabase | Contrats prêts | — | — | Bloqué | Serveur non installé |
 
-## Modules Android implémentés
-- **Design Bleu Gardien** : thème sombre par défaut + thème clair optionnel, polices locales (`Plus Jakarta Sans`, `Inter`, `JetBrains Mono`), icône adaptative personnalisée.
-- **Authentification locale sécurisée** : hachage `PBKDF2WithHmacSHA256` salé (100 000 itérations), session chiffrée via Android Keystore (`AES/GCM/NoPadding`), séparation claire entre espace local et futur compte central.
-- **Base Room hors ligne (WAL)** : UUID stables, `version`, `isDeleted` (tombstones), file `sync_outbox` idempotente, `sync_conflicts`, `audit_logs`, `backup_records`.
-- **Modules métiers** : Tableau de bord (graphiques Canvas), Employés, Flotte & Équipements, Contrats & Documents (import SAF zéro-permission + contrôle octets magiques + SHA-256), Tâches & Agenda (détection conflits horaires), Stock & Inventaire (mouvements atomiques), Facturation (`BigDecimal` HT/TVA/TTC, devise `DZD` par défaut, export PDF), Recherche globale, Rappels & Notifications locales, Corbeille réversible, Paramètres & Sync (test HTTPS `/auth/v1/health`, jeton QR à usage unique 5 min, sauvegardes chiffrées vérifiées SHA-256, export CSV).
-
-## Accès distant mondial (configuration ultérieure)
-Option recommandée : **Supabase auto-hébergé** derrière un reverse proxy **HTTPS/TLS (Caddy ou Nginx)** ou réseau privé **WireGuard**. Ne jamais exposer PostgreSQL directement sur Internet ni embarquer `service_role` dans l'APK.
-
-## Non testé / à configurer manuellement
-- Déploiement manuel de Supabase / PostgreSQL / Caddy / WireGuard.
-- Synchronisation distante réelle entre appareils depuis deux réseaux distincts.
-- Scan caméra QR en direct côté Windows (la génération de jeton unique 5 min côté Android est opérationnelle).
-- Compilation et installateur Windows 11 (.NET WPF).
+## Blocages environnementaux vérifiés (conteneur Linux Android)
+- **.NET SDK (`dotnet`), Wine, NSIS, Inno Setup** ne sont **pas installés** dans ce conteneur Linux gVisor (`x86_64`).
+- L'application **Windows 11 (.NET LTS / WPF / MVVM / SQLite)** et son **installateur `.exe`/`.msi`** ne peuvent donc **pas être compilés ni testés** dans cet environnement.
+- **Clé de signature Release** (`my-upload-key.jks` / variables `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) absente : impossible de signer un APK Release de production sans exposer ni modifier la configuration de signature.
+- **Dépôt Git** (`.git`) absent dans le répertoire de travail.

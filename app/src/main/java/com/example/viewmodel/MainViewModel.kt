@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.CompanyGuardApp
 import com.example.data.local.*
+import com.example.data.repository.BackupPreview
+import com.example.data.repository.DatabaseDiagnostics
 import com.example.data.repository.DerivedReminder
 import com.example.data.repository.ServerHealthResult
 import com.example.security.SecurityManager
@@ -66,7 +68,9 @@ data class MainUiState(
     val feedbackMessage: String? = null,
     val isTestingServer: Boolean = false,
     val serverHealth: ServerHealthResult? = null,
-    val pairingSession: PairingSession? = null,
+    val pairingSession: SecurityManager.PairingTokenState? = null,
+    val backupPreview: BackupPreview? = null,
+    val diagnostics: DatabaseDiagnostics? = null,
     val employees: List<EmployeeEntity> = emptyList(),
     val vehicles: List<VehicleEntity> = emptyList(),
     val equipment: List<EquipmentEntity> = emptyList(),
@@ -417,6 +421,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { notify(it.message ?: "Échec de l'import.") }
         }
 
+    fun verifyDocumentIntegrity(doc: DocAttachmentEntity) = viewModelScope.launch {
+        repo.verifyDocumentIntegrity(doc)
+            .onSuccess { ok ->
+                notify(if (ok) "Intégrité SHA-256 confirmée pour « ${doc.title} »." else "ALERTE : fichier altéré !")
+            }
+            .onFailure { notify(it.message ?: "Vérification impossible.") }
+    }
+
     fun saveTask(entity: TaskEntity, isNew: Boolean) = viewModelScope.launch {
         repo.saveTask(entity, actorName(), isNew)
         notify(if (isNew) "Tâche ajoutée." else "Tâche mise à jour.")
@@ -498,6 +510,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun permanentlyDelete(entry: TrashEntry) = viewModelScope.launch {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        if (!SecurityManager.RolePermissions.canPermanentlyDelete(role)) {
+            notify("Permission refusée : rôle administrateur requis.")
+            return@launch
+        }
         val cid = companyId() ?: return@launch
         repo.permanentlyDelete(cid, actorName(), entry.entityType, entry.id, entry.title)
         notify("Suppression définitive effectuée.")
@@ -525,6 +542,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateCompanyPreferences(currency: String, defaultVat: Double, serverUrl: String) = viewModelScope.launch {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        if (!SecurityManager.RolePermissions.canEditServerSettings(role)) {
+            notify("Permission refusée : rôle administrateur requis.")
+            return@launch
+        }
         val company = _baseState.value.currentCompany ?: return@launch
         val updated = company.copy(currency = currency, defaultVatRate = defaultVat, serverUrl = serverUrl.trim())
         repo.updateCompanySettings(updated, actorName())
@@ -538,13 +560,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generatePairingSession() {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        if (!SecurityManager.RolePermissions.canManageDevices(role)) {
+            notify("Permission refusée : rôle administrateur requis.")
+            return
+        }
         val cid = companyId() ?: return
         val (token, expiresAt) = SecurityManager.generateOneTimePairingToken()
-        _baseState.update { it.copy(pairingSession = PairingSession(token, expiresAt, cid)) }
+        _baseState.update {
+            it.copy(pairingSession = SecurityManager.PairingTokenState(token, expiresAt, cid))
+        }
         notify("Jeton d'appairage unique généré (expire dans 5 min).")
     }
 
+    fun revokePairingSession() {
+        _baseState.update {
+            it.copy(pairingSession = it.pairingSession?.copy(revoked = true))
+        }
+        notify("Jeton d'appairage révoqué.")
+    }
+
+    fun consumePairingTokenPreview(candidate: String) {
+        val res = SecurityManager.validatePairingToken(_baseState.value.pairingSession, candidate)
+        res.onSuccess { updated ->
+            _baseState.update { it.copy(pairingSession = updated) }
+            notify("Jeton validé et consommé (usage unique).")
+        }.onFailure { err ->
+            notify(err.message ?: "Jeton invalide ou expiré.")
+        }
+    }
+
     fun toggleDeviceApproval(deviceId: String, approve: Boolean) = viewModelScope.launch {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        if (!SecurityManager.RolePermissions.canManageDevices(role)) {
+            notify("Permission refusée : rôle administrateur requis.")
+            return@launch
+        }
         val cid = companyId() ?: return@launch
         repo.revokeOrApproveDevice(cid, actorName(), deviceId, approve)
         notify(if (approve) "Appareil approuvé." else "Appareil révoqué.")
@@ -559,13 +610,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createBackup() = viewModelScope.launch {
         val cid = companyId() ?: return@launch
         repo.createEncryptedBackup(cid, actorName())
-            .onSuccess { notify("Sauvegarde créée (${it.recordCount} élém., SHA-256 vérifié).") }
+            .onSuccess { notify("Sauvegarde complète créée (${it.recordCount} élém., SHA-256 vérifié).") }
             .onFailure { notify("Erreur de sauvegarde : ${it.message}") }
     }
 
     fun verifyBackup(record: BackupRecordEntity) = viewModelScope.launch {
         val valid = repo.verifyBackupIntegrity(record)
         notify(if (valid) "Intégrité SHA-256 confirmée." else "ALERTE : empreinte SHA-256 invalide !")
+    }
+
+    fun previewBackup(record: BackupRecordEntity) = viewModelScope.launch {
+        repo.previewBackup(record)
+            .onSuccess { preview -> _baseState.update { it.copy(backupPreview = preview) } }
+            .onFailure { notify(it.message ?: "Impossible de prévisualiser la sauvegarde.") }
+    }
+
+    fun dismissBackupPreview() = _baseState.update { it.copy(backupPreview = null) }
+
+    fun restoreBackup(record: BackupRecordEntity) = viewModelScope.launch {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        if (!SecurityManager.RolePermissions.canRestoreBackup(role)) {
+            notify("Permission refusée : rôle administrateur requis.")
+            return@launch
+        }
+        repo.restoreBackup(record, actorName())
+            .onSuccess { count ->
+                _baseState.update { it.copy(backupPreview = null) }
+                notify("Restauration terminée : $count enregistrement(s) restaurés.")
+            }
+            .onFailure { notify(it.message ?: "Échec de la restauration.") }
+    }
+
+    fun refreshDiagnostics() = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        val raw = repo.getDatabaseDiagnostics(cid)
+        val openConflicts = _baseState.value.conflicts.count { !it.resolved }
+        _baseState.update { it.copy(diagnostics = raw.copy(openConflictsCount = openConflicts)) }
     }
 
     fun exportCsv() = viewModelScope.launch {
