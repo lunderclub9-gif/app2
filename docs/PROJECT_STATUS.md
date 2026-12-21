@@ -1,5 +1,11 @@
 # COMPANY GUARD — Rapport d'audit & État réel
 
+## Données de production / mode local
+- La création d'un espace démarre avec des tables métier vides : aucun employé, véhicule, équipement, contrat, document, rendez-vous, stock ou facture fictifs n'est injecté.
+- Le chargement des données de démonstration a été retiré de l'écran d'inscription, du ViewModel et du repository.
+- Les données créées par les tests restent confinées aux bases en mémoire / fixtures de test et ne sont pas chargées dans l'application installée.
+- Le mode actuel est un espace local sur l'appareil Android. La synchronisation multi-appareils n'est pas active tant que le serveur central n'est pas installé et que le client de synchronisation réel n'est pas implémenté.
+
 ## Matrice de vérification Android
 | Domaine | Implémenté | Test unitaire | Test Robolectric | Appareil physique | Bloqué / Non testé |
 |---|---|---|---|---|---|
