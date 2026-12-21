@@ -325,7 +325,7 @@ fun GuardEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         Image(
-            painter = painterResource(R.drawable.img_empty_vault_1797812964166),
+            painter = painterResource(R.drawable.revetement_logo),
             contentDescription = stringResource(R.string.cd_empty_state),
             modifier = Modifier
                 .size(120.dp)

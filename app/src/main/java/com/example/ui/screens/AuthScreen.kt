@@ -131,7 +131,7 @@ fun AuthScreen(
         ) {
             Spacer(modifier = Modifier.height(14.dp))
             Image(
-                painter = painterResource(R.drawable.company_guard_icon_1797812964034),
+                painter = painterResource(R.drawable.revetement_logo),
                 contentDescription = stringResource(R.string.cd_app_logo),
                 modifier = Modifier
                     .size(72.dp)

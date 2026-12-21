@@ -1,7 +1,7 @@
 package com.example.config
 
 /**
- * Configuration centralisée de la plateforme COMPANY GUARD.
+ * Configuration centralisée de la plateforme REVÊTEMENT.
  * Même projet Supabase que l'application Windows (voir SupabaseConfig.cs).
  * Seule la clé publishable (publique, protégée par RLS) est embarquée.
  * Aucune clé secrète / service_role / mot de passe base de données ici.

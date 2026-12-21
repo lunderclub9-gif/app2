@@ -116,7 +116,7 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.company_guard_icon_1797812964034),
+                        painter = painterResource(R.drawable.revetement_logo),
                         contentDescription = stringResource(R.string.cd_app_logo),
                         modifier = Modifier
                             .size(40.dp)
