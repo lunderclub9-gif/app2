@@ -845,13 +845,27 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         var baseVersion = GetEntityVersion(conn, tx, table, cid, entityId);
+        // A prior SOFT_DELETE already represents permanent removal on the server:
+        // server synchronization keeps a tombstone, not a physical row deletion.
+        // Avoid enqueueing a second HARD_DELETE against that same pre-delete version.
+        var alreadyDeleted = false;
+        using (var check = conn.CreateCommand())
+        {
+            check.Transaction = tx;
+            check.CommandText = $"SELECT isDeleted FROM {table} WHERE id=$id AND companyId=$c LIMIT 1";
+            check.Parameters.AddWithValue("$id", entityId);
+            check.Parameters.AddWithValue("$c", cid);
+            var value = check.ExecuteScalar();
+            alreadyDeleted = value is not null && value != DBNull.Value && Convert.ToInt32(value) != 0;
+        }
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = $"DELETE FROM {table} WHERE id=$id AND companyId=$c";
         cmd.Parameters.AddWithValue("$id", entityId);
         cmd.Parameters.AddWithValue("$c", cid);
         cmd.ExecuteNonQuery();
-        EnqueueOutbox(conn, tx, cid, entityType, entityId, "HARD_DELETE", JsonSerializer.Serialize(new { label }), baseVersion);
+        if (!alreadyDeleted)
+            EnqueueOutbox(conn, tx, cid, entityType, entityId, "HARD_DELETE", JsonSerializer.Serialize(new { label }), baseVersion);
         InsertAudit(conn, tx, cid, actorName, "CORBEILLE", $"Suppression définitive ({entityType})", label);
         tx.Commit();
     }

@@ -214,6 +214,39 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void Outbox_PermanentDeleteAfterSoftDelete_DoesNotQueueSecondTombstone()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_delete_tombstone_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (user, company) = db.RegisterOwnerWorkspace("Delete SARL", "Services", "Nadia", "delete@outbox.dz", "StrongPass8!");
+            var softDeletedId = Formatters.NewUuid();
+            using var remote = System.Text.Json.JsonDocument.Parse("""
+                {"fullName":"Soft deleted","jobTitle":"Tech","department":"IT"}
+                """);
+            Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", softDeletedId, remote.RootElement, 7, false, null, Formatters.NowMs()));
+
+            db.MoveToTrash(company.Id, user.FullName, "EMPLOYEE", softDeletedId, "Soft deleted");
+            db.PermanentlyDelete(company.Id, user.FullName, "EMPLOYEE", softDeletedId, "Soft deleted");
+            var softOps = db.GetOutbox(company.Id).Where(x => x.EntityId == softDeletedId).ToList();
+            Assert.Single(softOps.Where(x => x.Operation == "SOFT_DELETE"));
+            Assert.DoesNotContain(softOps, x => x.Operation == "HARD_DELETE");
+            Assert.Empty(db.GetEmployees(company.Id).Where(x => x.Id == softDeletedId));
+
+            var directDeleteId = Formatters.NewUuid();
+            Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", directDeleteId, remote.RootElement, 4, false, null, Formatters.NowMs()));
+            db.PermanentlyDelete(company.Id, user.FullName, "EMPLOYEE", directDeleteId, "Direct delete");
+            var hardDelete = db.GetOutbox(company.Id).Single(x => x.EntityId == directDeleteId && x.Operation == "HARD_DELETE");
+            Assert.Equal(4, hardDelete.BaseVersion);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void PasswordHash_Uses210k_AndVerifiesLegacy100k()
     {
         var hashed = SecurityService.HashPassword("WindowsPass#2026");
