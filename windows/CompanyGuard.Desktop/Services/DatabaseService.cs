@@ -1358,7 +1358,7 @@ public sealed class DatabaseService
                 continue;
             }
 
-            if (allStateEdits || allSameOperation)
+            if (rows.All(x => x.Attempts == 0) && (allStateEdits || allSameOperation))
             {
                 var finalOperation = first.Operation == "CREATE" && allStateEdits
                     ? "CREATE"

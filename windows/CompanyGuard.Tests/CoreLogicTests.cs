@@ -108,6 +108,45 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void ServerVersionLedger_PreventsLocalEditCounterFromBecomingNextBaseVersion()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cg_server_version_ledger_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(dir);
+            var (user, company) = db.RegisterOwnerWorkspace("Ledger SARL", "Services", "Nadia", "ledger@outbox.dz", "StrongPass8!");
+            var id = Formatters.NewUuid();
+            using var json = System.Text.Json.JsonDocument.Parse("""
+                {"fullName":"Remote","jobTitle":"Tech","department":"IT","version":5}
+                """);
+            Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", id, json.RootElement, 5, false, null, Formatters.NowMs()));
+
+            var employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { JobTitle = "Offline 1" }, user.FullName, false);
+            employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { JobTitle = "Offline 2" }, user.FullName, false);
+            db.CoalescePendingOutbox(company.Id);
+
+            var coalesced = db.GetOutbox(company.Id).Single(x => x.EntityId == id && x.Status == "EN_ATTENTE");
+            Assert.Equal(5, coalesced.BaseVersion);
+            Assert.Contains("Offline 2", coalesced.PayloadJson);
+
+            db.MarkOutboxStatus(coalesced.Id, "SYNCHRONISÉ");
+            db.RecordServerVersion(company.Id, "EMPLOYEE", id, 6);
+            employee = db.GetEmployees(company.Id).Single(x => x.Id == id);
+            db.SaveEmployee(employee with { JobTitle = "Offline after accepted sync" }, user.FullName, false);
+
+            var next = db.GetOutbox(company.Id).Single(x => x.EntityId == id && x.Status == "EN_ATTENTE");
+            Assert.Equal(6, next.BaseVersion);
+            Assert.True(employee.Version > 6);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ConflictRebase_UsesFreshIdempotencyAndPreservesRemoteConflictIdAcrossPullUpdates()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"cg_conflict_rebase_{Guid.NewGuid():N}");

@@ -369,6 +369,17 @@ public sealed class CloudSyncService
                 if (!results.TryGetValue(op.Id, out var item)) continue;
                 var status = item.TryGetProperty("status", out var stEl) ? stEl.GetString() ?? "" : "";
                 var message = item.TryGetProperty("message", out var mEl) ? mEl.GetString() ?? "" : "";
+                if (status is "APPLIED" or "DUPLICATE" or "CONFLICT")
+                {
+                    var serverVersion = item.TryGetProperty("version", out var serverVersionElement) &&
+                                        serverVersionElement.TryGetInt32(out var parsedVersion)
+                        ? parsedVersion
+                        : item.TryGetProperty("serverVersion", out var serverVersionFallback) &&
+                          serverVersionFallback.TryGetInt32(out var fallbackVersion)
+                            ? fallbackVersion : -1;
+                    if (serverVersion >= 0)
+                        db.RecordServerVersion(localCompanyId, NormalizeEntityType(op.EntityType), op.EntityId, serverVersion);
+                }
                 switch (status)
                 {
                     case "APPLIED":
@@ -688,7 +699,13 @@ public sealed class CloudSyncService
             if (!latest.Ok || latest.Record is null)
                 return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0,
                     "Résolution serveur acceptée, mais récupération de l'enregistrement interrompue. Le conflit local reste disponible.");
-            ApplyServerRecord(db, localCompanyId, latest.Record);
+            if (latest.Record.Exists)
+                ApplyServerRecord(db, localCompanyId, latest.Record);
+            else if (!keepLocal)
+                ApplyServerRecord(db, localCompanyId, latest.Record);
+            else
+                return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0,
+                    "Le serveur n'a pas retourné la ligne après KEEP_LOCAL. La copie locale est conservée pour une nouvelle vérification.");
             db.MarkOutboxEntityStatus(localCompanyId, conflict.EntityId,
                 keepLocal ? "SYNCHRONISÉ" : "SUPERSEDED",
                 keepLocal ? "Résolution serveur KEEP_LOCAL" : "Résolution serveur KEEP_SERVER");
@@ -814,6 +831,11 @@ public sealed class CloudSyncService
     {
         if (statusCode != 401) return;
         var refreshed = await _gateway.RefreshAsync(session.RefreshToken, ct);
-        if (refreshed.Ok && refreshed.Session is not null) _store.SaveSession(refreshed.Session);
+        if (refreshed.Ok && refreshed.Session is not null &&
+            string.Equals(refreshed.Session.UserId, session.UserId, StringComparison.Ordinal) &&
+            SessionMatchesEmail(refreshed.Session, session.Email))
+            _store.SaveSession(refreshed.Session);
+        else
+            _store.ClearSession();
     }
 }
