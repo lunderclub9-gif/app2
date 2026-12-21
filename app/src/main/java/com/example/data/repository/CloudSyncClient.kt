@@ -714,11 +714,11 @@ class CloudSyncClient(
                 .appendQueryParameter("select", "id,company_id,entity_type,entity_id,operation,local_payload,server_payload,server_version,device_id,resolved")
                 .appendQueryParameter("company_id", "eq.${link.cloudCompanyId}")
                 .appendQueryParameter("device_id", "eq.${link.deviceId}")
-                .appendQueryParameter("resolved", "eq.false")
                 .appendQueryParameter("order", "detected_at.desc")
                 .appendQueryParameter("limit", "1")
             if (conflictId.isNotBlank()) builder.appendQueryParameter("id", "eq.$conflictId")
             else {
+                builder.appendQueryParameter("resolved", "eq.false")
                 builder.appendQueryParameter("entity_type", "eq.${normalizeEntityType(entityType)}")
                 builder.appendQueryParameter("entity_id", "eq.$entityId")
             }
@@ -753,6 +753,21 @@ class CloudSyncClient(
         } catch (_: Exception) { null }
     }
 
+    private suspend fun removeLocalEntity(entityType: String, entityId: String) {
+        when (normalizeEntityType(entityType)) {
+            "EMPLOYEE" -> db.employeeDao().hardDelete(entityId)
+            "VEHICLE" -> db.vehicleDao().hardDelete(entityId)
+            "EQUIPMENT" -> db.equipmentDao().hardDelete(entityId)
+            "CONTRACT" -> db.contractDao().hardDelete(entityId)
+            "DOCUMENT" -> db.documentDao().hardDelete(entityId)
+            "TASK" -> db.taskDao().hardDelete(entityId)
+            "APPOINTMENT" -> db.appointmentDao().hardDelete(entityId)
+            "STOCK" -> db.stockDao().hardDelete(entityId)
+            "INVOICE" -> db.invoiceDao().hardDelete(entityId)
+            "COMPANY" -> Unit
+        }
+    }
+
     suspend fun resolveConflict(
         companyId: String,
         conflict: SyncConflictEntity,
@@ -783,7 +798,20 @@ class CloudSyncClient(
             return CloudSyncOutcome(false, 0, 0, 1, 1, "Le serveur a refusé la résolution : ${resolved.error}. Le conflit reste ouvert.")
         }
         val record = fetchServerRecord(link, token, conflict.entityType, conflict.entityId)
-            ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Résolution serveur confirmée, mais relecture du record impossible. Le conflit local est conservé pour récupération.")
+        if (record == null && resolution == "KEEP_SERVER") {
+            removeLocalEntity(conflict.entityType, conflict.entityId)
+            val pending = db.syncDao().getOutboxForRemoteConflict(companyId, remoteId)
+            if (pending != null) db.syncDao().insertOutbox(pending.copy(
+                status = "SYNCHRONISÉ", remoteConflictId = "",
+                lastError = "Résolu côté serveur : KEEP_SERVER (record absent)"
+            ))
+            db.syncDao().upsertConflict(conflict.copy(
+                remoteConflictId = remoteId, resolved = true, resolution = resolution,
+                serverVersion = 0, serverPayloadJson = "{}"
+            ))
+            return CloudSyncOutcome(true, 0, 1, 0, 0, "Conflit résolu : version serveur absente conservée.")
+        }
+        if (record == null) return CloudSyncOutcome(false, 0, 0, 1, 1, "Résolution serveur confirmée, mais relecture du record impossible. Le conflit local est conservé pour récupération.")
         val payload = record.optJSONObject("payload_json")
             ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Réponse serveur sans payload valide. Le conflit local est conservé.")
         val version = record.optInt("version", 0)

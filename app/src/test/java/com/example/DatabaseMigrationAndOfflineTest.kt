@@ -156,6 +156,15 @@ class DatabaseMigrationAndOfflineTest {
             assertEquals(company.id, saved?.second)
             assertEquals("Mourad A.", repo2.observeEmployees(company.id).first().first().fullName)
 
+            val employee = db2.employeeDao().getAllSnapshot(company.id).first { it.fullName == "Mourad A." }
+            repo2.saveEmployee(employee.copy(jobTitle = "Responsable"), user.fullName, false)
+            val queued = db2.syncDao().getAllOutboxSnapshot(company.id)
+                .filter { it.entityId == employee.id }
+                .sortedBy { it.createdAt }
+            assertEquals(2, queued.size)
+            assertEquals(0, queued[0].baseVersion)
+            assertEquals(1, queued[1].baseVersion)
+
             val loggedIn = repo2.login("hakim@persist.dz", "Persist#2026").getOrThrow().first
             assertFalse(SecurityManager.needsPasswordRehash(loggedIn.passwordSalt))
             assertTrue(loggedIn.passwordSalt.startsWith("v2$210000$"))
