@@ -170,7 +170,7 @@ fun DashboardScreen(
         // REVÊTEMENT Financial Command Panel (restrained, crisp contrast in both themes)
         item {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
@@ -178,8 +178,8 @@ fun DashboardScreen(
                 Box(
                     modifier = Modifier.background(
                         Brush.horizontalGradient(
-                            if (sem.isDark) listOf(Color(0xFF141E2E), Color(0xFF161C26))
-                            else listOf(Color(0xFFF0F4FC), Color(0xFFFFFFFF))
+                            if (sem.isDark) listOf(Color(0xFF321820), Color(0xFF242428))
+                            else listOf(Color(0xFFFFF5F2), Color(0xFFFFFFFF))
                         )
                     )
                 ) {
@@ -193,7 +193,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "PILOTAGE FINANCIER (TTC)",
+                                text = "VUE D’ENSEMBLE FINANCIÈRE",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
