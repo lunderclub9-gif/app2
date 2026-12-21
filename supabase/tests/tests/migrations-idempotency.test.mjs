@@ -41,9 +41,9 @@ test('migrations : application initiale puis ré-application complète sans erre
   await db.close();
 });
 
-test('migrations : le nombre de fichiers correspond au catalogue attendu (7)', () => {
+test('migrations : le nombre de fichiers correspond au catalogue attendu (9)', () => {
   const migrations = listMigrationFiles();
-  assert.equal(migrations.length, 7, `attendu 7 migrations, reçu ${migrations.length}`);
+  assert.equal(migrations.length, 9, `attendu 9 migrations, reçu ${migrations.length}`);
   const names = migrations.map((m) => m.name);
   assert.ok(names.some((n) => n.includes('core_schema')), 'core_schema présent');
   assert.ok(names.some((n) => n.includes('rbac')), 'rbac présent');
@@ -51,4 +51,7 @@ test('migrations : le nombre de fichiers correspond au catalogue attendu (7)', (
   assert.ok(names.some((n) => n.includes('storage')), 'storage présent');
   assert.ok(names.some((n) => n.includes('rpc_functions')), 'rpc_functions présent');
   assert.ok(names.some((n) => n.includes('security_hardening')), 'security_hardening présent');
+  assert.ok(names.some((n) => n.includes('device_enforcement')), 'device_enforcement présent');
+  assert.ok(names.some((n) => n.includes('pairing_device_approval')), 'pairing_device_approval présent');
+  assert.ok(names.some((n) => n.includes('pin_search_path')), 'pin_search_path présent');
 });
