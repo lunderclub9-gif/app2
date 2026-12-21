@@ -307,7 +307,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Conflicts.Clear();
         AuditLogs.Clear();
         BackupRecords.Clear();
-        Diagnostics = "";
+        Diagnostics = null;
     }
 
     private bool RequireWrite()
