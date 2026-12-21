@@ -156,15 +156,15 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       const recordId = uid();
 
       const created = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
-        operation(recordId, 'CREATE', 0, { title: 'existing record v1' }),
+        operation(recordId, 'CREATE', 0, { title: 'existing record v1', version: 1 }),
       ]);
       assert.equal(created[0].status, 'APPLIED');
       const updated = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
-        operation(recordId, 'UPDATE', 1, { title: 'existing record v2' }),
+        operation(recordId, 'UPDATE', 1, { title: 'existing record v2', version: 2 }),
       ]);
       assert.equal(updated[0].status, 'APPLIED');
       const conflict = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, phone.device_id, [
-        operation(recordId, 'UPDATE', 1, { title: 'recoverable legacy edit' }),
+        operation(recordId, 'UPDATE', 1, { title: 'recoverable legacy edit', version: 2 }),
       ]);
       assert.equal(conflict[0].status, 'CONFLICT');
 
@@ -209,7 +209,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.ok(legacyOperations.rows[0].count >= 3, 'legacy operation rows remain present with the safe empty-hash marker');
 
       const newWrite = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
-        operation(recordId, 'UPDATE', 2, { title: 'existing record v3 after upgrade' }),
+        operation(recordId, 'UPDATE', 2, { title: 'existing record v3 after upgrade', version: 3 }),
       ]);
       assert.equal(newWrite[0].status, 'APPLIED');
       const after = await upgradeCtx.db.query(
