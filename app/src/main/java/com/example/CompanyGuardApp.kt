@@ -1,7 +1,9 @@
 package com.example
 
 import android.app.Application
+import android.util.Log
 import androidx.work.Constraints
+import androidx.work.Configuration
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
@@ -12,9 +14,14 @@ import com.example.data.sync.CloudSyncWorker
 import com.example.util.LocalNotificationHelper
 import java.util.concurrent.TimeUnit
 
-class CompanyGuardApp : Application() {
+class CompanyGuardApp : Application(), Configuration.Provider {
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
     val repository: CompanyGuardRepository by lazy { CompanyGuardRepository(this, database) }
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(Log.INFO)
+            .build()
 
     override fun onCreate() {
         super.onCreate()
