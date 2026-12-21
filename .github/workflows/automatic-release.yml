@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: company-guard-release-${{ github.ref }}
@@ -163,69 +163,80 @@ jobs:
           # The Gradle release signingConfig uses keyAlias "upload"; allow override via secret if provided.
           echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-upload}" >> $GITHUB_ENV
 
-      - name: Run Android unit tests
+      - name: Run Android unit and Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Run Android lint
-        run: ./gradlew :app:lintVitalRelease --no-daemon
+      - name: Run Android lint checks
+        run: ./gradlew :app:lintDebug :app:lintRelease :app:lintVitalRelease --no-daemon
 
-      - name: Create ephemeral debug keystore for pull request validation
-        if: github.event_name == 'pull_request'
+      - name: Create ephemeral debug keystore when no local key is present
         shell: bash
         run: |
           mkdir -p app
-          keytool -genkeypair -v \
-            -keystore app/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -s app/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore app/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
-      - name: Build Android debug APK for pull request validation
+      - name: Create ephemeral release keystore for pull request validation
         if: github.event_name == 'pull_request'
-        run: ./gradlew :app:assembleDebug --no-daemon
-
-      - name: Build release APK (signed with permanent key)
-        if: github.event_name != 'pull_request'
-        env:
-          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
-          STORE_PASSWORD: ${{ env.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --no-daemon
-
-      - name: Verify APK signature and compute SHA-256
-        if: github.event_name != 'pull_request'
         shell: bash
         run: |
-          apk="app/build/outputs/apk/release/app-release.apk"
-          test -s "$apk"
-          cp "$apk" "company-guard-android.apk"
-          # Signature verification using apksigner from Android build tools
-          BUILD_TOOLS=$(ls -d $ANDROID_SDK_ROOT/build-tools/* 2>/dev/null | sort -V | tail -1)
-          if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
-            "$BUILD_TOOLS/apksigner" verify --verbose "company-guard-android.apk"
-          else
-            echo "::warning::apksigner not found; skipping signature verification."
-          fi
-          sha256sum "company-guard-android.apk" > "company-guard-android.apk.sha256"
-          cat "company-guard-android.apk.sha256"
+          keytool -genkeypair -v \
+            -keystore "$GITHUB_WORKSPACE/app/pr-release.keystore" \
+            -storepass pr-validation-only \
+            -alias upload \
+            -keypass pr-validation-only \
+            -keyalg RSA -keysize 2048 -validity 30 \
+            -dname "CN=PR Validation,O=REVETEMENT,C=US"
+          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/app/pr-release.keystore" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=pr-validation-only" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=pr-validation-only" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=upload" >> "$GITHUB_ENV"
 
-      - name: Upload Android release files
-        if: github.event_name != 'pull_request'
+      - name: Build Android debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Build Android release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Verify APK signatures and compute SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          test -n "$BUILD_TOOLS"
+          test -x "$BUILD_TOOLS/apksigner"
+          for variant in debug release; do
+            apk="app/build/outputs/apk/$variant/app-$variant.apk"
+            test -s "$apk"
+            "$BUILD_TOOLS/apksigner" verify --verbose "$apk"
+            sha256sum "$apk" > "$apk.sha256"
+          done
+
+      - name: Upload Android APK validation artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: android-release
+          name: android-apks-validation
           path: |
-            company-guard-android.apk
-            company-guard-android.apk.sha256
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   publish-release:
     if: github.event_name != 'pull_request'
     name: Publish GitHub Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: [ build-windows, build-android ]
     steps:
       - name: Download Windows and Android builds
