@@ -1,6 +1,15 @@
 name: Automatic Windows + Android Releases
 
 on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "windows/**"
+      - "gradle/**"
+      - "server/**"
+      - "supabase/**"
+      - ".github/workflows/**"
   push:
     branches: [ "main" ]
     paths:
