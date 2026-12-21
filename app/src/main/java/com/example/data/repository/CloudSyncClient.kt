@@ -787,6 +787,13 @@ class CloudSyncClient(
             ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Conflit serveur introuvable ou inaccessible. Aucune modification locale n'a été supprimée.")
         val remoteId = remote.optString("id")
         if (remoteId.isBlank()) return CloudSyncOutcome(false, 0, 0, 1, 1, "Identifiant de conflit serveur manquant.")
+        // Recover the local outbox link when the original conflict fetch was
+        // interrupted before its remote id could be persisted.
+        val localPending = db.syncDao().getAllOutboxSnapshot(companyId)
+            .firstOrNull { it.entityId == conflict.entityId && it.status == "CONFLIT" }
+        if (localPending != null && localPending.remoteConflictId != remoteId) {
+            db.syncDao().insertOutbox(localPending.copy(remoteConflictId = remoteId))
+        }
         val resolved = rpc(
             "resolve_sync_conflict",
             JSONObject().put("p_conflict_id", remoteId)
