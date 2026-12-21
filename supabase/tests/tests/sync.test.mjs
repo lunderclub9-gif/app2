@@ -274,7 +274,7 @@ test('deux appareils : conflit de versions et propagation du tombstone', async (
     assert.equal(staleB.results[0].status, 'CONFLICT');
     const saved = await db.query(
       'SELECT payload_json, version FROM public.business_records WHERE company_id = $1 AND entity_type = $2 AND id = $3',
-      [owner.companyId, 'TASK', entityId]
+      [owner.companyId, 'EMPLOYEE', entityId]
     );
     assert.equal(saved.rows[0].payload_json.title, 'Modifié sur A');
     assert.equal(saved.rows[0].version, 2);
