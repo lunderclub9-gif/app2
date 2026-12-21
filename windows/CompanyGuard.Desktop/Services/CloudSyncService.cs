@@ -354,7 +354,9 @@ public sealed class CloudSyncService
                 return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
                     $"Envoi OK ({pushed}), mais réception interrompue : {pullRes.Error}");
 
-            if (pullRes.Data is not { ValueKind: JsonValueKind.Object } body) break;
+            if (pullRes.Data is not { ValueKind: JsonValueKind.Object } body)
+                return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                    "Réponse de réception invalide : format JSON inattendu.");
             var changes = body.TryGetProperty("changes", out var chEl) && chEl.ValueKind == JsonValueKind.Array ? chEl : default;
             var pageSkipped = false;
             var lastAppliedAt = cursorAt;
@@ -410,6 +412,7 @@ public sealed class CloudSyncService
         }
 
         // ----- 3) Documents : téléchargement des pièces manquantes -----
+        var docsFailed = 0;
         try
         {
             var docsRes = await _gateway.SelectAsync(
@@ -429,9 +432,9 @@ public sealed class CloudSyncService
                     var hash = d.TryGetProperty("sha256_hash", out var hsEl) ? hsEl.GetString() ?? "" : "";
                     if (string.IsNullOrEmpty(storagePath)) continue;
                     var dl = await _gateway.DownloadDocumentAsync(storagePath, token, ct);
-                    if (!dl.Ok || dl.Bytes is null) continue;
+                    if (!dl.Ok || dl.Bytes is null) { docsFailed++; continue; }
                     if (!string.IsNullOrEmpty(hash) && !SecurityService.Sha256Hex(dl.Bytes).Equals(hash, StringComparison.OrdinalIgnoreCase))
-                        continue; // fichier altéré : ignoré
+                    { docsFailed++; continue; } // fichier altéré : ignoré
                     var safeName = new string(fileName.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
                     var dir = Path.Combine(db.DocumentsDirectory, localCompanyId);
                     Directory.CreateDirectory(dir);
@@ -448,16 +451,22 @@ public sealed class CloudSyncService
                     docsDown++;
                 }
             }
+            else
+            {
+                docsFailed++;
+            }
         }
         catch
         {
-            // Le téléchargement des pièces jointes sera retenté à la prochaine synchronisation.
+            // Une erreur de pièce jointe ne doit jamais être annoncée comme une synchronisation complète.
+            docsFailed++;
         }
 
         var syncedAt = Formatters.NowMs();
-        var msg = $"Synchronisation terminée : {pushed} envoyé(s), {duplicates} doublon(s), {conflicts} conflit(s), {pulled} reçu(s)" +
-                  (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") + ".";
-        return new CloudSyncSummary(true, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, syncedAt);
+        var msg = $"Synchronisation {(docsFailed == 0 ? "terminée" : "partielle")} : {pushed} envoyé(s), {duplicates} doublon(s), {conflicts} conflit(s), {pulled} reçu(s)" +
+                  (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") +
+                  (docsFailed > 0 ? $", {docsFailed} échec(s) de téléchargement" : "") + ".";
+        return new CloudSyncSummary(docsFailed == 0, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, docsFailed == 0 ? syncedAt : null);
     }
 
     private async Task<(bool Ok, string Error)> UploadDocumentAsync(
