@@ -102,44 +102,48 @@ jobs:
       - name: Deploy migrations via psql
         run: |
           mkdir -p backups
+          exec > /tmp/psql_deploy.log 2>&1
           echo "=== Testing psql connection ==="
-          psql "$SUPABASE_DB_URL" -c "SELECT version();" 2>&1
+          psql "$SUPABASE_DB_URL" -c "SELECT version();"
           echo "=== psql connection test done ==="
           # Create schema_migrations table first
-          psql "$SUPABASE_DB_URL" -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());" 2>&1
+          psql "$SUPABASE_DB_URL" -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());"
           echo "=== schema_migrations table ready ==="
           # Apply each migration in order
           for f in $(ls supabase/migrations/*.sql | sort); do
             echo "=== Applying $f ==="
             BASENAME=$(basename "$f")
-            ALREADY=$(psql "$SUPABASE_DB_URL" -tAc "SELECT 1 FROM public.schema_migrations WHERE name = '$BASENAME'" 2>&1)
+            ALREADY=$(psql "$SUPABASE_DB_URL" -tAc "SELECT 1 FROM public.schema_migrations WHERE name = '$BASENAME'")
             echo "Already applied check: $ALREADY"
             if [ "$ALREADY" = "1" ]; then
               echo "SKIP $BASENAME (already applied)"
               continue
             fi
             echo "APPLY $BASENAME ..."
-            psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" 2>&1
+            psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "$f"
             PSQL_EXIT=$?
             echo "psql exit code: $PSQL_EXIT"
             if [ $PSQL_EXIT -ne 0 ]; then
               echo "FAILED $BASENAME"
               exit 1
             fi
-            psql "$SUPABASE_DB_URL" -c "INSERT INTO public.schema_migrations (name) VALUES ('$BASENAME');" 2>&1
+            psql "$SUPABASE_DB_URL" -c "INSERT INTO public.schema_migrations (name) VALUES ('$BASENAME');"
             echo "OK $BASENAME"
           done
           echo "=== All migrations applied ==="
-          psql "$SUPABASE_DB_URL" -c "NOTIFY pgrst, 'reload schema';" 2>&1
+          psql "$SUPABASE_DB_URL" -c "NOTIFY pgrst, 'reload schema';"
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Show psql output
+        if: always()
+        run: cat /tmp/psql_deploy.log || echo "No log file found"
 
-      - name: Upload deploy output
+      - name: Upload psql deploy log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deploy-output
-          path: supabase/tools/deploy_output.txt
+          name: psql-deploy-log
+          path: /tmp/psql_deploy.log
           retention-days: 7
       - name: Verify hosted schema (after deploy)
         run: npm --prefix supabase/tools run verify
