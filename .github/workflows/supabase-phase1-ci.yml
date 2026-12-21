@@ -99,54 +99,34 @@ jobs:
           fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      - name: Test pg module connection
+      - name: Deploy migrations via psql
         run: |
-          cd supabase/tools
-          cat > /tmp/test_pg.mjs << 'EOF'
-          import pg from 'pg';
-          const { Client } = pg;
-          const url = process.env.SUPABASE_DB_URL;
-          // Try 1: original URL
-          for (const variant of [url, url + (url.includes('?') ? '&' : '?') + 'sslmode=require']) {
-            console.log('Trying:', variant.replace(/:[^@]*@/, ':***@'));
-            const client = new Client({ connectionString: variant, ssl: { rejectUnauthorized: false } });
-            try {
-              await client.connect();
-              console.log('SUCCESS with:', variant.replace(/:[^@]*@/, ':***@'));
-              const res = await client.query('SELECT 1 as test');
-              console.log('Query OK', res.rows[0]);
-              await client.end();
-              process.exit(0);
-            } catch (e) {
-              console.error('FAILED:', e.message, 'Code:', e.code);
-              await client.end().catch(() => {});
-            }
-          }
-          // Try 2: individual params
-          try {
-            const u = new URL(url);
-            console.log('Trying individual params, host:', u.hostname, 'port:', u.port);
-            const client = new Client({
-              host: u.hostname,
-              port: parseInt(u.port) || 5432,
-              database: (u.pathname || '/postgres').slice(1),
-              user: decodeURIComponent(u.username),
-              password: decodeURIComponent(u.password),
-              ssl: { rejectUnauthorized: false }
-            });
-            await client.connect();
-            console.log('SUCCESS with individual params');
-            const res = await client.query('SELECT 1 as test');
-            console.log('Query OK', res.rows[0]);
-            await client.end();
-            process.exit(0);
-          } catch (e) {
-            console.error('FAILED individual params:', e.message, 'Code:', e.code);
-          }
-          console.error('ALL ATTEMPTS FAILED');
-          process.exit(1);
-          EOF
-          node /tmp/test_pg.mjs
+          mkdir -p backups
+          # Create schema_migrations table first
+          psql "$SUPABASE_DB_URL" -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());" 2>&1
+          # Apply each migration in order
+          for f in $(ls supabase/migrations/*.sql | sort); do
+            echo "=== Applying $f ==="
+            # Check if already applied
+            BASENAME=$(basename "$f")
+            ALREADY=$(psql "$SUPABASE_DB_URL" -tAc "SELECT 1 FROM public.schema_migrations WHERE name = '$BASENAME'" 2>&1)
+            if [ "$ALREADY" = "1" ]; then
+              echo "SKIP $BASENAME (already applied)"
+              continue
+            fi
+            echo "APPLY $BASENAME ..."
+            if psql "$SUPABASE_DB_URL" -f "$f" 2>&1; then
+              psql "$SUPABASE_DB_URL" -c "INSERT INTO public.schema_migrations (name) VALUES ('$BASENAME');" 2>&1
+              echo "OK $BASENAME"
+            else
+              echo "FAILED $BASENAME"
+              exit 1
+            fi
+          done
+          echo "=== All migrations applied ==="
+          psql "$SUPABASE_DB_URL" -c "NOTIFY pgrst, 'reload schema';" 2>&1
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
 
