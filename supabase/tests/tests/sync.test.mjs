@@ -10,13 +10,19 @@ async function setup() {
 }
 
 function op(overrides = {}) {
+  const operation = overrides.operation ?? 'CREATE';
+  const payload = { fullName: 'Employé', version: 1, ...(overrides.payload ?? {}) };
+  const inferredBaseVersion = operation === 'CREATE'
+    ? 0
+    : Math.max(0, Number(overrides.payload?.version ?? 1) - 1);
   return {
     id: overrides.id ?? crypto.randomUUID(),
     idempotencyKey: overrides.idempotencyKey ?? crypto.randomUUID(),
     entityType: 'EMPLOYEE',
     entityId: overrides.entityId ?? crypto.randomUUID(),
-    operation: 'CREATE',
-    payload: { fullName: 'Employé', version: 1, ...(overrides.payload ?? {}) },
+    operation,
+    baseVersion: overrides.baseVersion ?? inferredBaseVersion,
+    payload,
     ...overrides,
   };
 }
@@ -126,7 +132,7 @@ test('push : application, idempotence, conflit de version, recalcul facture et v
 
     // RESTORE d'un enregistrement inexistant : REJECTED.
     const restoreMissing = await push(testDb, owner.user, owner.companyId, [
-      { id: 'r1', idempotencyKey: crypto.randomUUID(), entityType: 'TASK', entityId: 'missing-id', operation: 'RESTORE', payload: {} },
+      { id: 'r1', idempotencyKey: crypto.randomUUID(), entityType: 'TASK', entityId: 'missing-id', operation: 'RESTORE', baseVersion: 0, payload: {} },
     ]);
     assert.equal(restoreMissing.results[0].status, 'REJECTED');
 
@@ -149,7 +155,7 @@ test('libellés français de la corbeille, suppression logique, restauration et 
 
     // Le client Windows envoie "EMPLOYÉ" depuis la corbeille : normalisé en EMPLOYEE.
     const del = await push(testDb, owner.user, owner.companyId, [
-      { id: 'd1', idempotencyKey: crypto.randomUUID(), entityType: 'EMPLOYÉ', entityId: empId, operation: 'SOFT_DELETE', payload: { label: 'Employé' } },
+      { id: 'd1', idempotencyKey: crypto.randomUUID(), entityType: 'EMPLOYÉ', entityId: empId, operation: 'SOFT_DELETE', baseVersion: 1, payload: { label: 'Employé' } },
     ]);
     assert.equal(del.results[0].status, 'APPLIED');
     assert.equal(del.results[0].entityType, 'EMPLOYEE');
@@ -162,7 +168,7 @@ test('libellés français de la corbeille, suppression logique, restauration et 
 
     // Restauration.
     const restore = await push(testDb, owner.user, owner.companyId, [
-      { id: 'r1', idempotencyKey: crypto.randomUUID(), entityType: 'EMPLOYÉ', entityId: empId, operation: 'RESTORE', payload: {} },
+      { id: 'r1', idempotencyKey: crypto.randomUUID(), entityType: 'EMPLOYÉ', entityId: empId, operation: 'RESTORE', baseVersion: 2, payload: {} },
     ]);
     assert.equal(restore.results[0].status, 'APPLIED');
     row = await db.query('SELECT is_deleted, version FROM public.business_records WHERE entity_type = $1 AND id = $2', ['EMPLOYEE', empId]);
@@ -171,7 +177,7 @@ test('libellés français de la corbeille, suppression logique, restauration et 
 
     // Suppression définitive : transformée en tombstone pour être propagée aux autres appareils.
     const hard = await push(testDb, owner.user, owner.companyId, [
-      { id: 'h1', idempotencyKey: crypto.randomUUID(), entityType: 'EMPLOYÉ', entityId: empId, operation: 'HARD_DELETE', payload: {} },
+      { id: 'h1', idempotencyKey: crypto.randomUUID(), entityType: 'EMPLOYÉ', entityId: empId, operation: 'HARD_DELETE', baseVersion: 3, payload: {} },
     ]);
     assert.equal(hard.results[0].status, 'APPLIED');
     row = await db.query('SELECT is_deleted, deleted_at FROM public.business_records WHERE entity_type = $1 AND id = $2', ['EMPLOYEE', empId]);
@@ -280,7 +286,7 @@ test('deux appareils : conflit de versions et propagation du tombstone', async (
     assert.equal(saved.rows[0].version, 2);
 
     const deleted = await push(testDb, owner.user, owner.companyId, [
-      op({ entityId, operation: 'HARD_DELETE', payload: { version: 2 } }),
+      op({ entityId, operation: 'HARD_DELETE', baseVersion: 2, payload: { version: 2 } }),
     ], deviceA);
     assert.equal(deleted.results[0].status, 'APPLIED');
 
@@ -335,19 +341,24 @@ test('appareils : enregistrement, approbation, révocation et blocage de synchro
       /révoqué/
     );
 
-    // Mode approbation manuelle : nouvel appareil EN_ATTENTE tant qu'il n'est pas approuvé.
+    // Mode approbation manuelle : un appareil révoqué ne peut pas se réinscrire seul.
+    // Un nouvel appareil doit réclamer un jeton créé explicitement par le propriétaire.
     await testDb.asUser(owner.user, (d) => d.query('SELECT public.update_company_settings($1, NULL, NULL, NULL, NULL, true)', [owner.companyId]));
-    const pending = await testDb.asUser(owner.user, (d) =>
-      d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [owner.companyId, 'Téléphone', 'ANDROID'])
+    const token = await testDb.asUser(owner.user, (d) =>
+      d.query('SELECT * FROM public.create_pairing_token($1, $2)', [owner.companyId, 'GESTIONNAIRE'])
+    );
+    const pendingUser = await testDb.createAuthUser('pending-device@alpha.dz');
+    const pending = await testDb.asUser(pendingUser, (d) =>
+      d.query("SELECT * FROM public.claim_pairing_token($1, 'Téléphone', 'ANDROID')", [token.rows[0].token])
     );
     assert.equal(pending.rows[0].approval_status, 'EN_ATTENTE');
     const pendingId = pending.rows[0].device_id;
     await expectSqlError(
-      () => push(testDb, owner.user, owner.companyId, [], pendingId),
+      () => push(testDb, pendingUser, owner.companyId, [], pendingId),
       /non approuvé/
     );
     await testDb.asUser(owner.user, (d) => d.query('SELECT public.set_device_approval($1, true)', [pendingId]));
-    const approved = await push(testDb, owner.user, owner.companyId, [op({ entityType: 'TASK', entityId: 'devtask-3' })], pendingId);
+    const approved = await push(testDb, pendingUser, owner.companyId, [op({ entityType: 'TASK', entityId: 'devtask-3' })], pendingId);
     assert.equal(approved.results[0].status, 'APPLIED');
   } finally {
     await db.close();

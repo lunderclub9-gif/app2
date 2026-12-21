@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PGlite } from '@electric-sql/pglite';
 import { createTestDb, listMigrationFiles } from '../harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,9 +40,9 @@ test('migrations : application initiale puis ré-application complète sans erre
   await db.close();
 });
 
-test('migrations : le nombre de fichiers correspond au catalogue attendu (9)', () => {
+test('migrations : le nombre de fichiers correspond au catalogue attendu (10)', () => {
   const migrations = listMigrationFiles();
-  assert.equal(migrations.length, 9, `attendu 9 migrations, reçu ${migrations.length}`);
+  assert.equal(migrations.length, 10, `attendu 10 migrations, reçu ${migrations.length}`);
   const names = migrations.map((m) => m.name);
   assert.ok(names.some((n) => n.includes('core_schema')), 'core_schema présent');
   assert.ok(names.some((n) => n.includes('rbac')), 'rbac présent');
@@ -54,4 +53,5 @@ test('migrations : le nombre de fichiers correspond au catalogue attendu (9)', (
   assert.ok(names.some((n) => n.includes('device_enforcement')), 'device_enforcement présent');
   assert.ok(names.some((n) => n.includes('pairing_device_approval')), 'pairing_device_approval présent');
   assert.ok(names.some((n) => n.includes('pin_search_path')), 'pin_search_path présent');
+  assert.ok(names.some((n) => n.includes('sync_security_and_conflict_safety')), 'sync_security_and_conflict_safety présent');
 });

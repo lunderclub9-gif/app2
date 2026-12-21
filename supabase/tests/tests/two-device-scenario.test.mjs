@@ -1,4 +1,4 @@
-// Scénario réel de synchronisation multi-appareils (côté serveur, PostgreSQL réel via PGlite) :
+// Scénario réel de synchronisation multi-appareils (côté serveur, PostgreSQL 16 réel) :
 // création sur "Windows", réception sur "Android", modification Android -> Windows,
 // mode hors ligne des deux côtés puis reconvergence, idempotence, tombstones, révocation, conflits,
 // et pagination complète du curseur composite sans perte.
@@ -29,6 +29,7 @@ class SimulatedClient {
       entityType: o.entityType,
       entityId: o.entityId,
       operation: o.operation ?? 'UPDATE',
+      baseVersion: o.baseVersion,
       payload: o.payload,
     }));
     const { r } = await rpcAs(
@@ -66,12 +67,16 @@ class SimulatedClient {
 
   // File d'attente locale (outbox) simulée
   outbox = new Map();
+  conflicts = [];
   queue(entityType, entityId, operation, payload, idempotencyKey = crypto.randomUUID()) {
     const key = `${entityType}:${entityId}`;
     const existing = this.records.get(key);
+    const pending = [...this.outbox.values()].find((item) => item.entityType === entityType && item.entityId === entityId);
+    const baseVersion = pending ? pending.baseVersion : (existing?.version ?? 0);
     const version = existing ? existing.version + 1 : 1;
     const op = {
       id: crypto.randomUUID(), idempotencyKey, entityType, entityId, operation,
+      baseVersion,
       payload: { ...payload, id: entityId, companyId: this.companyId, version },
     };
     this.outbox.set(op.id, op);
@@ -99,7 +104,8 @@ class SimulatedClient {
           if (rec && r.version) rec.version = r.version;
         } else if (r.status === 'CONFLICT') {
           conflicts++;
-          this.outbox.delete(r.id); // conservé pour résolution dans l'application réelle
+          this.conflicts.push({ operation: op, serverVersion: r.serverVersion });
+          this.outbox.delete(r.id);
         } else {
           failed++;
         }
@@ -203,12 +209,12 @@ test('scénario 2 appareils : création, réception, modification, hors ligne, r
 
     // 6) Rejeu d'une opération déjà traitée (même clé d'idempotence) : DUPLICATE, aucune nouvelle version.
     const replayKey = crypto.randomUUID();
-    const replayOp = windows.queue('TASK', taskId, 'CREATE', { title: 'Doublon interdit', status: 'À FAIRE', assigneeName: 'Amina' }, replayKey);
-    await windows.sync();
-    const replayOp2 = windows.queue('TASK', taskId, 'CREATE', { title: 'Doublon interdit', status: 'À FAIRE', assigneeName: 'Amina' }, replayKey);
+    const replayOp = windows.queue('TASK', taskId, 'UPDATE', { title: 'Rejeu idempotent', status: 'À FAIRE', assigneeName: 'Amina' }, replayKey);
+    const firstReplay = await windows.push([replayOp]);
+    assert.equal(firstReplay[0].status, 'APPLIED');
+    const replayOp2 = { ...replayOp, id: crypto.randomUUID() };
     const replayResults = await windows.push([replayOp2]);
     assert.equal(replayResults[0].status, 'DUPLICATE');
-    windows.outbox.clear();
     assert.equal(replayResults[0].id, replayOp2.id);
     assert.ok(replayOp.id);
 
@@ -223,22 +229,26 @@ test('scénario 2 appareils : création, réception, modification, hors ligne, r
     assert.equal(tomb.payload.registrationNumber, '12345-116'); // payload conservé pour la corbeille
 
     // 8) Conflit : Android modifie avec une version obsolète -> CONFLICT, serveur non écrasé.
-    const stale = windows.records.get(`EMPLOYEE:${empId}`).version;
+    const staleBaseVersion = android.records.get(`EMPLOYEE:${empId}`).version;
+    const latestServerVersion = windows.records.get(`EMPLOYEE:${empId}`).version;
     const conflictOp = {
       id: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(),
       entityType: 'EMPLOYEE', entityId: empId, operation: 'UPDATE',
-      payload: { ...android.records.get(`EMPLOYEE:${empId}`).payload, jobTitle: 'Version obsolète', version: stale },
+      baseVersion: staleBaseVersion,
+      payload: { ...android.records.get(`EMPLOYEE:${empId}`).payload, jobTitle: 'Version obsolète' },
     };
     const conflictRes = await android.push([conflictOp]);
     assert.equal(conflictRes[0].status, 'CONFLICT');
-    assert.equal(conflictRes[0].serverVersion, stale);
+    android.conflicts.push({ operation: conflictOp, serverVersion: conflictRes[0].serverVersion });
+    assert.equal(conflictRes[0].serverVersion, latestServerVersion);
     const serverEmp = await testDb.asUser(member.user, (d) =>
       d.query('SELECT payload_json, version FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3', [owner.companyId, 'EMPLOYEE', empId])
     );
     assert.equal(serverEmp.rows[0].payload_json.jobTitle, 'Chef comptable');
-    assert.equal(serverEmp.rows[0].version, stale);
+    assert.equal(serverEmp.rows[0].version, latestServerVersion);
     const conflictCount = await db.query('SELECT count(*)::int AS n FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2', [owner.companyId, empId]);
     assert.ok(conflictCount.rows[0].n >= 1);
+    assert.ok(android.conflicts.some((item) => item.operation.payload.jobTitle === 'Version obsolète'));
 
     // 9) Isolation : un autre propriétaire ne voit ni ne reçoit rien de cette entreprise.
     const other = await testDb.createOwner('autre@concurrent.dz', 'Concurrent SARL', 'Nadia');
