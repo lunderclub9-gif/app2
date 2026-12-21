@@ -656,7 +656,21 @@ BEGIN
     RAISE EXCEPTION 'Permission écriture requise pour cette entreprise.' USING ERRCODE = '42501';
   END IF;
   IF v_conflict.resolved THEN
-    RAISE EXCEPTION 'Conflit déjà résolu.' USING ERRCODE = '23505';
+    IF v_conflict.resolution <> v_resolution THEN
+      RAISE EXCEPTION 'Conflit déjà résolu avec une décision différente.' USING ERRCODE = '23505';
+    END IF;
+    SELECT br.version INTO v_next_version
+      FROM public.business_records br
+     WHERE br.company_id = v_conflict.company_id
+       AND br.entity_type = v_conflict.entity_type
+       AND br.id = v_conflict.entity_id;
+    RETURN jsonb_build_object(
+      'conflictId', p_conflict_id,
+      'resolution', v_resolution,
+      'resolved', true,
+      'alreadyResolved', true,
+      'version', COALESCE(v_next_version, v_conflict.server_version, 0)
+    );
   END IF;
 
   IF v_resolution = 'KEEP_LOCAL' THEN
