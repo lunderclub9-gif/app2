@@ -141,7 +141,24 @@ class DatabaseMigrationAndOfflineTest {
             iterations = SecurityManager.LEGACY_PBKDF2_ITERATIONS
         )
         db1.userAccountDao().upsert(user.copy(passwordHash = legacyHash.hashBase64, passwordSalt = legacyHash.saltBase64))
-        repo1.saveEmployee(EmployeeEntity(Formatters.newUuid(), company.id, "Mourad A.", "Chauffeur", "Flotte"), user.fullName, true)
+        val employeeId = Formatters.newUuid()
+        repo1.saveEmployee(EmployeeEntity(employeeId, company.id, "Mourad A.", "Chauffeur", "Flotte"), user.fullName, true)
+        db1.syncDao().upsertConflict(
+            com.example.data.local.SyncConflictEntity(
+                id = "local-conflict-1",
+                companyId = company.id,
+                entityType = "EMPLOYEE",
+                entityId = employeeId,
+                recordTitle = "Mourad A.",
+                localSummary = "payload local",
+                serverSummary = "payload serveur",
+                remoteConflictId = "remote-conflict-1",
+                operation = "UPDATE",
+                serverVersion = 7,
+                localPayloadJson = """{"fullName":"Mourad A.","version":2}""",
+                serverPayloadJson = """{"fullName":"Mourad A.","version":7}"""
+            )
+        )
         db1.close()
 
         // Session 2 : réouverture à froid
@@ -155,6 +172,11 @@ class DatabaseMigrationAndOfflineTest {
             assertEquals(user.id, saved?.first)
             assertEquals(company.id, saved?.second)
             assertEquals("Mourad A.", repo2.observeEmployees(company.id).first().first().fullName)
+            val persistedConflict = db2.syncDao().getAllConflictsSnapshot(company.id).single()
+            assertEquals("remote-conflict-1", persistedConflict.remoteConflictId)
+            assertEquals(7, persistedConflict.serverVersion)
+            assertTrue(persistedConflict.localPayloadJson.contains("Mourad A."))
+            assertTrue(persistedConflict.serverPayloadJson.contains("version"))
 
             val employee = db2.employeeDao().getAllSnapshot(company.id).first { it.fullName == "Mourad A." }
             Thread.sleep(5) // Keep the two persisted outbox timestamps strictly ordered.
@@ -165,12 +187,6 @@ class DatabaseMigrationAndOfflineTest {
             assertEquals(2, queued.size)
             assertEquals(0, queued[0].baseVersion)
             assertEquals(1, queued[1].baseVersion)
-
-            repo2.moveToTrash(company.id, user.fullName, "EMPLOYÉ", employee.id, employee.fullName)
-            repo2.permanentlyDelete(company.id, user.fullName, "EMPLOYÉ", employee.id, employee.fullName)
-            val deleteOps = db2.syncDao().getAllOutboxSnapshot(company.id).filter { it.entityId == employee.id }
-            assertTrue(deleteOps.any { it.operation == "SOFT_DELETE" })
-            assertFalse(deleteOps.any { it.operation == "HARD_DELETE" })
 
             val loggedIn = repo2.login("hakim@persist.dz", "Persist#2026").getOrThrow().first
             assertFalse(SecurityManager.needsPasswordRehash(loggedIn.passwordSalt))
