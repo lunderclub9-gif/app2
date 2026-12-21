@@ -86,7 +86,15 @@ jobs:
         run: |
           TS=$(date -u +%Y%m%dT%H%M%SZ)
           mkdir -p backups
-          pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl
+          PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1 || {
+            echo "ERROR: pg_dump failed. Trying with sslmode=require appended..."
+            # If the URL lacks sslmode, append it
+            if echo "$SUPABASE_DB_URL" | grep -qv 'sslmode='; then
+              PGSSLMODE=require pg_dump "${SUPABASE_DB_URL}?sslmode=require" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1
+            else
+              exit 1
+            fi
+          }
           echo "Backup created: backups/backup-${TS}.dump"
           ls -la backups/
           echo "Backup size: $(wc -c < backups/backup-*.dump) bytes"
