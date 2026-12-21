@@ -366,9 +366,14 @@ public sealed class CloudSyncService
             {
                 foreach (var change in changes.EnumerateArray())
                 {
+                    if (change.ValueKind != JsonValueKind.Object)
+                        return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                            "Changement cloud invalide : objet manquant.");
                     var entityType = change.TryGetProperty("entityType", out var et) ? et.GetString() ?? "" : "";
                     var id = change.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
-                    if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id)) continue;
+                    if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id))
+                        return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                            "Changement cloud invalide : identifiant ou type manquant.");
                     // Ne jamais écraser une modification locale non résolue : on arrête la page
                     // ici et on n'avance pas le curseur au-delà de ce changement.
                     if (db.HasPendingOutboxForEntity(localCompanyId, id))
@@ -377,11 +382,14 @@ public sealed class CloudSyncService
                         break;
                     }
                     var payload = change.TryGetProperty("payload", out var pEl) ? pEl : default;
+                    if (payload.ValueKind != JsonValueKind.Object)
+                        return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                            $"Changement cloud invalide : contenu manquant pour {entityType}/{id}.");
                     var version = change.TryGetProperty("version", out var vEl) && vEl.TryGetInt32(out var v) ? v : 1;
                     var isDeleted = change.TryGetProperty("isDeleted", out var dEl) && dEl.ValueKind == JsonValueKind.True;
                     long? deletedAt = change.TryGetProperty("deletedAt", out var daEl) && daEl.ValueKind == JsonValueKind.Number && daEl.TryGetInt64(out var da) ? da : null;
                     var updatedAt = change.TryGetProperty("updatedAt", out var uEl) && uEl.TryGetInt64(out var u) ? u : Formatters.NowMs();
-                    if (payload.ValueKind == JsonValueKind.Object && db.ApplyRemoteChange(localCompanyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt))
+                    if (db.ApplyRemoteChange(localCompanyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt))
                         pulled++;
                     lastAppliedAt = updatedAt;
                     lastAppliedType = entityType;
