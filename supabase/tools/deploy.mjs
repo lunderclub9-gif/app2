@@ -82,10 +82,32 @@ async function verify() {
       });
       const body = await res.text();
       const missing = res.status === 404 && body.includes('PGRST202');
-      if (missing) report(false, `RPC ${fn}`, 'absente');
+      if (missing) report(false, `RPC ${fn}`, 'absente (PostgREST cache)');
       else { report(true, `RPC ${fn}`, `HTTP ${res.status}`); rpcsReady++; }
     } catch (e) {
       report(false, `RPC ${fn}`, e.message);
+    }
+  }
+
+  // Vérification directe en base si SUPABASE_DB_URL est disponible
+  const dbUrl = process.env.SUPABASE_DB_URL || process.env.DATABASE_URL;
+  if (dbUrl) {
+    try {
+      const pg = (await import('pg')).default;
+      const client = new pg.Client({ connectionString: dbUrl, ssl: dbUrl.includes('sslmode=disable') ? false : { rejectUnauthorized: false } });
+      await client.connect();
+      const r = await client.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=ANY($1)`, [EXPECTED_RPCS]);
+      const dbFns = r.rows.map(x => x.proname);
+      console.log(`\n  Vérification directe DB : ${dbFns.length}/${EXPECTED_RPCS.length} RPC présentes en base (${dbFns.join(', ')})`);
+      const missingInDb = EXPECTED_RPCS.filter(f => !dbFns.includes(f));
+      if (missingInDb.length > 0) {
+        console.log(`  ⚠ RPC manquantes en base : ${missingInDb.join(', ')}`);
+      } else {
+        console.log('  ✓ Toutes les RPC existent en base de données.');
+      }
+      await client.end();
+    } catch (e) {
+      console.log(`  INFO vérification DB directe impossible : ${e.message}`);
     }
   }
 
