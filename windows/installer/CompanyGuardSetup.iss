@@ -1,4 +1,4 @@
-; COMPANY GUARD V1 — Script d'installation Inno Setup 6 (Windows 11 x64)
+; REVÊTEMENT V1 — Script d'installation Inno Setup 6 (Windows 11 x64)
 ; Préserve intégralement %LocalAppData%\CompanyGuard\ lors des mises à jour.
 ; À compiler sous Windows avec : ISCC.exe windows\installer\CompanyGuardSetup.iss
 

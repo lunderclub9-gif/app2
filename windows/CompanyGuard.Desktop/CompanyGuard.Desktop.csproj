@@ -9,6 +9,7 @@
     <AssemblyName>CompanyGuard</AssemblyName>
     <RootNamespace>CompanyGuard.Desktop</RootNamespace>
     <Version>1.0.0</Version>
+    <AssemblyTitle>REVÊTEMENT</AssemblyTitle>
     <Company>REVÊTEMENT</Company>
     <Product>REVÊTEMENT Desktop</Product>
     <Description>Application de gestion d'entreprise REVÊTEMENT pour Windows 11</Description>

@@ -50,7 +50,7 @@ internal static class FormDialogs
         public SmartDialogHost(Window? owner, string title, string subtitle, string saveLabel = "Enregistrer", bool isReadOnly = false, double width = 620)
         {
             Owner = owner;
-            Title = $"{title} — COMPANY GUARD";
+            Title = $"{title} — REVÊTEMENT";
             Width = width;
             MaxHeight = Math.Max(520, SystemParameters.WorkArea.Height - 56);
             SizeToContent = SizeToContent.Height;

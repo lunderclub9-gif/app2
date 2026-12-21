@@ -108,7 +108,7 @@ class CompanyGuardRepository(
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
-    // Synchronisation cloud automatique COMPANY GUARD (Supabase)
+    // Synchronisation cloud automatique REVÊTEMENT (Supabase)
     val cloud: CloudSyncClient = CloudSyncClient(context, db, httpClient)
 
     /** Point d'entrée WorkManager. Ne fait rien si aucune session cloud n'est enregistrée. */
@@ -613,7 +613,7 @@ class CompanyGuardRepository(
                 val mutedPaint = Paint().apply { textSize = 9.5f; color = android.graphics.Color.GRAY }
 
                 var y = 56f
-                canvas.drawText("COMPANY GUARD — ${company.name}", 42f, y, titlePaint)
+                canvas.drawText("REVÊTEMENT — ${company.name}", 42f, y, titlePaint)
                 y += 22f
                 canvas.drawText("Facture N° ${invoice.invoiceNumber}", 42f, y, boldPaint)
                 canvas.drawText("Date : ${Formatters.formatDate(invoice.issueDateAt)}", 380f, y, textPaint)
@@ -640,7 +640,7 @@ class CompanyGuardRepository(
                 y += 22f
                 canvas.drawText("TOTAL TTC : ${Formatters.formatCurrency(invoice.totalTtc, invoice.currency)}", 320f, y, boldPaint)
                 y += 60f
-                canvas.drawText("Document généré localement par COMPANY GUARD. Ce module n'est pas un logiciel comptable certifié.", 42f, y, mutedPaint)
+                canvas.drawText("Document généré localement par REVÊTEMENT. Ce module n'est pas un logiciel comptable certifié.", 42f, y, mutedPaint)
 
                 pdfDoc.finishPage(page)
                 val outDir = File(context.filesDir, "exports/${company.id}").apply { mkdirs() }
