@@ -241,6 +241,60 @@ test('pull : incrémental, pagination sans perte avec horodatages égaux, isolat
   }
 });
 
+test('deux appareils : conflit de versions et propagation du tombstone', async () => {
+  const { db, testDb, owner } = await setup();
+  try {
+    const register = async (name) => {
+      const res = await testDb.asUser(owner.user, (d) =>
+        d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [owner.companyId, name, 'WINDOWS'])
+      );
+      return res.rows[0].device_id;
+    };
+    const deviceA = await register('PC-A');
+    const deviceB = await register('PC-B');
+    const entityId = crypto.randomUUID();
+
+    const created = await push(testDb, owner.user, owner.companyId, [
+      op({ entityId, payload: { title: 'Initial', version: 1 } }),
+    ], deviceA);
+    assert.equal(created.results[0].status, 'APPLIED');
+
+    const initialPull = await pull(testDb, owner.user, owner.companyId, { deviceId: deviceB });
+    assert.ok(initialPull.changes.some((c) => c.id === entityId && c.payload.title === 'Initial'));
+
+    const updateA = await push(testDb, owner.user, owner.companyId, [
+      op({ entityId, operation: 'UPDATE', payload: { title: 'Modifié sur A', version: 2 } }),
+    ], deviceA);
+    assert.equal(updateA.results[0].status, 'APPLIED');
+
+    // B envoie encore sa version 1 : le serveur doit refuser l'écrasement.
+    const staleB = await push(testDb, owner.user, owner.companyId, [
+      op({ entityId, operation: 'UPDATE', payload: { title: 'Ancien sur B', version: 1 } }),
+    ], deviceB);
+    assert.equal(staleB.results[0].status, 'CONFLICT');
+    const saved = await db.query(
+      'SELECT payload_json, version FROM public.business_records WHERE company_id = $1 AND entity_type = $2 AND id = $3',
+      [owner.companyId, 'TASK', entityId]
+    );
+    assert.equal(saved.rows[0].payload_json.title, 'Modifié sur A');
+    assert.equal(saved.rows[0].version, 2);
+
+    const deleted = await push(testDb, owner.user, owner.companyId, [
+      op({ entityId, operation: 'HARD_DELETE', payload: { version: 2 } }),
+    ], deviceA);
+    assert.equal(deleted.results[0].status, 'APPLIED');
+
+    const tombstones = await pull(testDb, owner.user, owner.companyId, { deviceId: deviceB });
+    const tombstone = tombstones.changes.find((c) => c.id === entityId);
+    assert.ok(tombstone, 'le tombstone doit être transmis au second appareil');
+    assert.equal(tombstone.isDeleted, true);
+    assert.ok(tombstone.deletedAt > 0);
+    assert.equal(tombstone.version, 3);
+  } finally {
+    await db.close();
+  }
+});
+
 test('appareils : enregistrement, approbation, révocation et blocage de synchronisation', async () => {
   const { db, testDb, owner } = await setup();
   try {
