@@ -428,8 +428,17 @@ public partial class MainWindow : Window
     // ====================== PARAMÈTRES, SERVEUR & SÉCURITÉ ======================
 
     private void ToggleDevice_Click(object sender, RoutedEventArgs e) { if (GridDevices.SelectedItem is ConnectedDeviceEntity d) _vm.ToggleDeviceApproval(d); }
-    private void ResolveConflictLocal_Click(object sender, RoutedEventArgs e) { if (GridConflicts.SelectedItem is SyncConflictEntity c) _vm.ResolveConflict(c, "GARDER_LOCAL"); }
-    private void ResolveConflictServer_Click(object sender, RoutedEventArgs e) { if (GridConflicts.SelectedItem is SyncConflictEntity c) _vm.ResolveConflict(c, "GARDER_SERVEUR"); }
+    private async void ResolveConflictLocal_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridConflicts.SelectedItem is SyncConflictEntity conflict)
+            await _vm.ResolveConflictAsync(conflict, keepLocal: true);
+    }
+
+    private async void ResolveConflictServer_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridConflicts.SelectedItem is SyncConflictEntity conflict)
+            await _vm.ResolveConflictAsync(conflict, keepLocal: false);
+    }
 
     private void CreateUser_Click(object sender, RoutedEventArgs e)
     {

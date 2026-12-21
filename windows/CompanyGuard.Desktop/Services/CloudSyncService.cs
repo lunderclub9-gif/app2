@@ -288,8 +288,13 @@ public sealed class CloudSyncService
         if (session.ExpiresAtMs <= Formatters.NowMs() + 5000)
         {
             var refreshed = await _gateway.RefreshAsync(session.RefreshToken, ct);
-            if (!refreshed.Ok || refreshed.Session is null)
-                return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Connexion perdue. Mode hors ligne actif.");
+            if (!refreshed.Ok || refreshed.Session is null ||
+                !string.Equals(refreshed.Session.UserId, session.UserId, StringComparison.Ordinal) ||
+                !SessionMatchesEmail(refreshed.Session, session.Email))
+            {
+                _store.ClearSession();
+                return new CloudSyncSummary(false, 0, 0, 0, 0, 0, 0, "Session cloud renouvelée pour une autre identité ou expirée. Reconnectez-vous.");
+            }
             session = refreshed.Session;
             _store.SaveSession(session);
         }
@@ -566,6 +571,151 @@ public sealed class CloudSyncService
                   (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") +
                   (docsFailed > 0 ? $", {docsFailed} échec(s) de téléchargement" : "") + ".";
         return new CloudSyncSummary(docsFailed == 0, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, docsFailed == 0 ? syncedAt : null);
+    }
+
+    private sealed record RemoteRecord(
+        bool Exists,
+        string EntityType,
+        string Id,
+        JsonElement Payload,
+        int Version,
+        bool IsDeleted,
+        long? DeletedAt,
+        long UpdatedAt);
+
+    private async Task<(bool Ok, RemoteRecord? Record, string Error)> GetServerRecordAsync(
+        string cloudCompanyId,
+        string entityType,
+        string entityId,
+        string token,
+        CancellationToken ct)
+    {
+        var query =
+            "business_records?select=entity_type,id,payload_json,version,is_deleted,deleted_at,updated_at" +
+            $"&company_id=eq.{Uri.EscapeDataString(cloudCompanyId)}" +
+            $"&entity_type=eq.{Uri.EscapeDataString(NormalizeEntityType(entityType))}" +
+            $"&id=eq.{Uri.EscapeDataString(entityId)}&limit=1";
+        var result = await _gateway.SelectAsync(query, token, ct);
+        if (!result.Ok) return (false, null, result.Error);
+        if (result.Data is not { ValueKind: JsonValueKind.Array } rows || rows.GetArrayLength() == 0)
+            return (true, new RemoteRecord(false, NormalizeEntityType(entityType), entityId, default, 0, false, null, 0), "");
+        var row = rows[0];
+        var payload = row.TryGetProperty("payload_json", out var payloadElement) ? payloadElement.Clone() : default;
+        var version = row.TryGetProperty("version", out var versionElement) && versionElement.TryGetInt32(out var versionValue)
+            ? versionValue : 0;
+        var deleted = row.TryGetProperty("is_deleted", out var deletedElement) && deletedElement.ValueKind == JsonValueKind.True;
+        long? deletedAt = row.TryGetProperty("deleted_at", out var deletedAtElement) &&
+                          deletedAtElement.ValueKind == JsonValueKind.Number &&
+                          deletedAtElement.TryGetInt64(out var deletedAtValue)
+            ? deletedAtValue : null;
+        var updatedAt = row.TryGetProperty("updated_at", out var updatedElement) && updatedElement.TryGetInt64(out var updatedValue)
+            ? updatedValue : Formatters.NowMs();
+        return (true, new RemoteRecord(true, NormalizeEntityType(entityType), entityId, payload, version, deleted, deletedAt, updatedAt), "");
+    }
+
+    private static void ApplyServerRecord(DatabaseService db, string localCompanyId, RemoteRecord record)
+    {
+        if (record.Exists && record.Payload.ValueKind == JsonValueKind.Object)
+        {
+            db.ApplyRemoteChange(localCompanyId, record.EntityType, record.Id, record.Payload,
+                record.Version, record.IsDeleted, record.DeletedAt, record.UpdatedAt);
+        }
+        else
+        {
+            db.RemoveLocalEntityForConflict(localCompanyId, record.EntityType, record.Id);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a local conflict through the server RPC when a server conflict row exists.
+    /// Legacy/local-only conflicts are explicitly rebased on the version read from the server;
+    /// the next push remains protected by the server's atomic baseVersion check.
+    /// </summary>
+    public async Task<CloudSyncSummary> ResolveConflictAsync(
+        DatabaseService db,
+        string localCompanyId,
+        string localUserId,
+        string actorName,
+        SyncConflictEntity conflict,
+        bool keepLocal,
+        CancellationToken ct = default)
+    {
+        var session = _store.LoadSession();
+        if (session is null || string.IsNullOrWhiteSpace(session.UserId) ||
+            !SessionMatchesEmail(session, session.Email))
+            return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0, "Session cloud absente ou invalide. Reconnectez-vous.");
+
+        var link = _store.GetLink(localCompanyId, localUserId, session.UserId);
+        if (link is null)
+            return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0, "Lien cloud de ce compte introuvable.");
+        if (!Guid.TryParse(link.CloudDeviceId, out var deviceId))
+            return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0, "Identifiant de l'appareil cloud invalide.");
+
+        if (session.ExpiresAtMs <= Formatters.NowMs() + 5000)
+        {
+            var refreshed = await _gateway.RefreshAsync(session.RefreshToken, ct);
+            if (!refreshed.Ok || refreshed.Session is null ||
+                !string.Equals(refreshed.Session.UserId, session.UserId, StringComparison.Ordinal) ||
+                !SessionMatchesEmail(refreshed.Session, session.Email))
+            {
+                _store.ClearSession();
+                return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0, "Session expirée ou identité différente. Reconnectez-vous.");
+            }
+            session = refreshed.Session;
+            _store.SaveSession(session);
+        }
+
+        var server = await GetServerRecordAsync(link.CloudCompanyId, conflict.EntityType, conflict.EntityId, session.AccessToken, ct);
+        if (!server.Ok || server.Record is null)
+            return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0, "Lecture de la version serveur impossible : " + server.Error);
+
+        if (!string.IsNullOrWhiteSpace(conflict.RemoteConflictId) &&
+            Guid.TryParse(conflict.RemoteConflictId, out var conflictId))
+        {
+            var resolution = keepLocal ? "KEEP_LOCAL" : "KEEP_SERVER";
+            var resolved = await _gateway.RpcAsync("resolve_sync_conflict", new
+            {
+                p_conflict_id = conflictId,
+                p_device_id = deviceId,
+                p_resolution = resolution
+            }, session.AccessToken, ct);
+            if (!resolved.Ok)
+                return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0,
+                    "Le serveur a refusé la résolution. Le conflit local est conservé : " + resolved.Error);
+
+            // The RPC is authoritative. Re-read its resulting record before changing local state.
+            var latest = await GetServerRecordAsync(link.CloudCompanyId, conflict.EntityType, conflict.EntityId, session.AccessToken, ct);
+            if (!latest.Ok || latest.Record is null)
+                return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0,
+                    "Résolution serveur acceptée, mais récupération de l'enregistrement interrompue. Le conflit local reste disponible.");
+            ApplyServerRecord(db, localCompanyId, latest.Record);
+            db.MarkOutboxEntityStatus(localCompanyId, conflict.EntityId,
+                keepLocal ? "SYNCHRONISÉ" : "SUPERSEDED",
+                keepLocal ? "Résolution serveur KEEP_LOCAL" : "Résolution serveur KEEP_SERVER");
+            db.ResolveConflict(localCompanyId, actorName, conflict, keepLocal ? "GARDER_LOCAL" : "GARDER_SERVEUR");
+            return new CloudSyncSummary(true, keepLocal ? 1 : 0, 0, 0, 1, 0, 0,
+                keepLocal ? "Conflit résolu : modification locale appliquée au serveur." : "Conflit résolu : version serveur restaurée.",
+                Formatters.NowMs());
+        }
+
+        if (keepLocal)
+        {
+            var queued = db.RequeueLocalConflict(localCompanyId, actorName, conflict,
+                server.Record.Exists, server.Record.Version);
+            if (!queued)
+                return new CloudSyncSummary(false, 0, 0, 1, 0, 0, 0,
+                    "Aucune modification locale en attente à rebaser. Les données du conflit sont conservées.");
+            return await SyncAsync(db, localCompanyId, actorName, localUserId, ct);
+        }
+
+        // A local-only conflict can still be resolved by deliberately accepting the current
+        // server snapshot. If no server row exists, the explicit choice removes only the
+        // conflicted local entity; it does not delete any other record.
+        ApplyServerRecord(db, localCompanyId, server.Record);
+        db.MarkOutboxEntityStatus(localCompanyId, conflict.EntityId, "SUPERSEDED", "Résolu : garder la version serveur");
+        db.ResolveConflict(localCompanyId, actorName, conflict, "GARDER_SERVEUR");
+        return new CloudSyncSummary(true, 0, 0, 0, 1, 0, 0,
+            "Conflit résolu : version serveur restaurée.", Formatters.NowMs());
     }
 
     private async Task<(string ConflictId, string? ServerSummary)> FindServerConflictAsync(

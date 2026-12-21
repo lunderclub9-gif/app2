@@ -729,15 +729,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshActiveData();
     }
 
-    public void ResolveConflict(SyncConflictEntity conflict, string choice)
+    public async Task ResolveConflictAsync(SyncConflictEntity conflict, bool keepLocal)
     {
         if (_currentUser is null || _currentCompany is null || !RequireWrite()) return;
-        Db.ResolveConflict(_currentCompany.Id, _currentUser.FullName, conflict, choice);
-        StatusMessage = $"Conflit résolu ({choice}).";
-        RefreshActiveData();
-        // « Garder serveur » : re-télécharger immédiatement la version serveur.
-        if (choice == "GARDER_SERVEUR" && IsAuthenticated)
-            _ = SyncNowAsync();
+        var user = _currentUser;
+        var company = _currentCompany;
+        try
+        {
+            var result = await _cloud.ResolveConflictAsync(
+                Db, company.Id, user.Id, user.FullName, conflict, keepLocal);
+            if (CurrentUser?.Id != user.Id || CurrentCompany?.Id != company.Id) return;
+            StatusMessage = result.Message;
+            SyncStatusMessage = result.Message;
+            if (result.Success) await SyncNowAsync();
+            RefreshActiveData();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Résolution interrompue. Les données locales sont conservées : " + ex.Message;
+        }
     }
 
     public void CreateLocalUser(string fullName, string email, string role, string password)
