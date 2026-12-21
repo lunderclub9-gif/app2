@@ -303,7 +303,15 @@ public sealed class CloudSyncService
                         break;
                     case "DUPLICATE":
                         if (NormalizeEntityType(op.EntityType) == "DOCUMENT")
-                            await UploadDocumentAsync(db, link, token, op, ct);
+                        {
+                            var (okDoc, errDoc) = await UploadDocumentAsync(db, link, token, op, ct);
+                            if (!okDoc)
+                            {
+                                db.MarkOutboxStatus(op.Id, "ÉCHEC", errDoc);
+                                break;
+                            }
+                            docsUp++;
+                        }
                         db.MarkOutboxStatus(op.Id, "SYNCHRONISÉ");
                         duplicates++;
                         break;
