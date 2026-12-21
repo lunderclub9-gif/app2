@@ -127,25 +127,7 @@ jobs:
           psql "$SUPABASE_DB_URL" -c "NOTIFY pgrst, 'reload schema';" 2>&1
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
 
-      - name: Deploy migrations
-        run: |
-          cd supabase/tools
-          node deploy.mjs > /tmp/deploy_output.txt 2>&1
-          DEPLOY_EXIT=$?
-          echo "===== DEPLOY OUTPUT ====="
-          cat /tmp/deploy_output.txt
-          echo "===== END DEPLOY OUTPUT ====="
-          echo "Deploy exit code: $DEPLOY_EXIT"
-          cp /tmp/deploy_output.txt deploy_output.txt
-          if [ $DEPLOY_EXIT -ne 0 ]; then
-            echo "DEPLOY FAILED"
-            exit $DEPLOY_EXIT
-          fi
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       - name: Upload deploy output
         if: always()
         uses: actions/upload-artifact@v4
