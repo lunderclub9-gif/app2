@@ -134,3 +134,23 @@ test('appairage respecte require_device_approval et bloque la synchronisation av
     await db.close();
   }
 });
+
+test('la synchronisation refuse un identifiant appareil NULL', async () => {
+  const { db, testDb, owner } = await setup();
+  try {
+    await expectSqlError(
+      () => testDb.asUser(owner.user, (d) =>
+        d.query("SELECT public.sync_push($1, NULL, '[]'::jsonb)", [owner.companyId])
+      ),
+      /Identifiant appareil requis/
+    );
+    await expectSqlError(
+      () => testDb.asUser(owner.user, (d) =>
+        d.query("SELECT public.sync_pull($1, 0, '', '', 500, NULL)", [owner.companyId])
+      ),
+      /Identifiant appareil requis/
+    );
+  } finally {
+    await db.close();
+  }
+});
