@@ -824,6 +824,17 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertConflict(conn, tx, conflict with { Resolved = true, Resolution = choice });
+        // « Garder serveur » : on abandonne la modification locale en conflit pour que
+        // la prochaine synchronisation ré-applique la version serveur (re-téléchargement immédiat).
+        if (choice == "GARDER_SERVEUR")
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE sync_outbox SET status='SYNCHRONISÉ', lastError='Résolu : garder serveur' WHERE companyId=$c AND entityId=$e AND status='CONFLIT'";
+            cmd.Parameters.AddWithValue("$c", cid);
+            cmd.Parameters.AddWithValue("$e", conflict.EntityId);
+            cmd.ExecuteNonQuery();
+        }
         InsertAudit(conn, tx, cid, actorName, "SYNC", $"Résolution conflit ({choice})", conflict.RecordTitle);
         tx.Commit();
     }

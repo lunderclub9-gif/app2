@@ -764,6 +764,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cid = companyId() ?: return@launch
         repo.resolveConflict(cid, actorName(), conflict, choice)
         notify("Conflit résolu : $choice.")
+        // « Garder serveur » : re-télécharger immédiatement la version serveur.
+        if (choice == "GARDER_SERVEUR") syncWithRemoteServer()
     }
 
     fun createBackup(password: String) = viewModelScope.launch {
