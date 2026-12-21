@@ -659,6 +659,7 @@ class CompanyGuardRepository(
             val now = System.currentTimeMillis()
             val sync = syncStateFor(companyId)
             db.withTransaction {
+                val baseVersion = currentEntityVersion(entityType, entityId) ?: 0
                 when (entityType) {
                     "EMPLOYÉ" -> db.employeeDao().softDelete(entityId, now, sync)
                     "VÉHICULE" -> db.vehicleDao().softDelete(entityId, now, sync)
@@ -670,7 +671,7 @@ class CompanyGuardRepository(
                     "STOCK" -> db.stockDao().softDelete(entityId, now, sync)
                     "FACTURE" -> db.invoiceDao().softDelete(entityId, now, sync)
                 }
-                enqueueOutbox(companyId, entityType, entityId, "SOFT_DELETE", JSONObject().put("label", label).toString())
+                enqueueOutbox(companyId, entityType, entityId, "SOFT_DELETE", JSONObject().put("label", label).toString(), baseVersion)
                 logAudit(companyId, actorName, "CORBEILLE", "Mise à la corbeille ($entityType)", label)
             }
         }
@@ -680,6 +681,7 @@ class CompanyGuardRepository(
             val now = System.currentTimeMillis()
             val sync = syncStateFor(companyId)
             db.withTransaction {
+                val baseVersion = currentEntityVersion(entityType, entityId) ?: 0
                 when (entityType) {
                     "EMPLOYÉ" -> db.employeeDao().restore(entityId, now, sync)
                     "VÉHICULE" -> db.vehicleDao().restore(entityId, now, sync)
@@ -691,7 +693,7 @@ class CompanyGuardRepository(
                     "STOCK" -> db.stockDao().restore(entityId, now, sync)
                     "FACTURE" -> db.invoiceDao().restore(entityId, now, sync)
                 }
-                enqueueOutbox(companyId, entityType, entityId, "RESTORE", JSONObject().put("label", label).toString())
+                enqueueOutbox(companyId, entityType, entityId, "RESTORE", JSONObject().put("label", label).toString(), baseVersion)
                 logAudit(companyId, actorName, "CORBEILLE", "Restauration ($entityType)", label)
             }
         }
@@ -699,6 +701,7 @@ class CompanyGuardRepository(
     suspend fun permanentlyDelete(companyId: String, actorName: String, entityType: String, entityId: String, label: String) =
         withContext(Dispatchers.IO) {
             db.withTransaction {
+                val baseVersion = currentEntityVersion(entityType, entityId) ?: 0
                 when (entityType) {
                     "EMPLOYÉ" -> db.employeeDao().hardDelete(entityId)
                     "VÉHICULE" -> db.vehicleDao().hardDelete(entityId)
@@ -710,7 +713,7 @@ class CompanyGuardRepository(
                     "STOCK" -> db.stockDao().hardDelete(entityId)
                     "FACTURE" -> db.invoiceDao().hardDelete(entityId)
                 }
-                enqueueOutbox(companyId, entityType, entityId, "HARD_DELETE", JSONObject().put("label", label).toString())
+                enqueueOutbox(companyId, entityType, entityId, "HARD_DELETE", JSONObject().put("label", label).toString(), baseVersion)
                 logAudit(companyId, actorName, "CORBEILLE", "Suppression définitive ($entityType)", label)
             }
         }
@@ -745,8 +748,16 @@ class CompanyGuardRepository(
     // Conflits de synchronisation
     suspend fun resolveConflict(companyId: String, actorName: String, conflict: SyncConflictEntity, choice: String) =
         withContext(Dispatchers.IO) {
-            val result = cloud.resolveConflict(companyId, conflict, choice)
-            if (!result.success) throw IllegalStateException(result.message)
+            db.syncDao().upsertConflict(conflict.copy(resolved = true, resolution = choice))
+            // « Garder serveur » : on abandonne la modification locale en conflit pour que
+            // la prochaine synchronisation ré-applique la version serveur (re-téléchargement immédiat).
+            if (choice == "GARDER_SERVEUR") {
+                val pending = db.syncDao().getAllOutboxSnapshot(companyId)
+                    .firstOrNull { it.entityId == conflict.entityId && it.status == "CONFLIT" }
+                if (pending != null) {
+                    db.syncDao().insertOutbox(pending.copy(status = "SYNCHRONISÉ", lastError = "Résolu : garder serveur"))
+                }
+            }
             logAudit(companyId, actorName, "SYNC", "Résolution conflit ($choice)", conflict.recordTitle)
         }
 
@@ -1049,13 +1060,47 @@ class CompanyGuardRepository(
         return if (mode == "CENTRAL_LINKED") SyncStates.PENDING_SYNC else SyncStates.LOCAL_ONLY
     }
 
+    private suspend fun currentEntityVersion(entityType: String, entityId: String): Int? {
+        val table = when (entityType) {
+            "EMPLOYÉ", "EMPLOYEE" -> "employees"
+            "VÉHICULE", "VEHICLE" -> "vehicles"
+            "ÉQUIPEMENT", "EQUIPMENT" -> "equipment"
+            "CONTRAT", "CONTRACT" -> "contracts"
+            "DOCUMENT" -> "doc_attachments"
+            "TÂCHE", "TASK" -> "tasks"
+            "RENDEZ-VOUS", "APPOINTMENT" -> "appointments"
+            "STOCK" -> "stock_items"
+            "FACTURE", "INVOICE" -> "invoices"
+            else -> return null
+        }
+        return db.openHelper.readableDatabase.query(
+            "SELECT version FROM $table WHERE id = ? LIMIT 1",
+            arrayOf(entityId)
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else null }
+    }
+
     private suspend fun enqueueOutbox(
         companyId: String,
         entityType: String,
         entityId: String,
         operation: String,
-        payloadJson: String
+        payloadJson: String,
+        baseVersion: Int? = null
     ) {
+        // Entity payload versions are incremented locally before enqueue. The
+        // previous version is the server base; never send the incremented local
+        // counter as the server version. Tombstone operations pass the version
+        // captured before their local DAO mutation.
+        val payloadVersion = try { JSONObject(payloadJson).optInt("version", 1) } catch (_: Exception) { 1 }
+        val previous = db.syncDao().getLatestOutboxForEntity(companyId, entityType, entityId)
+        val authoritativeVersion = db.syncDao().getServerVersion(companyId, entityType, entityId)
+        val derivedBase = when {
+            operation == "CREATE" -> 0
+            previous != null && previous.status != "CONFLIT" -> previous.baseVersion + 1
+            authoritativeVersion != null -> authoritativeVersion
+            baseVersion != null -> baseVersion
+            else -> (payloadVersion - 1).coerceAtLeast(0)
+        }
         db.syncDao().insertOutbox(
             SyncOutboxEntity(
                 id = Formatters.newUuid(),
@@ -1065,6 +1110,7 @@ class CompanyGuardRepository(
                 operation = operation,
                 payloadJson = payloadJson,
                 idempotencyKey = Formatters.newUuid(),
+                baseVersion = derivedBase,
                 status = "EN_ATTENTE"
             )
         )

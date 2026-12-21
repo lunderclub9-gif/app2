@@ -94,7 +94,7 @@ class DatabaseMigrationAndOfflineTest {
         // Session 1 : création, ajout employé, fermeture DB
         val db1 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
             .build()
         val repo1 = CompanyGuardRepository(context, db1)
         val (user, company) = repo1.registerOwnerWorkspace(

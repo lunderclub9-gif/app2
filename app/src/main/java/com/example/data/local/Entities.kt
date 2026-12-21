@@ -313,6 +313,16 @@ data class SyncOutboxEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "sync_server_versions", indices = [Index("companyId"), Index("entityType", "entityId")])
+data class SyncServerVersionEntity(
+    @PrimaryKey val id: String,
+    val companyId: String,
+    val entityType: String,
+    val entityId: String,
+    val serverVersion: Int,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "sync_conflicts")
 data class SyncConflictEntity(
     @PrimaryKey val id: String,

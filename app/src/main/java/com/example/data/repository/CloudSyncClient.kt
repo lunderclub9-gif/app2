@@ -441,6 +441,7 @@ class CloudSyncClient(
                 val op = byId[r.optString("id")] ?: continue
                 when (r.optString("status")) {
                     "APPLIED" -> {
+                        rememberServerVersion(companyId, op.entityType, op.entityId, r.optInt("version", op.baseVersion + 1))
                         if (normalizeEntityType(op.entityType) == "DOCUMENT") {
                             val docErr = uploadDocument(companyId, link, token, op)
                             if (docErr == null) {
@@ -456,6 +457,7 @@ class CloudSyncClient(
                         }
                     }
                     "DUPLICATE" -> {
+                        rememberServerVersion(companyId, op.entityType, op.entityId, r.optInt("version", op.baseVersion + 1))
                         if (normalizeEntityType(op.entityType) == "DOCUMENT") {
                             val docErr = uploadDocument(companyId, link, token, op)
                             if (docErr != null) {
@@ -476,6 +478,7 @@ class CloudSyncClient(
                         val serverPayload = remote?.optJSONObject("server_payload")?.toString() ?: "{}"
                         val serverVersion = remote?.optInt("server_version", r.optInt("serverVersion", 0))
                             ?: r.optInt("serverVersion", 0)
+                        if (remote != null) rememberServerVersion(companyId, op.entityType, op.entityId, serverVersion)
                         val conflict = SyncConflictEntity(
                             id = remoteId.ifBlank { com.example.util.Formatters.newUuid() },
                             companyId = companyId,
@@ -559,7 +562,10 @@ class CloudSyncClient(
                 val isDeleted = change.optBoolean("isDeleted", false)
                 val deletedAt = if (change.has("deletedAt") && !change.isNull("deletedAt")) change.optLong("deletedAt") else null
                 val updatedAt = change.optLong("updatedAt", System.currentTimeMillis())
-                if (applyRemoteChange(companyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt)) pulled++
+                if (applyRemoteChange(companyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt)) {
+                    rememberServerVersion(companyId, entityType, id, version)
+                    pulled++
+                }
                 lastAppliedAt = updatedAt
                 lastAppliedType = entityType
                 lastAppliedId = id
@@ -682,6 +688,20 @@ class CloudSyncClient(
         }
     }
 
+    private suspend fun rememberServerVersion(companyId: String, entityType: String, entityId: String, version: Int) {
+        if (version < 0) return
+        val normalized = normalizeEntityType(entityType)
+        db.syncDao().upsertServerVersion(
+            SyncServerVersionEntity(
+                id = "$companyId:$normalized:$entityId",
+                companyId = companyId,
+                entityType = normalized,
+                entityId = entityId,
+                serverVersion = version
+            )
+        )
+    }
+
     private fun fetchRemoteConflict(
         link: CloudLink,
         token: String,
@@ -773,6 +793,7 @@ class CloudSyncClient(
             record.optBoolean("is_deleted", false), deletedAt, record.optLong("updated_at", System.currentTimeMillis())
         )
         if (!applied) return CloudSyncOutcome(false, 0, 0, 1, 1, "Impossible d'appliquer la version serveur localement. Le conflit reste disponible.")
+        rememberServerVersion(companyId, conflict.entityType, conflict.entityId, version)
         val outbox = db.syncDao().getOutboxForRemoteConflict(companyId, remoteId)
         if (outbox != null) {
             db.syncDao().insertOutbox(outbox.copy(

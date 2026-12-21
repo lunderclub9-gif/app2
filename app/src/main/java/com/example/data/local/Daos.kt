@@ -324,6 +324,12 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND remoteConflictId = :conflictId LIMIT 1")
     suspend fun getOutboxForRemoteConflict(companyId: String, conflictId: String): SyncOutboxEntity?
 
+    @Query("SELECT serverVersion FROM sync_server_versions WHERE companyId = :companyId AND entityType = :entityType AND entityId = :entityId LIMIT 1")
+    suspend fun getServerVersion(companyId: String, entityType: String, entityId: String): Int?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertServerVersion(version: SyncServerVersionEntity)
+
     @Query("SELECT * FROM sync_conflicts WHERE companyId = :companyId ORDER BY resolved ASC, detectedAt DESC")
     fun observeConflicts(companyId: String): Flow<List<SyncConflictEntity>>
 
