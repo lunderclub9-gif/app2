@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// COMPANY GUARD — outil d'administration Supabase.
+//
+// 1) Déploiement des migrations (réservé à l'administrateur, jamais embarqué dans les clients) :
+//      SUPABASE_DB_URL="postgresql://postgres.<ref>:<mot-de-passe>@<host>:5432/postgres" node deploy.mjs
+//    - Lit les fichiers supabase/migrations/*.sql dans l'ordre des noms.
+//    - Applique chaque migration dans sa propre transaction.
+//    - Enregistre l'historique dans public.schema_migrations (idempotent : une migration déjà
+//      enregistrée est ignorée).
+//    - Le mot de passe n'est JAMAIS écrit dans un fichier ni affiché.
+//
+// 2) Vérification en lecture seule (sans aucun secret, clé publishable uniquement) :
+//      node deploy.mjs --verify
+//    - Vérifie Auth, les tables, les RPC et le bucket Storage attendus.
+
+import { readFile, readdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const PROJECT_URL = process.env.SUPABASE_URL || 'https://frmgxhcvtnugbbeubmck.supabase.co';
+const PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_olDsfOZGw88ryNGNRnMDKw_49kULGyL';
+const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+
+const EXPECTED_TABLES = [
+  'profiles', 'companies', 'company_members', 'invitations', 'connected_devices',
+  'pairing_tokens', 'documents', 'business_records', 'sync_operations', 'audit_logs',
+  'schema_migrations'
+];
+
+const EXPECTED_RPCS = [
+  'get_my_workspaces', 'create_company', 'create_invitation', 'redeem_invitation',
+  'register_device', 'register_document', 'sync_push', 'sync_pull'
+];
+
+async function verify() {
+  let failures = 0;
+  const report = (ok, label, detail = '') => {
+    console.log(`${ok ? 'OK  ' : 'FAIL'} ${label}${detail ? ' — ' + detail : ''}`);
+    if (!ok) failures++;
+  };
+
+  const headers = { apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${PUBLISHABLE_KEY}` };
+
+  // Auth
+  try {
+    const health = await fetch(`${PROJECT_URL}/auth/v1/health`, { headers });
+    report(health.ok, 'Auth /health', `HTTP ${health.status}`);
+    const settingsRes = await fetch(`${PROJECT_URL}/auth/v1/settings`, { headers });
+    if (settingsRes.ok) {
+      const s = await settingsRes.json();
+      report(true, 'Auth /settings', `email=${s.external?.email}, mailer_autoconfirm=${s.mailer_autoconfirm}, disable_signup=${s.disable_signup}`);
+      if (s.mailer_autoconfirm === false) {
+        console.log('     INFO confirmation e-mail active (mailer_autoconfirm=false) : inscription hébergée bloquée sans SMTP.');
+      }
+    } else {
+      report(false, 'Auth /settings', `HTTP ${settingsRes.status}`);
+    }
+  } catch (e) {
+    report(false, 'Auth', e.message);
+  }
+
+  // Tables (une table absente renvoie HTTP 404 PGRST205 ; une table protégée par RLS sans JWT renvoie 401/403)
+  let tablesReady = 0;
+  for (const table of EXPECTED_TABLES) {
+    try {
+      const res = await fetch(`${PROJECT_URL}/rest/v1/${table}?select=*&limit=1`, { headers });
+      const body = await res.text();
+      const missing = res.status === 404 || body.includes('PGRST205');
+      if (missing) report(false, `Table ${table}`, 'absente (migration non appliquée)');
+      else { report(true, `Table ${table}`, `HTTP ${res.status} (RLS/grants actifs)`); tablesReady++; }
+    } catch (e) {
+      report(false, `Table ${table}`, e.message);
+    }
+  }
+
+  // RPC (fonction absente => 404 PGRST202 ; existante sans droit anon => 401/403)
+  let rpcsReady = 0;
+  for (const fn of EXPECTED_RPCS) {
+    try {
+      const res = await fetch(`${PROJECT_URL}/rest/v1/rpc/${fn}`, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}'
+      });
+      const body = await res.text();
+      const missing = res.status === 404 && body.includes('PGRST202');
+      if (missing) report(false, `RPC ${fn}`, 'absente');
+      else { report(true, `RPC ${fn}`, `HTTP ${res.status}`); rpcsReady++; }
+    } catch (e) {
+      report(false, `RPC ${fn}`, e.message);
+    }
+  }
+
+  // Storage : information seulement (la clé publishable ne permet pas de lister un bucket privé).
+  try {
+    const res = await fetch(`${PROJECT_URL}/storage/v1/object/list/company-documents`, {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 1 })
+    });
+    const text = await res.text();
+    console.log(`INFO Storage /object/list/company-documents — HTTP ${res.status} ${text.slice(0, 80)}`);
+    console.log('     Le bucket et ses politiques sont créés par la migration 20261221000400_storage_policies.sql.');
+  } catch (e) {
+    console.log(`INFO Storage — ${e.message}`);
+  }
+
+  console.log(`\nRésumé vérification : ${tablesReady}/${EXPECTED_TABLES.length} tables, ${rpcsReady}/${EXPECTED_RPCS.length} RPC.`);
+  if (failures > 0) {
+    console.log('Le schéma hébergé est incomplet. Un administrateur doit définir le secret projet SUPABASE_DB_URL puis exécuter :');
+    console.log('  npm --prefix supabase/tools run deploy');
+    process.exitCode = 1;
+  } else {
+    console.log('Schéma hébergé vérifié.');
+  }
+}
+
+async function deploy() {
+  const url = process.env.SUPABASE_DB_URL || process.env.DATABASE_URL;
+  if (!url) {
+    console.error('SUPABASE_DB_URL manquant. Définissez-le comme secret de projet (jamais dans un fichier ni dans le chat),');
+    console.error('ex. : postgresql://postgres.<ref>:<mot-de-passe>@<host>:5432/postgres?sslmode=require');
+    process.exit(2);
+  }
+  let pg;
+  try {
+    pg = (await import('pg')).default;
+  } catch {
+    console.error('Dépendance "pg" absente. Exécutez : npm --prefix supabase/tools install');
+    process.exit(2);
+  }
+  const files = (await readdir(MIGRATIONS_DIR)).filter(f => f.endsWith('.sql')).sort();
+  if (files.length === 0) {
+    console.error('Aucune migration trouvée dans supabase/migrations.');
+    process.exit(2);
+  }
+  const client = new pg.Client({
+    connectionString: url,
+    ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: true }
+  });
+  await client.connect();
+  try {
+    await client.query(`CREATE TABLE IF NOT EXISTS public.schema_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
+    for (const file of files) {
+      const applied = await client.query('SELECT 1 FROM public.schema_migrations WHERE name = $1', [file]);
+      if (applied.rowCount > 0) {
+        console.log(`SKIP ${file} (déjà appliquée)`);
+        continue;
+      }
+      const sql = await readFile(path.join(MIGRATIONS_DIR, file), 'utf8');
+      console.log(`APPLY ${file} …`);
+      try {
+        await client.query('BEGIN');
+        await client.query(sql);
+        await client.query('INSERT INTO public.schema_migrations (name) VALUES ($1)', [file]);
+        await client.query('COMMIT');
+        console.log(`OK    ${file}`);
+      } catch (e) {
+        await client.query('ROLLBACK');
+        console.error(`ÉCHEC ${file} : ${e.message}`);
+        process.exitCode = 1;
+        return;
+      }
+    }
+    await client.query("NOTIFY pgrst, 'reload schema'");
+    console.log('Migrations terminées. Schéma PostgREST rechargé.');
+  } finally {
+    await client.end();
+  }
+}
+
+if (process.argv.includes('--verify')) await verify();
+else await deploy();
