@@ -306,7 +306,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt DESC LIMIT 120")
     fun observeOutbox(companyId: String): Flow<List<SyncOutboxEntity>>
 
-    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND status = 'EN_ATTENTE' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND status = 'EN_ATTENTE' ORDER BY createdAt ASC, rowid ASC")
     suspend fun getPendingOutbox(companyId: String): List<SyncOutboxEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -315,10 +315,10 @@ interface SyncDao {
     @Update
     suspend fun updateOutbox(entry: SyncOutboxEntity)
 
-    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt ASC")
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt ASC, rowid ASC")
     suspend fun getAllOutboxSnapshot(companyId: String): List<SyncOutboxEntity>
 
-    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND entityType = :entityType AND entityId = :entityId ORDER BY createdAt DESC LIMIT 1")
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND entityType = :entityType AND entityId = :entityId ORDER BY createdAt DESC, rowid DESC LIMIT 1")
     suspend fun getLatestOutboxForEntity(companyId: String, entityType: String, entityId: String): SyncOutboxEntity?
 
     @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND remoteConflictId = :conflictId LIMIT 1")
