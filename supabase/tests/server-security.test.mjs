@@ -243,6 +243,16 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       );
       assert.equal(functionAcl.rows[0].anon_can_execute, false);
       assert.equal(functionAcl.rows[0].authenticated_can_execute, true);
+      const pullSignatures = await db.query(
+        "SELECT to_regprocedure('public.sync_pull(uuid,bigint,text,text,integer)') IS NULL AS legacy_overload_removed, to_regprocedure('public.sync_pull(uuid,bigint,text,text,integer,uuid)') IS NOT NULL AS secure_overload_present"
+      );
+      assert.equal(pullSignatures.rows[0].legacy_overload_removed, true);
+      assert.equal(pullSignatures.rows[0].secure_overload_present, true);
+      const pullAcl = await db.query(
+        "SELECT has_function_privilege('anon', 'public.sync_pull(uuid,bigint,text,text,integer,uuid)', 'EXECUTE') AS anon_can_execute, has_function_privilege('authenticated', 'public.sync_pull(uuid,bigint,text,text,integer,uuid)', 'EXECUTE') AS authenticated_can_execute"
+      );
+      assert.equal(pullAcl.rows[0].anon_can_execute, false);
+      assert.equal(pullAcl.rows[0].authenticated_can_execute, true);
     });
 
     await t.test('two simultaneous devices editing the same base version: one APPLIED, one CONFLICT', async () => {
@@ -738,8 +748,14 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.equal(updated[0].status, 'APPLIED');
     });
 
-    await t.test('unknown devices cannot call either synchronization RPC', async () => {
+    await t.test('unknown devices cannot call either synchronization RPC and legacy five-argument pull cannot bypass device checks', async () => {
       const dbOwner = await owner(testDb, 'UnknownDevice');
+      await expectSqlError(
+        () => testDb.asUser(dbOwner.user, (userDb) =>
+          userDb.query("SELECT public.sync_pull($1, 0, '', '', 100)", [dbOwner.companyId])
+        ),
+        /Identifiant appareil requis/i,
+      );
       await expectSqlError(
         () => testDb.asUser(dbOwner.user, (userDb) => userDb.query("SELECT public.sync_push($1, $2, '[]'::jsonb)", [dbOwner.companyId, uid()])),
         /Appareil inconnu/i,

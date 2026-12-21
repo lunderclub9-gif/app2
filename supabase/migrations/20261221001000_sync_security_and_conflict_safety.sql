@@ -2,6 +2,12 @@
 -- Additive only: migrations 001-009 remain immutable. Apply on an isolated database first.
 BEGIN;
 
+-- The five-argument overload from migration 005 has no device parameter and
+-- remains executable by authenticated members after 007 adds the secure six-arg
+-- overload. Remove it so legacy calls resolve only to the six-arg function,
+-- whose NULL default device ID is rejected.
+DROP FUNCTION IF EXISTS public.sync_pull(UUID, BIGINT, TEXT, TEXT, INTEGER);
+
 -- Preserve request identity so a reused idempotency key cannot acknowledge different content.
 ALTER TABLE public.sync_operations
   ADD COLUMN IF NOT EXISTS request_hash TEXT NOT NULL DEFAULT '';
@@ -779,6 +785,7 @@ GRANT SELECT ON TABLE public.business_records, public.sync_operations, public.sy
 GRANT EXECUTE ON FUNCTION public.register_device(UUID, UUID, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_device_approval(UUID, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sync_push(UUID, UUID, JSONB) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.sync_pull(UUID, BIGINT, TEXT, TEXT, INTEGER, UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sync_pull(UUID, BIGINT, TEXT, TEXT, INTEGER, UUID) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.resolve_sync_conflict(UUID, UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.resolve_sync_conflict(UUID, UUID, TEXT) TO authenticated;
