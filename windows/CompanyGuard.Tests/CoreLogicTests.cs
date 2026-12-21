@@ -227,16 +227,16 @@ public sealed class CoreLogicTests
                 """);
             Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", softDeletedId, remote.RootElement, 7, false, null, Formatters.NowMs()));
 
-            db.MoveToTrash(company.Id, user.FullName, "EMPLOYEE", softDeletedId, "Soft deleted");
-            db.PermanentlyDelete(company.Id, user.FullName, "EMPLOYEE", softDeletedId, "Soft deleted");
+            db.MoveToTrash(company.Id, user.FullName, "EMPLOYÉ", softDeletedId, "Soft deleted");
+            db.PermanentlyDelete(company.Id, user.FullName, "EMPLOYÉ", softDeletedId, "Soft deleted");
             var softOps = db.GetOutbox(company.Id).Where(x => x.EntityId == softDeletedId).ToList();
-            Assert.Single(softOps.Where(x => x.Operation == "SOFT_DELETE"));
+            Assert.Single(softOps, x => x.Operation == "SOFT_DELETE");
             Assert.DoesNotContain(softOps, x => x.Operation == "HARD_DELETE");
-            Assert.Empty(db.GetEmployees(company.Id).Where(x => x.Id == softDeletedId));
+            Assert.DoesNotContain(db.GetEmployees(company.Id), x => x.Id == softDeletedId);
 
             var directDeleteId = Formatters.NewUuid();
             Assert.True(db.ApplyRemoteChange(company.Id, "EMPLOYEE", directDeleteId, remote.RootElement, 4, false, null, Formatters.NowMs()));
-            db.PermanentlyDelete(company.Id, user.FullName, "EMPLOYEE", directDeleteId, "Direct delete");
+            db.PermanentlyDelete(company.Id, user.FullName, "EMPLOYÉ", directDeleteId, "Direct delete");
             var hardDelete = db.GetOutbox(company.Id).Single(x => x.EntityId == directDeleteId && x.Operation == "HARD_DELETE");
             Assert.Equal(4, hardDelete.BaseVersion);
         }
