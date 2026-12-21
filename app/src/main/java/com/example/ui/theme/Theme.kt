@@ -30,7 +30,7 @@ enum class AppThemeMode(val storageKey: String, val label: String) {
 
 private val GuardDarkColorScheme = darkColorScheme(
     primary = CobaltPrimary,
-    onPrimary = Color(0xFF081224),
+    onPrimary = Color(0xFF171719),
     primaryContainer = CobaltContainerDark,
     onPrimaryContainer = CobaltOnContainerDark,
     secondary = DarkTextSecondary,
@@ -40,7 +40,7 @@ private val GuardDarkColorScheme = darkColorScheme(
     tertiary = TelemetryCyan,
     onTertiary = SlateAbyss,
     tertiaryContainer = GuardInfoContainer,
-    onTertiaryContainer = Color(0xFFBCE6FA),
+    onTertiaryContainer = Color(0xFFF8DCC5),
     background = SlateCanvas,
     onBackground = DarkTextPrimary,
     surface = SlateSurface,
