@@ -15,68 +15,81 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
+enum class AppThemeMode(val storageKey: String, val label: String) {
+    LIGHT("LIGHT", "Clair"),
+    DARK("DARK", "Sombre"),
+    SYSTEM("SYSTEM", "Système");
+
+    companion object {
+        fun fromStorage(raw: String?, legacyDark: Boolean = true): AppThemeMode {
+            return entries.firstOrNull { it.storageKey == raw }
+                ?: if (legacyDark) DARK else LIGHT
+        }
+    }
+}
+
 private val GuardDarkColorScheme = darkColorScheme(
-    primary = GuardianBlue,
-    onPrimary = Color.White,
-    primaryContainer = GuardianBlueContainer,
-    onPrimaryContainer = Color(0xFFBFDBFE),
-    secondary = SteelSilver,
-    onSecondary = NavyDeep,
-    secondaryContainer = NavySurfaceHigh,
-    onSecondaryContainer = SteelLight,
-    tertiary = IceCyan,
-    onTertiary = NavyAbyss,
+    primary = CobaltPrimary,
+    onPrimary = Color(0xFF081224),
+    primaryContainer = CobaltContainerDark,
+    onPrimaryContainer = CobaltOnContainerDark,
+    secondary = DarkTextSecondary,
+    onSecondary = SlateCanvas,
+    secondaryContainer = SlateSurfaceHigh,
+    onSecondaryContainer = DarkTextPrimary,
+    tertiary = TelemetryCyan,
+    onTertiary = SlateAbyss,
     tertiaryContainer = GuardInfoContainer,
-    onTertiaryContainer = Color(0xFFBAE6FD),
-    background = NavyDeep,
-    onBackground = OffWhite,
-    surface = NavySlate,
-    onSurface = OffWhite,
-    surfaceVariant = NavySurfaceContainer,
-    onSurfaceVariant = SteelSilver,
-    surfaceContainerLowest = NavyAbyss,
-    surfaceContainerLow = NavySurfaceLow,
-    surfaceContainer = NavySurfaceContainer,
-    surfaceContainerHigh = NavySurfaceHigh,
-    surfaceContainerHighest = Color(0xFF243452),
-    outline = NavyBorder,
-    outlineVariant = Color(0xFF1A2840),
+    onTertiaryContainer = Color(0xFFBCE6FA),
+    background = SlateCanvas,
+    onBackground = DarkTextPrimary,
+    surface = SlateSurface,
+    onSurface = DarkTextPrimary,
+    surfaceVariant = SlateSurfaceAlt,
+    onSurfaceVariant = DarkTextSecondary,
+    surfaceContainerLowest = SlateAbyss,
+    surfaceContainerLow = SlateSidebar,
+    surfaceContainer = SlateSurfaceAlt,
+    surfaceContainerHigh = SlateSurfaceHigh,
+    surfaceContainerHighest = SlateSurfaceHighest,
+    outline = SlateBorder,
+    outlineVariant = SlateBorderSubtle,
     error = GuardError,
     onError = Color.White,
     errorContainer = GuardErrorContainer,
-    onErrorContainer = Color(0xFFFECACA)
+    onErrorContainer = Color(0xFFFCD0D4)
 )
 
 private val GuardLightColorScheme = lightColorScheme(
-    primary = GuardianBlueDeep,
+    primary = CobaltPrimaryDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = LightTextSecondary,
+    primaryContainer = Color(0xFFE6EEFD),
+    onPrimaryContainer = Color(0xFF123B8A),
+    secondary = DaylightTextSecondary,
     onSecondary = Color.White,
-    secondaryContainer = LightSurfaceContainer,
-    onSecondaryContainer = LightTextPrimary,
-    tertiary = Color(0xFF0284C7),
+    secondaryContainer = DaylightSurfaceAlt,
+    onSecondaryContainer = DaylightTextPrimary,
+    tertiary = TelemetryCyanDeep,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE0F2FE),
-    onTertiaryContainer = Color(0xFF0C4A6E),
-    background = LightBg,
-    onBackground = LightTextPrimary,
-    surface = LightSurface,
-    onSurface = LightTextPrimary,
-    surfaceVariant = LightSurfaceContainer,
-    onSurfaceVariant = LightTextSecondary,
-    surfaceContainerLowest = LightSurface,
-    surfaceContainerLow = LightSurfaceLow,
-    surfaceContainer = LightSurfaceContainer,
-    surfaceContainerHigh = LightSurfaceHigh,
-    surfaceContainerHighest = Color(0xFFCDD9EA),
-    outline = LightBorder,
-    outlineVariant = Color(0xFFE2E8F0),
-    error = Color(0xFFDC2626),
+    tertiaryContainer = GuardInfoContainerLight,
+    onTertiaryContainer = Color(0xFF064B68),
+    background = DaylightCanvas,
+    onBackground = DaylightTextPrimary,
+    surface = DaylightSurface,
+    onSurface = DaylightTextPrimary,
+    surfaceVariant = DaylightSurfaceAlt,
+    onSurfaceVariant = DaylightTextSecondary,
+    surfaceContainerLowest = DaylightSurface,
+    surfaceContainerLow = DaylightSidebar,
+    surfaceContainer = DaylightSurfaceAlt,
+    surfaceContainerHigh = DaylightSurfaceHigh,
+    surfaceContainerHighest = DaylightSurfaceHighest,
+    outline = DaylightBorder,
+    outlineVariant = DaylightBorderSubtle,
+    error = GuardErrorLight,
     onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D)
+    errorContainer = GuardErrorContainerLight,
+    onErrorContainer = Color(0xFF7D1924)
 )
 
 data class SemanticColors(
@@ -101,11 +114,12 @@ val LocalSemanticColors = staticCompositionLocalOf {
     )
 }
 
+// Formes architecturales précises (éviter les cartes excessivement arrondies)
 val GuardShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 @Composable
@@ -126,12 +140,12 @@ fun CompanyGuardTheme(
         )
     } else {
         SemanticColors(
-            success = Color(0xFF059669),
-            successContainer = Color(0xFFD1FAE5),
-            warning = Color(0xFFD97706),
-            warningContainer = Color(0xFFFEF3C7),
-            info = Color(0xFF0284C7),
-            infoContainer = Color(0xFFE0F2FE),
+            success = GuardSuccessLight,
+            successContainer = GuardSuccessContainerLight,
+            warning = GuardWarningLight,
+            warningContainer = GuardWarningContainerLight,
+            info = GuardInfoLight,
+            infoContainer = GuardInfoContainerLight,
             isDark = false
         )
     }

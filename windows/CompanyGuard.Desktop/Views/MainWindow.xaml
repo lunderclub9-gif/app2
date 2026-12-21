@@ -1,90 +1,212 @@
 <Window x:Class="CompanyGuard.Desktop.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CompanyGuard.Desktop.Views"
         Title="COMPANY GUARD — Gestion d'entreprise hors ligne"
-        Height="780" Width="1280" MinHeight="640" MinWidth="1024"
+        Height="800" Width="1340" MinHeight="660" MinWidth="1060"
         WindowStartupLocation="CenterScreen"
         Icon="/Assets/CompanyGuard.ico"
         Background="{DynamicResource BgPrimary}"
         Foreground="{DynamicResource TextPrimary}">
     <Window.Resources>
+        <local:EpochMsToDateConverter x:Key="DateConv"/>
+        <local:EpochMsToDateTimeConverter x:Key="DateTimeConv"/>
+        <local:AmountToDzdConverter x:Key="DzdConv"/>
+        <local:FileSizeConverter x:Key="SizeConv"/>
+        <local:BoolToOuiNonConverter x:Key="BoolConv"/>
+
         <Style x:Key="CardBorder" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="16"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="18"/>
         </Style>
+
+        <Style x:Key="KpiCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="16,14"/>
+        </Style>
+
         <Style x:Key="PrimaryBtn" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource AccentBlue}"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Padding" Value="15,8"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBlueHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
+
+        <Style x:Key="SecondaryBtn" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BgSurfaceAlt}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="13,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgSurfaceHigh}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DangerBtn" TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
+            <Setter Property="Foreground" Value="{DynamicResource AccentDanger}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentDanger}"/>
+            <Setter Property="Background" Value="{DynamicResource AccentDangerContainer}"/>
+        </Style>
+
         <Style x:Key="NavBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Padding" Value="14,9"/>
-            <Setter Property="Margin" Value="6,2"/>
+            <Setter Property="Margin" Value="8,2"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgSurfaceAlt}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
+
         <Style x:Key="FieldBox" TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource BgSurfaceAlt}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Padding" Value="9,7"/>
             <Setter Property="Margin" Value="0,2,0,8"/>
+            <Setter Property="MinHeight" Value="34"/>
         </Style>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Margin" Value="16,12,8,4"/>
+        </Style>
+
         <Style TargetType="DataGrid">
             <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="RowBackground" Value="{DynamicResource BgSurface}"/>
             <Setter Property="AlternatingRowBackground" Value="{DynamicResource BgSurfaceAlt}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderFine}"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="RowHeight" Value="38"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="SelectionMode" Value="Single"/>
         </Style>
+
         <Style TargetType="DataGridColumnHeader">
             <Setter Property="Background" Value="{DynamicResource BgSidebar}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Padding" Value="12,9"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentBlueContainer}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
     <Grid>
         <!-- ===== ÉCRAN AUTHENTIFICATION ===== -->
         <Grid x:Name="AuthPanel" Visibility="Visible" Background="{DynamicResource BgPrimary}">
-            <Border Style="{StaticResource CardBorder}" Width="440" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28">
+            <Border Style="{StaticResource CardBorder}" Width="450" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">
                 <StackPanel>
+                    <Border Background="{DynamicResource AccentBlueContainer}" CornerRadius="10" Width="48" Height="48" HorizontalAlignment="Center" Margin="0,0,0,12">
+                        <TextBlock Text="CG" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                     <TextBlock Text="COMPANY GUARD" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                    <TextBlock Text="Gestion d'entreprise hors ligne — Windows V1" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,18"/>
+                    <TextBlock Text="Gestion d'entreprise hors ligne — Horizon Ardoise" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,22"/>
 
                     <StackPanel x:Name="RegisterExtraFields">
-                        <TextBlock Text="Nom de l'entreprise" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                        <TextBlock Text="Nom de l'entreprise" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
                         <TextBox x:Name="TxtCompanyName" Style="{StaticResource FieldBox}"/>
-                        <TextBlock Text="Nom complet du propriétaire" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                        <TextBlock Text="Nom complet du propriétaire" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
                         <TextBox x:Name="TxtOwnerName" Style="{StaticResource FieldBox}"/>
                     </StackPanel>
 
-                    <TextBlock Text="Adresse e-mail" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                    <TextBlock Text="Adresse e-mail" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
                     <TextBox x:Name="TxtAuthEmail" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Text="Mot de passe (8 caractères minimum)" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
-                    <PasswordBox x:Name="PwdAuth" Padding="8,6" Margin="0,2,0,10" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
+                    <TextBlock Text="Mot de passe (8 caractères minimum)" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
+                    <PasswordBox x:Name="PwdAuth" Padding="9,7" Margin="0,2,0,10" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
 
-                    <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12"/>
+                    <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12" FontWeight="SemiBold"/>
 
-                    <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="40" Click="OnAuthSubmit_Click"/>
+                    <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="42" Click="OnAuthSubmit_Click"/>
                     <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte local" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource AccentBlue}" Margin="0,12,0,0" Cursor="Hand" Click="OnToggleAuthMode_Click"/>
                 </StackPanel>
             </Border>
@@ -93,40 +215,63 @@
         <!-- ===== SHELL PRINCIPAL ===== -->
         <Grid x:Name="MainShell" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="244"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Barre latérale Bleu Gardien -->
+            <!-- Barre latérale Horizon Ardoise -->
             <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Margin="14,16,14,12">
-                        <TextBlock Text="COMPANY GUARD" FontSize="16" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding CurrentCompany.Name}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" Margin="0,2,0,4"/>
-                        <Border Background="{DynamicResource BgSurfaceAlt}" CornerRadius="6" Padding="6,3" HorizontalAlignment="Left">
-                            <TextBlock Text="{Binding WorkspaceBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentSuccess}"/>
+                    <StackPanel DockPanel.Dock="Top" Margin="16,18,16,10">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="7" Width="28" Height="28" Margin="0,0,10,0">
+                                <TextBlock Text="CG" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="COMPANY GUARD" FontSize="14.5" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding CurrentCompany.Name}" FontSize="11.5" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="165"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Border Background="{DynamicResource AccentSuccessContainer}" CornerRadius="6" Padding="8,4" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding WorkspaceBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
                         </Border>
                     </StackPanel>
 
-                    <StackPanel DockPanel.Dock="Bottom" Margin="8,8,8,12">
-                        <CheckBox Content="Thème sombre" IsChecked="{Binding DarkTheme}" Foreground="{DynamicResource TextMuted}" Margin="8,4,8,8"/>
-                        <Button Content="Verrouiller / Déconnexion" Style="{StaticResource NavBtn}" Foreground="{DynamicResource AccentDanger}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click"/>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="12,8,12,14">
+                        <Border Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderFine}" BorderThickness="1" CornerRadius="8" Padding="6" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="THÈME" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,4"/>
+                                <UniformGrid Columns="3">
+                                    <RadioButton Content="Clair" IsChecked="{Binding IsThemeLight}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
+                                    <RadioButton Content="Sombre" IsChecked="{Binding IsThemeDark}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
+                                    <RadioButton Content="Auto" IsChecked="{Binding IsThemeSystem}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+                        <Button Content="Verrouiller / Déconnexion" Style="{StaticResource NavBtn}" Foreground="{DynamicResource AccentDanger}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click" Margin="0"/>
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
+                        <StackPanel x:Name="SidebarNav">
+                            <TextBlock Text="VUE GLOBALE" Style="{StaticResource SectionLabel}"/>
                             <Button Content="Tableau de bord" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="DASHBOARD"/>
+                            <Button Content="Recherche globale" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SEARCH"/>
+
+                            <TextBlock Text="RESSOURCES" Style="{StaticResource SectionLabel}"/>
                             <Button Content="Employés" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="EMPLOYEES"/>
                             <Button Content="Véhicules" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="VEHICLES"/>
                             <Button Content="Équipements" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="EQUIPMENT"/>
                             <Button Content="Contrats" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="CONTRACTS"/>
                             <Button Content="Documents" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="DOCUMENTS"/>
+
+                            <TextBlock Text="OPÉRATIONS &amp; FINANCE" Style="{StaticResource SectionLabel}"/>
                             <Button Content="Tâches" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="TASKS"/>
                             <Button Content="Agenda / RDV" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="APPOINTMENTS"/>
                             <Button Content="Rappels" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="REMINDERS"/>
                             <Button Content="Stock &amp; Mouvements" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="INVENTORY"/>
                             <Button Content="Factures DZD" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="INVOICES"/>
-                            <Button Content="Recherche globale" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SEARCH"/>
+
+                            <TextBlock Text="SYSTÈME" Style="{StaticResource SectionLabel}"/>
                             <Button Content="Corbeille" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="TRASH"/>
                             <Button Content="Sauvegardes V3" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="BACKUPS"/>
                             <Button Content="Paramètres &amp; Sync" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SETTINGS"/>
@@ -138,139 +283,289 @@
             <!-- Zone principale -->
             <DockPanel Grid.Column="1">
                 <!-- Barre de statut -->
-                <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,7">
+                <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,8">
                     <DockPanel>
-                        <TextBlock Text="{Binding CurrentUser.Role}" DockPanel.Dock="Right" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <TextBlock Text="{Binding CurrentUser.FullName}" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,0,10,0"/>
+                            <TextBlock Text="{Binding CurrentUser.Role}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                        </StackPanel>
                         <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
                     </DockPanel>
                 </Border>
 
                 <!-- Contenu dynamique des modules -->
-                <Grid Margin="20">
-                    <!-- DASHBOARD -->
-                    <StackPanel x:Name="ViewDashboard" Visibility="Visible">
-                        <TextBlock Text="Tableau de bord" FontSize="24" FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBlock Text="Synthèse opérationnelle hors ligne (données locales SQLite)" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,16"/>
-                        <UniformGrid Columns="4" Margin="0,0,0,16">
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,10,10">
-                                <StackPanel><TextBlock Text="Employés" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding EmployeesCount}" FontSize="28" FontWeight="Bold"/></StackPanel>
+                <Grid Margin="24,20,24,18">
+                    <!-- TABLEAU DE BORD -->
+                    <ScrollViewer x:Name="ViewDashboard" Visibility="Visible" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,16">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="+ Employé" Style="{StaticResource SecondaryBtn}" Click="OpenAddEmployee_Click" Margin="0,0,8,0"/>
+                                    <Button Content="+ Tâche" Style="{StaticResource SecondaryBtn}" Click="OpenAddTask_Click" Margin="0,0,8,0"/>
+                                    <Button Content="+ Facture" Style="{StaticResource PrimaryBtn}" Click="OpenAddInvoice_Click"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Tableau de bord" FontSize="25" FontWeight="Bold"/>
+                                    <TextBlock Text="Synthèse temps réel de votre activité hors ligne (SQLite locale)" Foreground="{DynamicResource TextMuted}" FontSize="12.5" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Bandeau financier -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,14" Background="{DynamicResource AccentBlueContainer}" BorderBrush="{DynamicResource AccentBlue}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="1.2*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="CHIFFRE FACTURÉ TTC" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                                        <TextBlock Text="{Binding TotalInvoicedLabel}" FontSize="24" FontWeight="Bold" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="MONTANT ENCAISSÉ" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                                        <TextBlock Text="{Binding TotalPaidLabel}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding InvoiceCollectionPct, StringFormat={}{0:0} %}" FontSize="12" FontWeight="Bold"/>
+                                            <TextBlock Text="Taux d'encaissement" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                                        </DockPanel>
+                                        <ProgressBar Value="{Binding InvoiceCollectionPct, Mode=OneWay}" Maximum="100" Height="10" Foreground="{DynamicResource AccentSuccess}" Background="{DynamicResource BgSurface}"/>
+                                    </StackPanel>
+                                </Grid>
                             </Border>
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,10,10">
-                                <StackPanel><TextBlock Text="Véhicules / Machines" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock FontSize="28" FontWeight="Bold"><Run Text="{Binding VehiclesCount, Mode=OneWay}"/><Run Text=" / "/><Run Text="{Binding EquipmentCount, Mode=OneWay}"/></TextBlock></StackPanel>
+
+                            <!-- Grille de 8 KPI réels -->
+                            <UniformGrid Columns="4" Margin="0,0,0,14">
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,10,10">
+                                    <StackPanel><TextBlock Text="Employés" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding EmployeesCount}" FontSize="28" FontWeight="Bold" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,10,10">
+                                    <StackPanel><TextBlock Text="Véhicules" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding VehiclesCount}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource AccentInfo}" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,10,10">
+                                    <StackPanel><TextBlock Text="Équipements" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding EquipmentCount}" FontSize="28" FontWeight="Bold" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,0,10">
+                                    <StackPanel><TextBlock Text="Contrats actifs" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding ActiveContractsCount}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,10,0">
+                                    <StackPanel><TextBlock Text="Tâches ouvertes" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding OpenTasksCount}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,10,0">
+                                    <StackPanel><TextBlock Text="RDV à venir" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding UpcomingAppointmentsCount}" FontSize="28" FontWeight="Bold" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}" Margin="0,0,10,0">
+                                    <StackPanel><TextBlock Text="Stock bas" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding LowStockCount}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource AccentDanger}" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource KpiCard}">
+                                    <StackPanel><TextBlock Text="Rappels non lus" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding UnreadRemindersCount}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}" Margin="0,4,0,0"/></StackPanel>
+                                </Border>
+                            </UniformGrid>
+
+                            <Border Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="État local &amp; synchronisation" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <WrapPanel>
+                                        <TextBlock Foreground="{DynamicResource TextMuted}" Margin="0,0,24,0"><Run Text="Opérations locales en attente (Outbox) : "/><Run Text="{Binding PendingOutboxCount, Mode=OneWay}" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/></TextBlock>
+                                        <TextBlock Foreground="{DynamicResource TextMuted}" Margin="0,0,24,0"><Run Text="Connexion : "/><Run Text="{Binding ConnectionStatusLabel, Mode=OneWay}" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/></TextBlock>
+                                        <TextBlock Foreground="{DynamicResource TextMuted}"><Run Text="Dernière sync : "/><Run Text="{Binding LastSyncLabel, Mode=OneWay}" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/></TextBlock>
+                                    </WrapPanel>
+                                    <TextBlock Text="Le client Windows reste 100 % autonome hors ligne et ne requiert aucun serveur installé sur ce poste." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,8,0,0"/>
+                                </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,10,10">
-                                <StackPanel><TextBlock Text="Tâches ouvertes" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding OpenTasksCount}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}"/></StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,10">
-                                <StackPanel><TextBlock Text="Chiffre facturé TTC" Foreground="{DynamicResource TextMuted}" FontSize="12"/><TextBlock Text="{Binding TotalInvoicedLabel}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,6,0,0"/></StackPanel>
-                            </Border>
-                        </UniformGrid>
-                        <Border Style="{StaticResource CardBorder}">
-                            <StackPanel>
-                                <TextBlock Text="État synchronisation &amp; alertes" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                                <TextBlock Foreground="{DynamicResource TextMuted}"><Run Text="Opérations locales en attente (Outbox) : "/><Run Text="{Binding PendingOutboxCount, Mode=OneWay}" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/></TextBlock>
-                                <TextBlock Foreground="{DynamicResource TextMuted}" Margin="0,4,0,0"><Run Text="Articles en stock bas : "/><Run Text="{Binding LowStockCount, Mode=OneWay}" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}"/></TextBlock>
-                                <TextBlock Text="Serveur central Supabase : non installé (hors périmètre V1 locale)." Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0"/>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <!-- EMPLOYÉS -->
                     <DockPanel x:Name="ViewEmployees" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Employés" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="EmpName" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Nom complet"/>
-                                <TextBox x:Name="EmpJob" Width="160" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Poste"/>
-                                <TextBox x:Name="EmpDept" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="Opérations" ToolTip="Département"/>
-                                <TextBox x:Name="EmpPhone" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Téléphone"/>
-                                <Button Content="Ajouter employé" Style="{StaticResource PrimaryBtn}" Click="AddEmployee_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridEmployees" ItemsSource="{Binding Employees}" AutoGenerateColumns="True" IsReadOnly="True" HeadersVisibility="Column">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashEmployee_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouvel employé" Style="{StaticResource PrimaryBtn}" Click="OpenAddEmployee_Click" Margin="0,0,8,0"/>
+                                <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewEmployee_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditEmployee_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashEmployee_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Employés" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Double-cliquez sur une ligne pour consulter la fiche complète." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridEmployees" ItemsSource="{Binding Employees}" MouseDoubleClick="ViewEmployee_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Nom complet" Binding="{Binding FullName}" Width="1.6*"/>
+                                <DataGridTextColumn Header="Poste" Binding="{Binding JobTitle}" Width="1.3*"/>
+                                <DataGridTextColumn Header="Département" Binding="{Binding Department}" Width="1*"/>
+                                <DataGridTextColumn Header="Téléphone" Binding="{Binding Phone}" Width="1*"/>
+                                <DataGridTextColumn Header="Contrat" Binding="{Binding ContractType}" Width="0.7*"/>
+                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Expiration doc." Binding="{Binding DocumentExpiryAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir la fiche" Click="ViewEmployee_Click"/>
+                                <MenuItem Header="Modifier" Click="EditEmployee_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashEmployee_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
                     <!-- VÉHICULES -->
                     <DockPanel x:Name="ViewVehicles" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Véhicules" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="VehReg" Width="150" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Immatriculation"/>
-                                <TextBox x:Name="VehBrand" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Marque"/>
-                                <TextBox x:Name="VehModel" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Modèle"/>
-                                <TextBox x:Name="VehKm" Width="110" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="0" ToolTip="Kilométrage"/>
-                                <Button Content="Ajouter véhicule" Style="{StaticResource PrimaryBtn}" Click="AddVehicle_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridVehicles" ItemsSource="{Binding Vehicles}" AutoGenerateColumns="True" IsReadOnly="True">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashVehicle_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouveau véhicule" Style="{StaticResource PrimaryBtn}" Click="OpenAddVehicle_Click" Margin="0,0,8,0"/>
+                                <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewVehicle_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditVehicle_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashVehicle_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Véhicules" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Suivi du parc automobile, kilométrages et échéances." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridVehicles" ItemsSource="{Binding Vehicles}" MouseDoubleClick="ViewVehicle_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Immatriculation" Binding="{Binding RegistrationNumber}" Width="1.1*"/>
+                                <DataGridTextColumn Header="Marque" Binding="{Binding Brand}" Width="1*"/>
+                                <DataGridTextColumn Header="Modèle" Binding="{Binding Model}" Width="1*"/>
+                                <DataGridTextColumn Header="Année" Binding="{Binding Year}" Width="0.6*"/>
+                                <DataGridTextColumn Header="Kilométrage" Binding="{Binding MileageKm, StringFormat={}{0:N0} km}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Conducteur" Binding="{Binding AssignedEmployee}" Width="1.1*"/>
+                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Assurance" Binding="{Binding InsuranceExpiryAt, Converter={StaticResource DateConv}}" Width="0.85*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir la fiche" Click="ViewVehicle_Click"/>
+                                <MenuItem Header="Modifier" Click="EditVehicle_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashVehicle_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
                     <!-- ÉQUIPEMENTS -->
                     <DockPanel x:Name="ViewEquipment" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Équipements &amp; Machines" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="EqName" Width="190" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Nom"/>
-                                <TextBox x:Name="EqCat" Width="130" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="Atelier"/>
-                                <TextBox x:Name="EqSerial" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="N° série"/>
-                                <TextBox x:Name="EqLoc" Width="150" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Site"/>
-                                <Button Content="Ajouter équipement" Style="{StaticResource PrimaryBtn}" Click="AddEquipment_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridEquipment" ItemsSource="{Binding Equipment}" AutoGenerateColumns="True" IsReadOnly="True">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashEquipment_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouvel équipement" Style="{StaticResource PrimaryBtn}" Click="OpenAddEquipment_Click" Margin="0,0,8,0"/>
+                                <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewEquipment_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditEquipment_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashEquipment_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Équipements &amp; Machines" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Inventaire matériel, état de service et maintenance." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridEquipment" ItemsSource="{Binding Equipment}" MouseDoubleClick="ViewEquipment_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="1.5*"/>
+                                <DataGridTextColumn Header="Catégorie" Binding="{Binding Category}" Width="1*"/>
+                                <DataGridTextColumn Header="N° de série" Binding="{Binding SerialNumber}" Width="1.1*"/>
+                                <DataGridTextColumn Header="Site" Binding="{Binding Location}" Width="1.1*"/>
+                                <DataGridTextColumn Header="Responsable" Binding="{Binding AssignedEmployee}" Width="1*"/>
+                                <DataGridTextColumn Header="État" Binding="{Binding ConditionStatus}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Révision" Binding="{Binding NextMaintenanceAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir la fiche" Click="ViewEquipment_Click"/>
+                                <MenuItem Header="Modifier" Click="EditEquipment_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashEquipment_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
                     <!-- CONTRATS -->
                     <DockPanel x:Name="ViewContracts" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Contrats" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="CtrTitle" Width="210" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Intitulé"/>
-                                <TextBox x:Name="CtrParty" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Client / Fournisseur"/>
-                                <TextBox x:Name="CtrValue" Width="130" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="0" ToolTip="Valeur DZD"/>
-                                <Button Content="Créer contrat" Style="{StaticResource PrimaryBtn}" Click="AddContract_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridContracts" ItemsSource="{Binding Contracts}" AutoGenerateColumns="True" IsReadOnly="True">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashContract_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouveau contrat" Style="{StaticResource PrimaryBtn}" Click="OpenAddContract_Click" Margin="0,0,8,0"/>
+                                <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewContract_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditContract_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashContract_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Contrats" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Contrats clients, fournisseurs et alertes d'échéance." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridContracts" ItemsSource="{Binding Contracts}" MouseDoubleClick="ViewContract_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Intitulé" Binding="{Binding Title}" Width="1.6*"/>
+                                <DataGridTextColumn Header="Partie" Binding="{Binding PartyName}" Width="1.3*"/>
+                                <DataGridTextColumn Header="Type" Binding="{Binding ContractType}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Montant" Binding="{Binding ValueAmount, Converter={StaticResource DzdConv}}" Width="1*"/>
+                                <DataGridTextColumn Header="Début" Binding="{Binding StartDateAt, Converter={StaticResource DateConv}}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Fin" Binding="{Binding EndDateAt, Converter={StaticResource DateConv}}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Auto" Binding="{Binding AutoRenew, Converter={StaticResource BoolConv}}" Width="0.55*"/>
+                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.8*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir la fiche" Click="ViewContract_Click"/>
+                                <MenuItem Header="Modifier" Click="EditContract_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashContract_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
                     <!-- DOCUMENTS -->
                     <DockPanel x:Name="ViewDocuments" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Documents sécurisés (octets magiques + SHA-256)" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
-                            <Button Content="Importer un document..." Style="{StaticResource PrimaryBtn}" Click="ImportDoc_Click" Margin="0,0,8,0"/>
-                            <Button Content="Vérifier SHA-256" Padding="12,8" Click="VerifyDoc_Click" Margin="0,0,8,0"/>
-                            <Button Content="Ouvrir" Padding="12,8" Click="OpenDoc_Click"/>
-                        </StackPanel>
-                        <DataGrid x:Name="GridDocuments" ItemsSource="{Binding Documents}" AutoGenerateColumns="True" IsReadOnly="True">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashDoc_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Importer document" Style="{StaticResource PrimaryBtn}" Click="ImportDoc_Click" Margin="0,0,8,0"/>
+                                <Button Content="Vérifier SHA-256" Style="{StaticResource SecondaryBtn}" Click="VerifyDoc_Click" Margin="0,0,8,0"/>
+                                <Button Content="Ouvrir" Style="{StaticResource SecondaryBtn}" Click="OpenDoc_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashDoc_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Documents sécurisés" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Validation par octets magiques et contrôle d'intégrité SHA-256." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridDocuments" ItemsSource="{Binding Documents}" MouseDoubleClick="ViewDoc_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Titre" Binding="{Binding Title}" Width="1.6*"/>
+                                <DataGridTextColumn Header="Fichier" Binding="{Binding FileName}" Width="1.5*"/>
+                                <DataGridTextColumn Header="Catégorie" Binding="{Binding Category}" Width="1*"/>
+                                <DataGridTextColumn Header="Type" Binding="{Binding FileType}" Width="0.7*"/>
+                                <DataGridTextColumn Header="Taille" Binding="{Binding SizeBytes, Converter={StaticResource SizeConv}}" Width="0.75*"/>
+                                <DataGridTextColumn Header="Ajouté le" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir les métadonnées" Click="ViewDoc_Click"/>
+                                <MenuItem Header="Ouvrir le fichier" Click="OpenDoc_Click"/>
+                                <MenuItem Header="Vérifier SHA-256" Click="VerifyDoc_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashDoc_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
                     <!-- TÂCHES -->
                     <DockPanel x:Name="ViewTasks" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Tâches" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="TaskTitle" Width="260" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Titre tâche"/>
-                                <TextBox x:Name="TaskAssignee" Width="170" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Assignée à"/>
-                                <ComboBox x:Name="TaskPriority" Width="120" Margin="0,2,8,8" SelectedIndex="1">
-                                    <ComboBoxItem Content="HAUTE"/><ComboBoxItem Content="NORMALE"/><ComboBoxItem Content="BASSE"/>
-                                </ComboBox>
-                                <Button Content="Ajouter tâche" Style="{StaticResource PrimaryBtn}" Click="AddTask_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridTasks" ItemsSource="{Binding Tasks}" AutoGenerateColumns="True" IsReadOnly="True">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouvelle tâche" Style="{StaticResource PrimaryBtn}" Click="OpenAddTask_Click" Margin="0,0,8,0"/>
+                                <Button Content="Marquer terminée" Style="{StaticResource SecondaryBtn}" Click="CompleteTask_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditTask_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashTask_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Tâches" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Affectation, priorités et suivi des échéances." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridTasks" ItemsSource="{Binding Tasks}" MouseDoubleClick="ViewTask_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Titre" Binding="{Binding Title}" Width="2*"/>
+                                <DataGridTextColumn Header="Assignée à" Binding="{Binding AssigneeName}" Width="1.2*"/>
+                                <DataGridTextColumn Header="Priorité" Binding="{Binding Priority}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Échéance" Binding="{Binding DueDateAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
+                            </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir la fiche" Click="ViewTask_Click"/>
                                 <MenuItem Header="Marquer comme terminée" Click="CompleteTask_Click"/>
+                                <MenuItem Header="Modifier" Click="EditTask_Click"/>
                                 <MenuItem Header="Mettre à la corbeille" Click="TrashTask_Click"/>
                             </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
@@ -278,193 +573,329 @@
 
                     <!-- AGENDA -->
                     <DockPanel x:Name="ViewAppointments" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Agenda &amp; Rendez-vous" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="ApptTitle" Width="240" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Objet"/>
-                                <TextBox x:Name="ApptLoc" Width="170" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Lieu"/>
-                                <TextBox x:Name="ApptDate" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="jj/mm/aaaa"/>
-                                <Button Content="Planifier RDV" Style="{StaticResource PrimaryBtn}" Click="AddAppointment_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridAppointments" ItemsSource="{Binding Appointments}" AutoGenerateColumns="True" IsReadOnly="True">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashAppointment_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouveau RDV" Style="{StaticResource PrimaryBtn}" Click="OpenAddAppointment_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditAppointment_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashAppointment_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Agenda &amp; Rendez-vous" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Planification avec sélecteur de date, horaire et récurrence." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridAppointments" ItemsSource="{Binding Appointments}" MouseDoubleClick="ViewAppointment_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Objet" Binding="{Binding Title}" Width="1.8*"/>
+                                <DataGridTextColumn Header="Date &amp; heure" Binding="{Binding StartsAt, Converter={StaticResource DateTimeConv}}" Width="1.2*"/>
+                                <DataGridTextColumn Header="Durée (min)" Binding="{Binding DurationMinutes}" Width="0.75*"/>
+                                <DataGridTextColumn Header="Lieu" Binding="{Binding Location}" Width="1.2*"/>
+                                <DataGridTextColumn Header="Participant" Binding="{Binding AssignedEmployee}" Width="1*"/>
+                                <DataGridTextColumn Header="Récurrence" Binding="{Binding Recurrence}" Width="0.9*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir le détail" Click="ViewAppointment_Click"/>
+                                <MenuItem Header="Modifier" Click="EditAppointment_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashAppointment_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
                     <!-- RAPPELS -->
                     <DockPanel x:Name="ViewReminders" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Rappels &amp; Alertes" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="Marquer comme lu" Click="ReminderRead_Click" Padding="12,6" Margin="0,0,8,0"/>
-                            <Button Content="Reporter 24 h" Click="ReminderSnooze_Click" Padding="12,6"/>
-                        </StackPanel>
-                        <DataGrid x:Name="GridReminders" ItemsSource="{Binding Reminders}" AutoGenerateColumns="True" IsReadOnly="True"/>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Marquer comme lu" Style="{StaticResource PrimaryBtn}" Click="ReminderRead_Click" Margin="0,0,8,0"/>
+                                <Button Content="Reporter 24 h" Style="{StaticResource SecondaryBtn}" Click="ReminderSnooze_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Rappels &amp; Alertes" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Échéances calculées automatiquement depuis vos modules." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridReminders" ItemsSource="{Binding Reminders}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Sévérité" Binding="{Binding Severity}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Catégorie" Binding="{Binding Category}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Alerte" Binding="{Binding Title}" Width="2*"/>
+                                <DataGridTextColumn Header="Détail" Binding="{Binding Subtitle}" Width="1.4*"/>
+                                <DataGridTextColumn Header="Échéance" Binding="{Binding DueAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Lu" Binding="{Binding IsRead, Converter={StaticResource BoolConv}}" Width="0.5*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </DockPanel>
 
                     <!-- STOCK -->
                     <DockPanel x:Name="ViewInventory" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Stock &amp; Mouvements atomiques" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,10">
-                            <WrapPanel>
-                                <TextBox x:Name="StkName" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Article"/>
-                                <TextBox x:Name="StkSku" Width="110" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Référence"/>
-                                <TextBox x:Name="StkQty" Width="80" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="10"/>
-                                <TextBox x:Name="StkMin" Width="80" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="5"/>
-                                <Button Content="Ajouter article" Style="{StaticResource PrimaryBtn}" Click="AddStock_Click" Margin="0,0,16,0"/>
-                                <TextBox x:Name="MovQty" Width="70" Margin="0,0,6,0" Style="{StaticResource FieldBox}" Text="1"/>
-                                <Button Content="+ Entrée" Padding="10,6" Click="StockIn_Click" Margin="0,0,6,0"/>
-                                <Button Content="- Sortie" Padding="10,6" Click="StockOut_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridStock" ItemsSource="{Binding StockItems}" AutoGenerateColumns="True" IsReadOnly="True" Height="260" DockPanel.Dock="Top" Margin="0,0,0,10"/>
-                        <TextBlock DockPanel.Dock="Top" Text="Historique des mouvements" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <DataGrid ItemsSource="{Binding StockMovements}" AutoGenerateColumns="True" IsReadOnly="True"/>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouvel article" Style="{StaticResource PrimaryBtn}" Click="OpenAddStock_Click" Margin="0,0,8,0"/>
+                                <Button Content="Mouvement (+/-)" Style="{StaticResource SecondaryBtn}" Click="OpenStockMovement_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditStock_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashStock_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Stock &amp; Mouvements" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Suivi des quantités, seuils d'alerte et historique transactionnel." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridStock" ItemsSource="{Binding StockItems}" Height="290" DockPanel.Dock="Top" Margin="0,0,0,14" MouseDoubleClick="ViewStock_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Article" Binding="{Binding Name}" Width="1.6*"/>
+                                <DataGridTextColumn Header="Réf. / SKU" Binding="{Binding Sku}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Catégorie" Binding="{Binding Category}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Qté" Binding="{Binding Quantity}" Width="0.65*"/>
+                                <DataGridTextColumn Header="Seuil" Binding="{Binding MinThreshold}" Width="0.65*"/>
+                                <DataGridTextColumn Header="Unité" Binding="{Binding Unit}" Width="0.65*"/>
+                                <DataGridTextColumn Header="Prix unitaire" Binding="{Binding UnitPrice, Converter={StaticResource DzdConv}}" Width="1*"/>
+                                <DataGridTextColumn Header="Dépôt" Binding="{Binding Location}" Width="1*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir la fiche &amp; historique" Click="ViewStock_Click"/>
+                                <MenuItem Header="Enregistrer un mouvement" Click="OpenStockMovement_Click"/>
+                                <MenuItem Header="Modifier" Click="EditStock_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashStock_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
+                        </DataGrid>
+                        <TextBlock DockPanel.Dock="Top" Text="Historique des mouvements" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                        <DataGrid ItemsSource="{Binding StockMovements}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                                <DataGridTextColumn Header="Article" Binding="{Binding ItemName}" Width="1.5*"/>
+                                <DataGridTextColumn Header="Type" Binding="{Binding MovementType}" Width="0.85*"/>
+                                <DataGridTextColumn Header="Variation" Binding="{Binding QuantityDelta}" Width="0.7*"/>
+                                <DataGridTextColumn Header="Solde" Binding="{Binding ResultingQuantity}" Width="0.7*"/>
+                                <DataGridTextColumn Header="Motif" Binding="{Binding Reason}" Width="1.6*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </DockPanel>
 
                     <!-- FACTURES -->
                     <DockPanel x:Name="ViewInvoices" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Facturation DZD (calcul décimal exact HT / TVA / TTC)" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
-                        <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBox x:Name="InvCustomer" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Client"/>
-                                <TextBox x:Name="InvSummary" Width="210" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Désignation"/>
-                                <TextBox x:Name="InvHt" Width="110" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="10000" ToolTip="HT"/>
-                                <TextBox x:Name="InvDisc" Width="70" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="0" ToolTip="Remise %"/>
-                                <TextBox x:Name="InvVat" Width="70" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
-                                <Button Content="Créer facture" Style="{StaticResource PrimaryBtn}" Click="AddInvoice_Click" Margin="0,0,8,0"/>
-                                <Button Content="Imprimer sélection" Padding="12,8" Click="PrintInvoice_Click"/>
-                            </WrapPanel>
-                        </Border>
-                        <DataGrid x:Name="GridInvoices" ItemsSource="{Binding Invoices}" AutoGenerateColumns="True" IsReadOnly="True"/>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Nouvelle facture" Style="{StaticResource PrimaryBtn}" Click="OpenAddInvoice_Click" Margin="0,0,8,0"/>
+                                <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditInvoice_Click" Margin="0,0,8,0"/>
+                                <Button Content="Imprimer PDF" Style="{StaticResource SecondaryBtn}" Click="PrintInvoice_Click" Margin="0,0,8,0"/>
+                                <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashInvoice_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Facturation DZD" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Lignes dynamiques avec calcul décimal exact HT / Remise / TVA / TTC." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridInvoices" ItemsSource="{Binding Invoices}" MouseDoubleClick="ViewInvoice_Click">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="N° Facture" Binding="{Binding InvoiceNumber}" Width="1*"/>
+                                <DataGridTextColumn Header="Client" Binding="{Binding CustomerName}" Width="1.5*"/>
+                                <DataGridTextColumn Header="Base HT" Binding="{Binding SubtotalHt, Converter={StaticResource DzdConv}}" Width="1*"/>
+                                <DataGridTextColumn Header="TVA %" Binding="{Binding VatRatePercent, StringFormat={}{0:0.##} %}" Width="0.65*"/>
+                                <DataGridTextColumn Header="Total TTC" Binding="{Binding TotalTtc, Converter={StaticResource DzdConv}}" Width="1.1*"/>
+                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.9*"/>
+                                <DataGridTextColumn Header="Échéance" Binding="{Binding DueDateAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
+                            </DataGrid.Columns>
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Voir le détail" Click="ViewInvoice_Click"/>
+                                <MenuItem Header="Modifier" Click="EditInvoice_Click"/>
+                                <MenuItem Header="Imprimer" Click="PrintInvoice_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashInvoice_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
+                        </DataGrid>
                     </DockPanel>
 
                     <!-- RECHERCHE -->
                     <DockPanel x:Name="ViewSearch" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Recherche globale" FontSize="22" FontWeight="Bold" Margin="0,0,0,10"/>
-                        <TextBox DockPanel.Dock="Top" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
-                        <DataGrid ItemsSource="{Binding SearchResults}" AutoGenerateColumns="True" IsReadOnly="True"/>
+                        <TextBlock DockPanel.Dock="Top" Text="Recherche globale" FontSize="23" FontWeight="Bold" Margin="0,0,0,10"/>
+                        <TextBox DockPanel.Dock="Top" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldBox}" Margin="0,0,0,12" ToolTip="Rechercher dans tous les modules..."/>
+                        <DataGrid ItemsSource="{Binding SearchResults}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Module" Binding="{Binding Category}" Width="1*"/>
+                                <DataGridTextColumn Header="Titre" Binding="{Binding Title}" Width="2*"/>
+                                <DataGridTextColumn Header="Détail" Binding="{Binding Subtitle}" Width="2*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </DockPanel>
 
                     <!-- CORBEILLE -->
                     <DockPanel x:Name="ViewTrash" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Corbeille réversible" FontSize="22" FontWeight="Bold" Margin="0,0,0,10"/>
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="Restaurer" Style="{StaticResource PrimaryBtn}" Click="RestoreTrash_Click" Margin="0,0,8,0"/>
-                            <Button Content="Supprimer définitivement" Padding="12,8" Foreground="{DynamicResource AccentDanger}" Click="DeleteTrash_Click"/>
-                        </StackPanel>
-                        <DataGrid x:Name="GridTrash" ItemsSource="{Binding Trash}" AutoGenerateColumns="True" IsReadOnly="True"/>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Restaurer" Style="{StaticResource PrimaryBtn}" Click="RestoreTrash_Click" Margin="0,0,8,0"/>
+                                <Button Content="Supprimer définitivement" Style="{StaticResource DangerBtn}" Click="DeleteTrash_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Corbeille réversible" FontSize="23" FontWeight="Bold"/>
+                                <TextBlock Text="Les éléments supprimés peuvent être restaurés avant purge définitive." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DataGrid x:Name="GridTrash" ItemsSource="{Binding Trash}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Type" Binding="{Binding EntityType}" Width="1*"/>
+                                <DataGridTextColumn Header="Élément" Binding="{Binding Title}" Width="2*"/>
+                                <DataGridTextColumn Header="Détail" Binding="{Binding Subtitle}" Width="1.5*"/>
+                                <DataGridTextColumn Header="Supprimé le" Binding="{Binding DeletedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </DockPanel>
 
                     <!-- SAUVEGARDES V3 -->
                     <DockPanel x:Name="ViewBackups" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Sauvegardes portables chiffrées (V3)" FontSize="22" FontWeight="Bold" Margin="0,0,0,6"/>
-                        <TextBlock DockPanel.Dock="Top" Text="Intégrité fichier : SHA-256 • Chiffrement &amp; authenticité : PBKDF2-HMAC-SHA256 (210 000 itér.) + AES-256-GCM + AAD (compatible Android)." Foreground="{DynamicResource TextMuted}" Margin="0,0,0,12"/>
+                        <TextBlock DockPanel.Dock="Top" Text="Sauvegardes portables chiffrées (V3)" FontSize="23" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <TextBlock DockPanel.Dock="Top" Text="PBKDF2-HMAC-SHA256 (210 000 itér.) + AES-256-GCM + AAD + contrôle SHA-256 (interopérable Android)." Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,0,0,12"/>
                         <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                            <WrapPanel>
-                                <TextBlock Text="Mot de passe archive :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}"/>
-                                <PasswordBox x:Name="PwdBackup" Width="220" Padding="6,5" Margin="0,0,10,0"/>
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBlock Text="Mot de passe archive :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold"/>
+                                <PasswordBox x:Name="PwdBackup" Width="210" Padding="7,6" Margin="0,0,10,0" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
                                 <Button Content="Créer .cgbak" Style="{StaticResource PrimaryBtn}" Click="CreateBackup_Click" Margin="0,0,8,0"/>
-                                <Button Content="Importer .cgbak" Padding="12,8" Click="ImportBackup_Click" Margin="0,0,8,0"/>
-                                <Button Content="Exporter" Padding="12,8" Click="ExportBackup_Click" Margin="0,0,8,0"/>
-                                <Button Content="Vérifier SHA-256" Padding="12,8" Click="VerifyBackup_Click" Margin="0,0,8,0"/>
-                                <Button Content="Prévisualiser" Padding="12,8" Click="PreviewBackup_Click" Margin="0,0,8,0"/>
-                                <Button Content="Restaurer sélection" Padding="12,8" Click="RestoreBackup_Click"/>
+                                <Button Content="Importer" Style="{StaticResource SecondaryBtn}" Click="ImportBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Exporter" Style="{StaticResource SecondaryBtn}" Click="ExportBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Vérifier SHA-256" Style="{StaticResource SecondaryBtn}" Click="VerifyBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Prévisualiser" Style="{StaticResource SecondaryBtn}" Click="PreviewBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Restaurer" Style="{StaticResource SecondaryBtn}" Click="RestoreBackup_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridBackups" ItemsSource="{Binding BackupRecords}" AutoGenerateColumns="True" IsReadOnly="True"/>
+                        <DataGrid x:Name="GridBackups" ItemsSource="{Binding BackupRecords}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Archive" Binding="{Binding FileName}" Width="1.8*"/>
+                                <DataGridTextColumn Header="Éléments" Binding="{Binding RecordCount}" Width="0.7*"/>
+                                <DataGridTextColumn Header="Taille" Binding="{Binding SizeBytes, Converter={StaticResource SizeConv}}" Width="0.8*"/>
+                                <DataGridTextColumn Header="Format" Binding="{Binding EncryptionMode}" Width="1.2*"/>
+                                <DataGridTextColumn Header="Créée le" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </DockPanel>
 
-                    <!-- PARAMÈTRES, APPAREILS, QR, DIAGNOSTICS, AUDIT -->
+                    <!-- PARAMÈTRES, THÈME, SERVEUR, APPAREILS, DIAGNOSTICS, AUDIT -->
                     <ScrollViewer x:Name="ViewSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="Paramètres, Sécurité &amp; Diagnostics" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
+                            <TextBlock Text="Paramètres, Apparence &amp; Sécurité" FontSize="23" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                            <!-- Thème Horizon Ardoise -->
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Connexion serveur privé (indépendant de l'application)" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Cette application fonctionne sans serveur local. Saisissez manuellement l'URL HTTPS de votre serveur privé déployé séparément." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                                    <WrapPanel Margin="0,0,0,6">
+                                    <TextBlock Text="Apparence — Identité « Horizon Ardoise »" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Choisissez votre mode d'affichage. Le choix est sauvegardé automatiquement sur ce poste." Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Content="Mode clair" IsChecked="{Binding IsThemeLight}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" Margin="0,0,22,0"/>
+                                        <RadioButton Content="Mode sombre (Carbon-Slate)" IsChecked="{Binding IsThemeDark}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" Margin="0,0,22,0"/>
+                                        <RadioButton Content="Suivre le thème Windows" IsChecked="{Binding IsThemeSystem}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Connexion serveur privé -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Connexion serveur privé (indépendant de l'application)" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Cette application fonctionne sans serveur local. Saisissez manuellement l'URL HTTPS de votre serveur privé déployé séparément." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                    <WrapPanel Margin="0,0,0,8">
                                         <TextBlock Text="État : " Foreground="{DynamicResource TextMuted}"/>
-                                        <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,0,16,0"/>
+                                        <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,0,18,0"/>
                                         <TextBlock Text="Dernière sync : " Foreground="{DynamicResource TextMuted}"/>
                                         <TextBlock Text="{Binding LastSyncLabel}" FontWeight="SemiBold"/>
                                     </WrapPanel>
                                     <WrapPanel>
-                                        <TextBox x:Name="SetCurrency" Width="70" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
-                                        <TextBox x:Name="SetVat" Width="60" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
-                                        <TextBox x:Name="SetServerUrl" Width="280" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="URL HTTPS (ex. https://votre-serveur-prive)"/>
-                                        <TextBox x:Name="SetServerPort" Width="80" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Port (optionnel)"/>
-                                        <TextBox x:Name="SetWorkspaceId" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="ID société / espace"/>
-                                        <Button Content="Enregistrer" Style="{StaticResource PrimaryBtn}" Click="SaveSettings_Click"/>
+                                        <TextBox x:Name="SetCurrency" Width="70" Margin="0,0,8,8" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
+                                        <TextBox x:Name="SetVat" Width="60" Margin="0,0,8,8" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
+                                        <TextBox x:Name="SetServerUrl" Width="280" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="URL HTTPS"/>
+                                        <TextBox x:Name="SetServerPort" Width="80" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="Port"/>
+                                        <TextBox x:Name="SetWorkspaceId" Width="180" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="ID société"/>
+                                        <Button Content="Enregistrer" Style="{StaticResource PrimaryBtn}" Click="SaveSettings_Click" Margin="0,0,0,8"/>
                                     </WrapPanel>
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <TextBox x:Name="SetServerEmail" Width="220" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="E-mail compte serveur"/>
-                                        <PasswordBox x:Name="PwdServerPassword" Width="180" Padding="6,5" Margin="0,2,8,8" ToolTip="Mot de passe serveur"/>
-                                        <Button Content="Tester connexion" Padding="12,8" Click="TestServer_Click" Margin="0,0,8,0"/>
-                                        <Button Content="Connecter" Style="{StaticResource PrimaryBtn}" Click="ConnectServer_Click" Margin="0,0,8,0"/>
-                                        <Button Content="Déconnecter" Padding="12,8" Click="DisconnectServer_Click" Margin="0,0,8,0"/>
-                                        <Button Content="Synchroniser maintenant" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click"/>
+                                    <WrapPanel Margin="0,2,0,0">
+                                        <TextBox x:Name="SetServerEmail" Width="220" Margin="0,0,8,8" Style="{StaticResource FieldBox}" ToolTip="E-mail compte serveur"/>
+                                        <PasswordBox x:Name="PwdServerPassword" Width="180" Padding="7,6" Margin="0,2,8,8" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
+                                        <Button Content="Tester" Style="{StaticResource SecondaryBtn}" Click="TestServer_Click" Margin="0,0,8,8"/>
+                                        <Button Content="Connecter" Style="{StaticResource PrimaryBtn}" Click="ConnectServer_Click" Margin="0,0,8,8"/>
+                                        <Button Content="Déconnecter" Style="{StaticResource SecondaryBtn}" Click="DisconnectServer_Click" Margin="0,0,8,8"/>
+                                        <Button Content="Synchroniser" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click" Margin="0,0,0,8"/>
                                     </WrapPanel>
-                                    <TextBlock Text="{Binding SyncStatusMessage}" Foreground="{DynamicResource TextPrimary}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SyncStatusMessage}" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="{Binding ServerHealthMessage}" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
+                            <!-- Comptes locaux -->
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Comptes utilisateurs locaux &amp; Mot de passe" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Comptes utilisateurs locaux &amp; Mot de passe" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,8"/>
                                     <WrapPanel Margin="0,0,0,8">
                                         <TextBox x:Name="NewUserName" Width="160" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Nom complet"/>
-                                        <TextBox x:Name="NewUserEmail" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="E-mail"/>
-                                        <ComboBox x:Name="NewUserRole" Width="130" Margin="0,2,8,8" SelectedIndex="1">
+                                        <TextBox x:Name="NewUserEmail" Width="190" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="E-mail"/>
+                                        <ComboBox x:Name="NewUserRole" Width="140" Margin="0,2,8,8" SelectedIndex="1" MinHeight="34">
                                             <ComboBoxItem Content="ADMIN"/><ComboBoxItem Content="GESTIONNAIRE"/><ComboBoxItem Content="LECTEUR"/>
                                         </ComboBox>
-                                        <PasswordBox x:Name="NewUserPwd" Width="150" Padding="6,5" Margin="0,2,8,8" ToolTip="Mot de passe (8+ car.)"/>
-                                        <Button Content="Créer utilisateur" Style="{StaticResource PrimaryBtn}" Click="CreateUser_Click"/>
+                                        <PasswordBox x:Name="NewUserPwd" Width="150" Padding="7,6" Margin="0,2,8,8" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
+                                        <Button Content="Créer utilisateur" Style="{StaticResource PrimaryBtn}" Click="CreateUser_Click" Margin="0,0,0,6"/>
                                     </WrapPanel>
-                                    <WrapPanel>
+                                    <WrapPanel VerticalAlignment="Center">
                                         <TextBlock Text="Changer mon mot de passe :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}"/>
-                                        <PasswordBox x:Name="PwdCurrent" Width="140" Padding="6,5" Margin="0,0,8,0"/>
-                                        <PasswordBox x:Name="PwdNew" Width="140" Padding="6,5" Margin="0,0,8,0"/>
-                                        <Button Content="Mettre à jour" Padding="12,6" Click="ChangePassword_Click"/>
+                                        <PasswordBox x:Name="PwdCurrent" Width="140" Padding="7,6" Margin="0,0,8,0" MinHeight="32" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
+                                        <PasswordBox x:Name="PwdNew" Width="140" Padding="7,6" Margin="0,0,8,0" MinHeight="32" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
+                                        <Button Content="Mettre à jour" Style="{StaticResource SecondaryBtn}" Click="ChangePassword_Click"/>
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
 
+                            <!-- Appairage QR -->
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Appairage QR (5 min, usage unique, révocable)" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Appairage QR (5 min, usage unique, révocable)" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,8"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                         <Button Content="Générer jeton QR" Style="{StaticResource PrimaryBtn}" Command="{Binding GeneratePairingCommand}" Margin="0,0,8,0"/>
-                                        <Button Content="Révoquer jeton" Padding="12,8" Command="{Binding RevokePairingCommand}"/>
+                                        <Button Content="Révoquer jeton" Style="{StaticResource SecondaryBtn}" Command="{Binding RevokePairingCommand}"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding PairingSession.Token}" FontFamily="Consolas" Foreground="{DynamicResource AccentSuccess}"/>
+                                    <TextBlock Text="{Binding PairingSession.Token}" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
                                 </StackPanel>
                             </Border>
 
+                            <!-- Diagnostics -->
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Diagnostics locaux" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Diagnostics locaux" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,6"/>
                                     <TextBlock Foreground="{DynamicResource TextMuted}"><Run Text="Base SQLite : "/><Run Text="{Binding Diagnostics.DbPath, Mode=OneWay}"/></TextBlock>
-                                    <TextBlock Foreground="{DynamicResource TextMuted}"><Run Text="Mémoire processus : "/><Run Text="{Binding Diagnostics.WorkingSetMb, Mode=OneWay}"/><Run Text=" Mo | Outbox : "/><Run Text="{Binding Diagnostics.PendingOutboxCount, Mode=OneWay}"/><Run Text=" | Conflits : "/><Run Text="{Binding Diagnostics.OpenConflictsCount, Mode=OneWay}"/></TextBlock>
+                                    <TextBlock Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"><Run Text="Mémoire : "/><Run Text="{Binding Diagnostics.WorkingSetMb, Mode=OneWay}"/><Run Text=" Mo • Outbox : "/><Run Text="{Binding Diagnostics.PendingOutboxCount, Mode=OneWay}"/><Run Text=" • Conflits : "/><Run Text="{Binding Diagnostics.OpenConflictsCount, Mode=OneWay}"/></TextBlock>
                                 </StackPanel>
                             </Border>
 
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                 <TextBlock Text="Conflits de synchronisation" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <Button Content="Garder local" Padding="8,4" Margin="0,0,6,0" Click="ResolveConflictLocal_Click"/>
-                                <Button Content="Garder serveur" Padding="8,4" Click="ResolveConflictServer_Click"/>
+                                <Button Content="Garder local" Style="{StaticResource SecondaryBtn}" Margin="0,0,6,0" Click="ResolveConflictLocal_Click"/>
+                                <Button Content="Garder serveur" Style="{StaticResource SecondaryBtn}" Click="ResolveConflictServer_Click"/>
                             </StackPanel>
-                            <DataGrid x:Name="GridConflicts" ItemsSource="{Binding Conflicts}" AutoGenerateColumns="True" IsReadOnly="True" Height="110" Margin="0,0,0,12"/>
+                            <DataGrid x:Name="GridConflicts" ItemsSource="{Binding Conflicts}" Height="120" Margin="0,0,0,14">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding EntityType}" Width="0.9*"/>
+                                    <DataGridTextColumn Header="Enregistrement" Binding="{Binding RecordTitle}" Width="1.4*"/>
+                                    <DataGridTextColumn Header="Local" Binding="{Binding LocalSummary}" Width="1.5*"/>
+                                    <DataGridTextColumn Header="Serveur" Binding="{Binding ServerSummary}" Width="1.5*"/>
+                                    <DataGridTextColumn Header="Résolu" Binding="{Binding Resolved, Converter={StaticResource BoolConv}}" Width="0.6*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
 
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                 <TextBlock Text="Appareils connectés" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <Button Content="Approuver / Révoquer sélection" Padding="8,4" Click="ToggleDevice_Click"/>
+                                <Button Content="Approuver / Révoquer" Style="{StaticResource SecondaryBtn}" Click="ToggleDevice_Click"/>
                             </StackPanel>
-                            <DataGrid x:Name="GridDevices" ItemsSource="{Binding Devices}" AutoGenerateColumns="True" IsReadOnly="True" Height="130" Margin="0,0,0,12"/>
+                            <DataGrid x:Name="GridDevices" ItemsSource="{Binding Devices}" Height="130" Margin="0,0,0,14">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Appareil" Binding="{Binding DeviceName}" Width="1.5*"/>
+                                    <DataGridTextColumn Header="Plateforme" Binding="{Binding Platform}" Width="0.9*"/>
+                                    <DataGridTextColumn Header="Statut" Binding="{Binding ApprovalStatus}" Width="0.9*"/>
+                                    <DataGridTextColumn Header="Dernière activité" Binding="{Binding LastSeenAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
 
                             <TextBlock Text="Journal d'audit" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                            <DataGrid ItemsSource="{Binding AuditLogs}" AutoGenerateColumns="True" IsReadOnly="True" Height="190"/>
+                            <DataGrid ItemsSource="{Binding AuditLogs}" Height="190">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                                    <DataGridTextColumn Header="Utilisateur" Binding="{Binding ActorName}" Width="1*"/>
+                                    <DataGridTextColumn Header="Module" Binding="{Binding Module}" Width="0.9*"/>
+                                    <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="1*"/>
+                                    <DataGridTextColumn Header="Cible" Binding="{Binding TargetLabel}" Width="1.6*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

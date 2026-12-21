@@ -62,8 +62,8 @@ fun GuardCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+    val shape = RoundedCornerShape(12.dp)
+    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -98,8 +98,9 @@ fun StatusBadge(
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = bg
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.22f))
     ) {
         Text(
             text = text,
@@ -369,19 +370,12 @@ fun KpiTile(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surface,
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    )
-                )
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.72f), shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(14.dp)
     ) {
@@ -526,3 +520,38 @@ fun InfoRow(label: String, value: String, mono: Boolean = false) {
         )
     }
 }
+
+@Composable
+fun ProgressMetricBar(
+    progress: Float,
+    color: Color,
+    label: String? = null,
+    trailing: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val safeProgress = progress.coerceIn(0f, 1f)
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!label.isNullOrBlank() || !trailing.isNullOrBlank()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(label ?: "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(trailing ?: "", style = MaterialTheme.typography.labelSmall, color = color)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(safeProgress)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+

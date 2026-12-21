@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using CompanyGuard.Desktop.Models;
 using CompanyGuard.Desktop.ViewModels;
 
@@ -14,7 +15,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _vm;
-        ApptDate.Text = DateTime.Now.AddDays(1).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
         _vm.SessionAutoLocked += () => Dispatcher.Invoke(() =>
         {
             MainShell.Visibility = Visibility.Collapsed;
@@ -32,6 +32,12 @@ public partial class MainWindow : Window
         _vm.Dispose();
         base.OnClosed(e);
     }
+
+    private IEnumerable<string> EmployeeNames() =>
+        _vm.Employees.Select(x => x.FullName).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().OrderBy(n => n);
+
+    private IEnumerable<string> ContractTitles() =>
+        _vm.Contracts.Select(x => x.Title).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().OrderBy(t => t);
 
     private void SyncAuthModeUi()
     {
@@ -114,71 +120,301 @@ public partial class MainWindow : Window
             _ => ViewDashboard
         };
         target.Visibility = Visibility.Visible;
+
+        // Mise en surbrillance de la navigation active (Horizon Ardoise)
+        foreach (var child in SidebarNav.Children)
+        {
+            if (child is Button btn && btn.Tag is string btnTag)
+            {
+                var active = btnTag == tag;
+                btn.SetResourceReference(BackgroundProperty, active ? "AccentBlueContainer" : "BgSidebar");
+                btn.SetResourceReference(ForegroundProperty, active ? "AccentBlue" : "TextMuted");
+                btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                if (!active) btn.Background = Brushes.Transparent;
+            }
+        }
     }
 
-    private void AddEmployee_Click(object sender, RoutedEventArgs e) => _vm.AddEmployee(EmpName.Text, EmpJob.Text, EmpDept.Text, EmpPhone.Text);
-    private void TrashEmployee_Click(object sender, RoutedEventArgs e) { if (GridEmployees.SelectedItem is EmployeeEntity x) _vm.MoveToTrash("EMPLOYÉ", x.Id, x.FullName); }
+    // ====================== EMPLOYÉS ======================
 
-    private void AddVehicle_Click(object sender, RoutedEventArgs e)
+    private void OpenAddEmployee_Click(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(VehKm.Text.Trim(), out var km) || km < 0) { _vm.StatusMessage = "Kilométrage invalide."; return; }
-        _vm.AddVehicle(VehReg.Text, VehBrand.Text, VehModel.Text, km);
+        var created = FormDialogs.ShowEmployeeDialog(this, null);
+        if (created is not null) _vm.SaveEmployeeRecord(created, isNew: true);
     }
-    private void TrashVehicle_Click(object sender, RoutedEventArgs e) { if (GridVehicles.SelectedItem is VehicleEntity x) _vm.MoveToTrash("VÉHICULE", x.Id, $"{x.Brand} {x.Model}"); }
 
-    private void AddEquipment_Click(object sender, RoutedEventArgs e) => _vm.AddEquipment(EqName.Text, EqCat.Text, EqSerial.Text, EqLoc.Text);
-    private void TrashEquipment_Click(object sender, RoutedEventArgs e) { if (GridEquipment.SelectedItem is EquipmentEntity x) _vm.MoveToTrash("ÉQUIPEMENT", x.Id, x.Name); }
-
-    private void AddContract_Click(object sender, RoutedEventArgs e)
+    private void EditEmployee_Click(object sender, RoutedEventArgs e)
     {
-        if (!double.TryParse(CtrValue.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var v) || v < 0) { _vm.StatusMessage = "Valeur contrat invalide."; return; }
-        _vm.AddContract(CtrTitle.Text, CtrParty.Text, "CLIENT", v);
+        if (GridEmployees.SelectedItem is not EmployeeEntity emp) { _vm.StatusMessage = "Sélectionnez un employé à modifier."; return; }
+        var updated = FormDialogs.ShowEmployeeDialog(this, emp);
+        if (updated is not null) _vm.SaveEmployeeRecord(updated, isNew: false);
     }
-    private void TrashContract_Click(object sender, RoutedEventArgs e) { if (GridContracts.SelectedItem is ContractEntity x) _vm.MoveToTrash("CONTRAT", x.Id, x.Title); }
 
-    private void ImportDoc_Click(object sender, RoutedEventArgs e) => _vm.ImportDocumentDialog();
-    private void VerifyDoc_Click(object sender, RoutedEventArgs e) { if (GridDocuments.SelectedItem is DocAttachmentEntity d) _vm.VerifyDocument(d); }
-    private void OpenDoc_Click(object sender, RoutedEventArgs e) { if (GridDocuments.SelectedItem is DocAttachmentEntity d) _vm.OpenDocument(d); }
-    private void TrashDoc_Click(object sender, RoutedEventArgs e) { if (GridDocuments.SelectedItem is DocAttachmentEntity d) _vm.MoveToTrash("DOCUMENT", d.Id, d.Title); }
-
-    private void AddTask_Click(object sender, RoutedEventArgs e) => _vm.AddTask(TaskTitle.Text, TaskAssignee.Text, (TaskPriority.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "NORMALE");
-    private void CompleteTask_Click(object sender, RoutedEventArgs e) { if (GridTasks.SelectedItem is TaskEntity t) _vm.CompleteTask(t); }
-    private void TrashTask_Click(object sender, RoutedEventArgs e) { if (GridTasks.SelectedItem is TaskEntity t) _vm.MoveToTrash("TÂCHE", t.Id, t.Title); }
-
-    private void AddAppointment_Click(object sender, RoutedEventArgs e) => _vm.AddAppointment(ApptTitle.Text, ApptLoc.Text, ApptDate.Text);
-    private void TrashAppointment_Click(object sender, RoutedEventArgs e) { if (GridAppointments.SelectedItem is AppointmentEntity a) _vm.MoveToTrash("RENDEZ-VOUS", a.Id, a.Title); }
-
-    private void ReminderRead_Click(object sender, RoutedEventArgs e) { if (GridReminders.SelectedItem is DerivedReminder r) _vm.MarkReminderRead(r); }
-    private void ReminderSnooze_Click(object sender, RoutedEventArgs e) { if (GridReminders.SelectedItem is DerivedReminder r) _vm.SnoozeReminder(r); }
-
-    private void AddStock_Click(object sender, RoutedEventArgs e)
+    private void ViewEmployee_Click(object sender, RoutedEventArgs e)
     {
-        if (!double.TryParse(StkQty.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var q) || q < 0) { _vm.StatusMessage = "Quantité initiale invalide."; return; }
-        if (!double.TryParse(StkMin.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var m) || m < 0) { _vm.StatusMessage = "Seuil minimum invalide."; return; }
-        _vm.AddStockItem(StkName.Text, StkSku.Text, q, m, 0);
-    }
-    private void StockIn_Click(object sender, RoutedEventArgs e)
-    {
-        if (GridStock.SelectedItem is not StockItemEntity s) return;
-        if (!double.TryParse(MovQty.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var q) || q <= 0) { _vm.StatusMessage = "Quantité mouvement invalide."; return; }
-        _vm.MoveStock(s, "ENTRÉE", q, "Entrée manuelle");
-    }
-    private void StockOut_Click(object sender, RoutedEventArgs e)
-    {
-        if (GridStock.SelectedItem is not StockItemEntity s) return;
-        if (!double.TryParse(MovQty.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var q) || q <= 0) { _vm.StatusMessage = "Quantité mouvement invalide."; return; }
-        _vm.MoveStock(s, "SORTIE", q, "Sortie manuelle");
+        if (GridEmployees.SelectedItem is EmployeeEntity emp)
+            FormDialogs.ShowEmployeeDetail(this, emp, _vm.Tasks);
     }
 
-    private void AddInvoice_Click(object sender, RoutedEventArgs e)
+    private void TrashEmployee_Click(object sender, RoutedEventArgs e)
     {
-        if (!decimal.TryParse(InvHt.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var ht) || ht < 0) { _vm.StatusMessage = "Montant HT invalide."; return; }
-        if (!decimal.TryParse(InvDisc.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var disc) || disc < 0 || disc > 100) { _vm.StatusMessage = "Remise invalide (0 à 100 %)."; return; }
-        if (!decimal.TryParse(InvVat.Text.Trim().Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out var vat) || vat < 0 || vat > 50) { _vm.StatusMessage = "TVA invalide (0 à 50 %)."; return; }
-        _vm.AddInvoice(InvCustomer.Text, InvSummary.Text, ht, disc, vat);
+        if (GridEmployees.SelectedItem is EmployeeEntity x) _vm.MoveToTrash("EMPLOYÉ", x.Id, x.FullName);
     }
 
-    private void PrintInvoice_Click(object sender, RoutedEventArgs e) { if (GridInvoices.SelectedItem is InvoiceEntity inv) _vm.PrintInvoice(inv); }
+    // ====================== VÉHICULES ======================
+
+    private void OpenAddVehicle_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowVehicleDialog(this, null, EmployeeNames());
+        if (created is not null) _vm.SaveVehicleRecord(created, isNew: true);
+    }
+
+    private void EditVehicle_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridVehicles.SelectedItem is not VehicleEntity veh) { _vm.StatusMessage = "Sélectionnez un véhicule à modifier."; return; }
+        var updated = FormDialogs.ShowVehicleDialog(this, veh, EmployeeNames());
+        if (updated is not null) _vm.SaveVehicleRecord(updated, isNew: false);
+    }
+
+    private void ViewVehicle_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridVehicles.SelectedItem is VehicleEntity v)
+            FormDialogs.ShowVehicleDetail(this, v);
+    }
+
+    private void TrashVehicle_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridVehicles.SelectedItem is VehicleEntity x) _vm.MoveToTrash("VÉHICULE", x.Id, $"{x.Brand} {x.Model}");
+    }
+
+    // ====================== ÉQUIPEMENTS ======================
+
+    private void OpenAddEquipment_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowEquipmentDialog(this, null, EmployeeNames());
+        if (created is not null) _vm.SaveEquipmentRecord(created, isNew: true);
+    }
+
+    private void EditEquipment_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridEquipment.SelectedItem is not EquipmentEntity eq) { _vm.StatusMessage = "Sélectionnez un équipement à modifier."; return; }
+        var updated = FormDialogs.ShowEquipmentDialog(this, eq, EmployeeNames());
+        if (updated is not null) _vm.SaveEquipmentRecord(updated, isNew: false);
+    }
+
+    private void ViewEquipment_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridEquipment.SelectedItem is EquipmentEntity eq)
+            FormDialogs.ShowEquipmentDetail(this, eq);
+    }
+
+    private void TrashEquipment_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridEquipment.SelectedItem is EquipmentEntity x) _vm.MoveToTrash("ÉQUIPEMENT", x.Id, x.Name);
+    }
+
+    // ====================== CONTRATS ======================
+
+    private void OpenAddContract_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowContractDialog(this, null);
+        if (created is not null) _vm.SaveContractRecord(created, isNew: true);
+    }
+
+    private void EditContract_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridContracts.SelectedItem is not ContractEntity c) { _vm.StatusMessage = "Sélectionnez un contrat à modifier."; return; }
+        var updated = FormDialogs.ShowContractDialog(this, c);
+        if (updated is not null) _vm.SaveContractRecord(updated, isNew: false);
+    }
+
+    private void ViewContract_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridContracts.SelectedItem is ContractEntity c)
+            FormDialogs.ShowContractDetail(this, c);
+    }
+
+    private void TrashContract_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridContracts.SelectedItem is ContractEntity x) _vm.MoveToTrash("CONTRAT", x.Id, x.Title);
+    }
+
+    // ====================== DOCUMENTS ======================
+
+    private void ImportDoc_Click(object sender, RoutedEventArgs e)
+    {
+        var meta = FormDialogs.ShowDocumentImportDialog(this);
+        if (meta is not null)
+            _vm.ImportDocumentWithMetadata(meta.Value.Title, meta.Value.Category, meta.Value.SourcePath);
+    }
+
+    private void ViewDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridDocuments.SelectedItem is DocAttachmentEntity d)
+            FormDialogs.ShowDocumentDetail(this, d);
+    }
+
+    private void VerifyDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridDocuments.SelectedItem is DocAttachmentEntity d) _vm.VerifyDocument(d);
+    }
+
+    private void OpenDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridDocuments.SelectedItem is DocAttachmentEntity d) _vm.OpenDocument(d);
+    }
+
+    private void TrashDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridDocuments.SelectedItem is DocAttachmentEntity d) _vm.MoveToTrash("DOCUMENT", d.Id, d.Title);
+    }
+
+    // ====================== TÂCHES ======================
+
+    private void OpenAddTask_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowTaskDialog(this, null, EmployeeNames());
+        if (created is not null) _vm.SaveTaskRecord(created, isNew: true);
+    }
+
+    private void EditTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridTasks.SelectedItem is not TaskEntity t) { _vm.StatusMessage = "Sélectionnez une tâche à modifier."; return; }
+        var updated = FormDialogs.ShowTaskDialog(this, t, EmployeeNames());
+        if (updated is not null) _vm.SaveTaskRecord(updated, isNew: false);
+    }
+
+    private void ViewTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridTasks.SelectedItem is TaskEntity t)
+            FormDialogs.ShowTaskDetail(this, t);
+    }
+
+    private void CompleteTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridTasks.SelectedItem is TaskEntity t) _vm.CompleteTask(t);
+    }
+
+    private void TrashTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridTasks.SelectedItem is TaskEntity t) _vm.MoveToTrash("TÂCHE", t.Id, t.Title);
+    }
+
+    // ====================== RENDEZ-VOUS ======================
+
+    private void OpenAddAppointment_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowAppointmentDialog(this, null, EmployeeNames(), _vm.CurrentUser?.FullName ?? "");
+        if (created is not null) _vm.SaveAppointmentRecord(created, isNew: true);
+    }
+
+    private void EditAppointment_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridAppointments.SelectedItem is not AppointmentEntity a) { _vm.StatusMessage = "Sélectionnez un rendez-vous à modifier."; return; }
+        var updated = FormDialogs.ShowAppointmentDialog(this, a, EmployeeNames());
+        if (updated is not null) _vm.SaveAppointmentRecord(updated, isNew: false);
+    }
+
+    private void ViewAppointment_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridAppointments.SelectedItem is AppointmentEntity a)
+            FormDialogs.ShowAppointmentDetail(this, a);
+    }
+
+    private void TrashAppointment_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridAppointments.SelectedItem is AppointmentEntity a) _vm.MoveToTrash("RENDEZ-VOUS", a.Id, a.Title);
+    }
+
+    // ====================== RAPPELS ======================
+
+    private void ReminderRead_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridReminders.SelectedItem is DerivedReminder r) _vm.MarkReminderRead(r);
+    }
+
+    private void ReminderSnooze_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridReminders.SelectedItem is DerivedReminder r) _vm.SnoozeReminder(r);
+    }
+
+    // ====================== STOCK ======================
+
+    private void OpenAddStock_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowStockItemDialog(this, null);
+        if (created is not null) _vm.SaveStockItemRecord(created, isNew: true);
+    }
+
+    private void EditStock_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridStock.SelectedItem is not StockItemEntity item) { _vm.StatusMessage = "Sélectionnez un article à modifier."; return; }
+        var updated = FormDialogs.ShowStockItemDialog(this, item);
+        if (updated is not null) _vm.SaveStockItemRecord(updated, isNew: false);
+    }
+
+    private void ViewStock_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridStock.SelectedItem is StockItemEntity item)
+            FormDialogs.ShowStockDetail(this, item, _vm.StockMovements);
+    }
+
+    private void OpenStockMovement_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridStock.SelectedItem is not StockItemEntity item) { _vm.StatusMessage = "Sélectionnez un article pour le mouvement."; return; }
+        var mov = FormDialogs.ShowStockMovementDialog(this, item);
+        if (mov is not null) _vm.MoveStock(item, mov.Value.Type, mov.Value.Qty, mov.Value.Reason);
+    }
+
+    private void TrashStock_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridStock.SelectedItem is StockItemEntity s) _vm.MoveToTrash("STOCK", s.Id, s.Name);
+    }
+
+    // ====================== FACTURES ======================
+
+    private void OpenAddInvoice_Click(object sender, RoutedEventArgs e)
+    {
+        var created = FormDialogs.ShowInvoiceDialog(
+            this,
+            null,
+            _vm.CurrentCompany?.DefaultVatRate ?? 19.0,
+            _vm.CurrentCompany?.Currency ?? "DZD",
+            ContractTitles()
+        );
+        if (created is not null) _vm.SaveInvoiceRecord(created, isNew: true);
+    }
+
+    private void EditInvoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridInvoices.SelectedItem is not InvoiceEntity inv) { _vm.StatusMessage = "Sélectionnez une facture à modifier."; return; }
+        var updated = FormDialogs.ShowInvoiceDialog(
+            this,
+            inv,
+            _vm.CurrentCompany?.DefaultVatRate ?? 19.0,
+            _vm.CurrentCompany?.Currency ?? "DZD",
+            ContractTitles()
+        );
+        if (updated is not null) _vm.SaveInvoiceRecord(updated, isNew: false);
+    }
+
+    private void ViewInvoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridInvoices.SelectedItem is InvoiceEntity inv)
+            FormDialogs.ShowInvoiceDetail(this, inv);
+    }
+
+    private void PrintInvoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridInvoices.SelectedItem is InvoiceEntity inv) _vm.PrintInvoice(inv);
+    }
+
+    private void TrashInvoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (GridInvoices.SelectedItem is InvoiceEntity inv) _vm.MoveToTrash("FACTURE", inv.Id, inv.InvoiceNumber);
+    }
+
+    // ====================== CORBEILLE & SAUVEGARDES ======================
 
     private void RestoreTrash_Click(object sender, RoutedEventArgs e) { if (GridTrash.SelectedItem is TrashEntry t) _vm.RestoreTrash(t); }
     private void DeleteTrash_Click(object sender, RoutedEventArgs e) { if (GridTrash.SelectedItem is TrashEntry t) _vm.DeleteTrashForever(t); }
@@ -189,6 +425,8 @@ public partial class MainWindow : Window
     private void VerifyBackup_Click(object sender, RoutedEventArgs e) { if (GridBackups.SelectedItem is BackupRecordEntity b) _vm.VerifyBackupSha256(b); }
     private void PreviewBackup_Click(object sender, RoutedEventArgs e) { if (GridBackups.SelectedItem is BackupRecordEntity b) { _vm.PreviewBackup(b, PwdBackup.Password); PwdBackup.Clear(); } }
     private void RestoreBackup_Click(object sender, RoutedEventArgs e) { if (GridBackups.SelectedItem is BackupRecordEntity b) { _vm.RestoreBackup(b, PwdBackup.Password); PwdBackup.Clear(); } }
+
+    // ====================== PARAMÈTRES, SERVEUR & SÉCURITÉ ======================
 
     private void ToggleDevice_Click(object sender, RoutedEventArgs e) { if (GridDevices.SelectedItem is ConnectedDeviceEntity d) _vm.ToggleDeviceApproval(d); }
     private void ResolveConflictLocal_Click(object sender, RoutedEventArgs e) { if (GridConflicts.SelectedItem is SyncConflictEntity c) _vm.ResolveConflict(c, "GARDER_LOCAL"); }

@@ -12,6 +12,7 @@ import com.example.data.repository.DatabaseDiagnostics
 import com.example.data.repository.DerivedReminder
 import com.example.data.repository.ServerHealthResult
 import com.example.security.SecurityManager
+import com.example.ui.theme.AppThemeMode
 import com.example.util.Formatters
 import com.example.util.LocalNotificationHelper
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,6 +62,8 @@ data class MainUiState(
     val currentUser: UserAccountEntity? = null,
     val currentCompany: CompanyEntity? = null,
     val darkTheme: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val viewModes: Map<String, String> = emptyMap(),
     val currentRoute: AppRoute = AppRoute.DASHBOARD,
     val routeHistory: List<AppRoute> = emptyList(),
     val authError: String? = null,
@@ -105,9 +108,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _sessionCompanyId = MutableStateFlow<String?>(null)
     private var serverAccessToken: String = ""
     private var serverDeviceId: String = ""
+    private val initialThemeMode = AppThemeMode.fromStorage(
+        raw = prefs.getString("theme_mode", null),
+        legacyDark = prefs.getBoolean("dark_theme", true)
+    )
+    private val initialViewModes = mapOf(
+        "employees" to (prefs.getString("view_employees", "cards") ?: "cards"),
+        "vehicles" to (prefs.getString("view_vehicles", "cards") ?: "cards"),
+        "equipment" to (prefs.getString("view_equipment", "cards") ?: "cards"),
+        "contracts" to (prefs.getString("view_contracts", "cards") ?: "cards"),
+        "documents" to (prefs.getString("view_documents", "list") ?: "list"),
+        "tasks" to (prefs.getString("view_tasks", "list") ?: "list"),
+        "appointments" to (prefs.getString("view_appointments", "timeline") ?: "timeline"),
+        "inventory" to (prefs.getString("view_inventory", "cards") ?: "cards"),
+        "invoices" to (prefs.getString("view_invoices", "cards") ?: "cards")
+    )
     private val _baseState = MutableStateFlow(
         MainUiState(
-            darkTheme = prefs.getBoolean("dark_theme", true),
+            darkTheme = initialThemeMode == AppThemeMode.DARK,
+            themeMode = initialThemeMode,
+            viewModes = initialViewModes,
             serverPort = prefs.getString("server_port", "") ?: "",
             serverWorkspaceId = prefs.getString("server_workspace_id", "") ?: "",
             lastSyncAt = prefs.getLong("last_sync_at", 0L).takeIf { it > 0L }
@@ -333,8 +353,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun notify(msg: String) = _baseState.update { it.copy(feedbackMessage = msg) }
 
     fun toggleDarkTheme(dark: Boolean) {
-        prefs.edit().putBoolean("dark_theme", dark).apply()
-        _baseState.update { it.copy(darkTheme = dark) }
+        setThemeMode(if (dark) AppThemeMode.DARK else AppThemeMode.LIGHT)
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.edit()
+            .putString("theme_mode", mode.storageKey)
+            .putBoolean("dark_theme", mode == AppThemeMode.DARK)
+            .apply()
+        _baseState.update { it.copy(themeMode = mode, darkTheme = mode == AppThemeMode.DARK) }
+    }
+
+    fun setViewMode(moduleKey: String, viewKey: String) {
+        prefs.edit().putString("view_$moduleKey", viewKey).apply()
+        _baseState.update { it.copy(viewModes = it.viewModes + (moduleKey to viewKey)) }
+    }
+
+    fun getViewMode(moduleKey: String, default: String = "cards"): String {
+        return _baseState.value.viewModes[moduleKey] ?: default
     }
 
     // Auth
@@ -397,7 +433,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             MainUiState(
                 isBooting = false,
                 hasLocalAccounts = true,
-                darkTheme = it.darkTheme
+                darkTheme = it.darkTheme,
+                themeMode = it.themeMode,
+                viewModes = it.viewModes
             )
         }
     }

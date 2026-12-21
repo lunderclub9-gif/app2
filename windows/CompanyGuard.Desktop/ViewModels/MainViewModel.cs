@@ -22,7 +22,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private UserAccountEntity? _currentUser;
     private CompanyEntity? _currentCompany;
-    private bool _darkTheme = true;
+    private readonly UiPreferences _uiPrefs;
+    private string _themeMode;
+    private bool _darkTheme;
     private string _activeModule = "DASHBOARD";
     private string _statusMessage = "Mode hors ligne prêt.";
     private string _authError = "";
@@ -46,7 +48,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool IsAuthenticated => _currentUser is not null && _currentCompany is not null;
     public bool IsRegisterMode { get => _isRegisterMode; set => SetProperty(ref _isRegisterMode, value); }
-    public bool DarkTheme { get => _darkTheme; set { if (SetProperty(ref _darkTheme, value)) App.ApplyTheme(value); } }
+    public string ThemeMode
+    {
+        get => _themeMode;
+        set
+        {
+            var normalized = value is App.ThemeLight or App.ThemeDark or App.ThemeSystem ? value : App.ThemeDark;
+            if (SetProperty(ref _themeMode, normalized))
+            {
+                _uiPrefs.ThemeMode = normalized;
+                App.SaveUiPreferences(_uiPrefs);
+                _darkTheme = App.ResolveEffectiveDark(normalized);
+                OnPropertyChanged(nameof(DarkTheme));
+                OnPropertyChanged(nameof(IsThemeLight));
+                OnPropertyChanged(nameof(IsThemeDark));
+                OnPropertyChanged(nameof(IsThemeSystem));
+                App.ApplyTheme(_darkTheme);
+            }
+        }
+    }
+    public bool IsThemeLight { get => _themeMode == App.ThemeLight; set { if (value) ThemeMode = App.ThemeLight; } }
+    public bool IsThemeDark { get => _themeMode == App.ThemeDark; set { if (value) ThemeMode = App.ThemeDark; } }
+    public bool IsThemeSystem { get => _themeMode == App.ThemeSystem; set { if (value) ThemeMode = App.ThemeSystem; } }
+    public bool DarkTheme
+    {
+        get => _darkTheme;
+        set => ThemeMode = value ? App.ThemeDark : App.ThemeLight;
+    }
     public string ActiveModule { get => _activeModule; set { SetProperty(ref _activeModule, value); RefreshActiveData(); } }
     public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
     public string AuthError { get => _authError; set => SetProperty(ref _authError, value); }
@@ -74,10 +102,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public int VehiclesCount => Vehicles.Count;
     public int EquipmentCount => Equipment.Count;
     public int ContractsCount => Contracts.Count;
+    public int ActiveContractsCount => Contracts.Count(c => c.Status == "ACTIF");
     public int OpenTasksCount => Tasks.Count(t => t.Status != "TERMINÉE");
+    public int UpcomingAppointmentsCount => Appointments.Count(a => a.StartsAt >= Formatters.NowMs() - 3600_000L);
+    public int UnreadRemindersCount => Reminders.Count(r => !r.IsRead && !r.IsSnoozed);
     public int LowStockCount => StockItems.Count(s => s.Quantity <= s.MinThreshold);
     public int PendingOutboxCount => Outbox.Count(o => o.Status == "EN_ATTENTE");
     public string TotalInvoicedLabel => Formatters.FormatCurrency(Invoices.Where(i => !i.IsDeleted).Sum(i => (decimal)i.TotalTtc), _currentCompany?.Currency ?? "DZD");
+    public string TotalPaidLabel => Formatters.FormatCurrency(Invoices.Where(i => !i.IsDeleted && i.Status == "PAYÉE").Sum(i => (decimal)i.TotalTtc), _currentCompany?.Currency ?? "DZD");
+    public double InvoiceCollectionPct
+    {
+        get
+        {
+            var total = Invoices.Where(i => !i.IsDeleted).Sum(i => (decimal)i.TotalTtc);
+            if (total <= 0m) return 0.0;
+            var paid = Invoices.Where(i => !i.IsDeleted && i.Status == "PAYÉE").Sum(i => (decimal)i.TotalTtc);
+            return (double)Math.Clamp(paid / total * 100m, 0m, 100m);
+        }
+    }
 
     // Collections
     public ObservableCollection<EmployeeEntity> Employees { get; } = [];
@@ -110,6 +152,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel()
     {
+        _uiPrefs = App.LoadUiPreferences();
+        _themeMode = _uiPrefs.ThemeMode;
+        _darkTheme = App.ResolveEffectiveDark(_themeMode);
         Db = new DatabaseService();
         Backups = new BackupService(Db);
         _isRegisterMode = !Db.HasAnyLocalAccount();
@@ -240,10 +285,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(VehiclesCount));
         OnPropertyChanged(nameof(EquipmentCount));
         OnPropertyChanged(nameof(ContractsCount));
+        OnPropertyChanged(nameof(ActiveContractsCount));
         OnPropertyChanged(nameof(OpenTasksCount));
+        OnPropertyChanged(nameof(UpcomingAppointmentsCount));
+        OnPropertyChanged(nameof(UnreadRemindersCount));
         OnPropertyChanged(nameof(LowStockCount));
         OnPropertyChanged(nameof(PendingOutboxCount));
         OnPropertyChanged(nameof(TotalInvoicedLabel));
+        OnPropertyChanged(nameof(TotalPaidLabel));
+        OnPropertyChanged(nameof(InvoiceCollectionPct));
         OnPropertyChanged(nameof(WorkspaceBadge));
     }
 
@@ -296,36 +346,65 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Replace(Reminders, list.OrderBy(r => r.IsSnoozed).ThenBy(r => r.IsRead).ThenBy(r => r.Severity == "URGENT" ? 0 : 1));
     }
 
-    public void AddEmployee(string fullName, string jobTitle, string department, string phone)
+    public void SaveEmployeeRecord(EmployeeEntity entity, bool isNew)
     {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(fullName)) return;
-        Db.SaveEmployee(new EmployeeEntity(Formatters.NewUuid(), _currentCompany.Id, fullName.Trim(), jobTitle.Trim(), department.Trim(), phone.Trim()), _currentUser!.FullName, true);
-        StatusMessage = "Employé ajouté.";
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.FullName)) return;
+        Db.SaveEmployee(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Employé « {entity.FullName} » ajouté." : $"Fiche « {entity.FullName} » mise à jour.";
+        RefreshActiveData();
+    }
+
+    public void AddEmployee(string fullName, string jobTitle, string department, string phone)
+        => SaveEmployeeRecord(new EmployeeEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", fullName.Trim(), jobTitle.Trim(), department.Trim(), phone.Trim()), true);
+
+    public void SaveVehicleRecord(VehicleEntity entity, bool isNew)
+    {
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.RegistrationNumber)) return;
+        Db.SaveVehicle(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Véhicule « {entity.RegistrationNumber} » enregistré." : $"Véhicule « {entity.RegistrationNumber} » mis à jour.";
         RefreshActiveData();
     }
 
     public void AddVehicle(string reg, string brand, string model, int mileage)
+        => SaveVehicleRecord(new VehicleEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", reg.Trim(), brand.Trim(), model.Trim(), MileageKm: mileage), true);
+
+    public void SaveEquipmentRecord(EquipmentEntity entity, bool isNew)
     {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(reg)) return;
-        Db.SaveVehicle(new VehicleEntity(Formatters.NewUuid(), _currentCompany.Id, reg.Trim(), brand.Trim(), model.Trim(), MileageKm: mileage), _currentUser!.FullName, true);
-        StatusMessage = "Véhicule enregistré.";
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.Name)) return;
+        Db.SaveEquipment(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Équipement « {entity.Name} » ajouté." : $"Équipement « {entity.Name} » mis à jour.";
         RefreshActiveData();
     }
 
     public void AddEquipment(string name, string category, string serial, string location)
+        => SaveEquipmentRecord(new EquipmentEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", name.Trim(), category.Trim(), serial.Trim(), location.Trim()), true);
+
+    public void SaveContractRecord(ContractEntity entity, bool isNew)
     {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(name)) return;
-        Db.SaveEquipment(new EquipmentEntity(Formatters.NewUuid(), _currentCompany.Id, name.Trim(), category.Trim(), serial.Trim(), location.Trim()), _currentUser!.FullName, true);
-        StatusMessage = "Équipement ajouté.";
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.Title)) return;
+        Db.SaveContract(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Contrat « {entity.Title} » créé." : $"Contrat « {entity.Title} » mis à jour.";
         RefreshActiveData();
     }
 
     public void AddContract(string title, string party, string type, double value)
+        => SaveContractRecord(new ContractEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", title.Trim(), party.Trim(), type, Formatters.NowMs(), Formatters.NowMs() + 365L * 86_400_000L, ValueAmount: value), true);
+
+    public bool ImportDocumentWithMetadata(string title, string category, string sourcePath)
     {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(title)) return;
-        Db.SaveContract(new ContractEntity(Formatters.NewUuid(), _currentCompany.Id, title.Trim(), party.Trim(), type, Formatters.NowMs(), Formatters.NowMs() + 365L * 86_400_000L, ValueAmount: value), _currentUser!.FullName, true);
-        StatusMessage = "Contrat créé.";
-        RefreshActiveData();
+        if (!RequireWrite() || _currentCompany is null) return false;
+        try
+        {
+            var doc = Db.ImportDocument(_currentCompany.Id, _currentUser!.FullName, title.Trim(), category.Trim(), sourcePath);
+            StatusMessage = $"Document « {doc.Title} » importé et vérifié ({doc.FileType}, SHA-256).";
+            RefreshActiveData();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Import refusé : {ex.Message}";
+            return false;
+        }
     }
 
     public void ImportDocumentDialog()
@@ -333,13 +412,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (!RequireWrite() || _currentCompany is null) return;
         var dlg = new OpenFileDialog { Title = "Importer un document sécurisé", Filter = "Documents autorisés|*.pdf;*.png;*.jpg;*.jpeg;*.docx;*.xlsx;*.txt;*.csv" };
         if (dlg.ShowDialog() != true) return;
-        try
-        {
-            var doc = Db.ImportDocument(_currentCompany.Id, _currentUser!.FullName, Path.GetFileNameWithoutExtension(dlg.FileName), "Administratif", dlg.FileName);
-            StatusMessage = $"Document importé et vérifié ({doc.FileType}, SHA-256).";
-            RefreshActiveData();
-        }
-        catch (Exception ex) { StatusMessage = $"Import refusé : {ex.Message}"; }
+        ImportDocumentWithMetadata(Path.GetFileNameWithoutExtension(dlg.FileName), "Administratif", dlg.FileName);
     }
 
     public void VerifyDocument(DocAttachmentEntity doc)
@@ -362,13 +435,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { StatusMessage = ex.Message; }
     }
 
-    public void AddTask(string title, string assignee, string priority)
+    public void SaveTaskRecord(TaskEntity entity, bool isNew)
     {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(title)) return;
-        Db.SaveTask(new TaskEntity(Formatters.NewUuid(), _currentCompany.Id, title.Trim(), "", assignee.Trim(), priority, "À FAIRE", Formatters.NowMs() + 7L * 86_400_000L), _currentUser!.FullName, true);
-        StatusMessage = "Tâche ajoutée.";
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.Title)) return;
+        Db.SaveTask(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Tâche « {entity.Title} » ajoutée." : $"Tâche « {entity.Title} » mise à jour.";
         RefreshActiveData();
     }
+
+    public void AddTask(string title, string assignee, string priority)
+        => SaveTaskRecord(new TaskEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", title.Trim(), "", assignee.Trim(), priority, "À FAIRE", Formatters.NowMs() + 7L * 86_400_000L), true);
 
     public void CompleteTask(TaskEntity task)
     {
@@ -378,22 +454,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshActiveData();
     }
 
+    public void SaveAppointmentRecord(AppointmentEntity entity, bool isNew)
+    {
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.Title)) return;
+        Db.SaveAppointment(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Rendez-vous « {entity.Title} » planifié." : $"Rendez-vous « {entity.Title} » mis à jour.";
+        RefreshActiveData();
+    }
+
     public void AddAppointment(string title, string location, string dateText)
     {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(title)) return;
         var starts = Formatters.ParseFrenchOrIsoDate(dateText) ?? Formatters.NowMs() + 86_400_000L;
-        Db.SaveAppointment(new AppointmentEntity(Formatters.NewUuid(), _currentCompany.Id, title.Trim(), location.Trim(), _currentUser!.FullName, starts), _currentUser.FullName, true);
-        StatusMessage = "Rendez-vous planifié.";
+        SaveAppointmentRecord(new AppointmentEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", title.Trim(), location.Trim(), _currentUser?.FullName ?? "", starts), true);
+    }
+
+    public void SaveStockItemRecord(StockItemEntity entity, bool isNew)
+    {
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.Name)) return;
+        Db.SaveStockItem(entity with { CompanyId = _currentCompany.Id }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew ? $"Article « {entity.Name} » ajouté au stock." : $"Article « {entity.Name} » mis à jour.";
         RefreshActiveData();
     }
 
     public void AddStockItem(string name, string sku, double qty, double threshold, double unitPrice)
-    {
-        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(name)) return;
-        Db.SaveStockItem(new StockItemEntity(Formatters.NewUuid(), _currentCompany.Id, name.Trim(), sku.Trim(), "Général", "unité", qty, threshold, UnitPrice: unitPrice), _currentUser!.FullName, true);
-        StatusMessage = "Article ajouté au stock.";
-        RefreshActiveData();
-    }
+        => SaveStockItemRecord(new StockItemEntity(Formatters.NewUuid(), _currentCompany?.Id ?? "", name.Trim(), sku.Trim(), "Général", "unité", qty, threshold, UnitPrice: unitPrice), true);
 
     public void MoveStock(StockItemEntity item, string moveType, double qty, string reason)
     {
@@ -407,14 +491,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { StatusMessage = ex.Message; }
     }
 
+    public void SaveInvoiceRecord(InvoiceEntity entity, bool isNew)
+    {
+        if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(entity.CustomerName)) return;
+        var num = isNew && string.IsNullOrWhiteSpace(entity.InvoiceNumber)
+            ? Db.NextInvoiceNumber(_currentCompany.Id)
+            : entity.InvoiceNumber;
+        var paidAt = entity.Status == "PAYÉE" ? (entity.PaidAt ?? Formatters.NowMs()) : entity.PaidAt;
+        Db.SaveInvoice(entity with { CompanyId = _currentCompany.Id, InvoiceNumber = num, Currency = _currentCompany.Currency, PaidAt = paidAt }, _currentUser!.FullName, isNew);
+        StatusMessage = isNew
+            ? $"Facture {num} créée ({Formatters.FormatCurrency(entity.TotalTtc, _currentCompany.Currency)} TTC)."
+            : $"Facture {num} mise à jour.";
+        RefreshActiveData();
+    }
+
     public void AddInvoice(string customer, string summary, decimal subtotalHt, decimal discountPct, decimal vatPct)
     {
         if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(customer)) return;
         var totals = Formatters.CalculateInvoiceTotals([(1m, subtotalHt)], discountPct, vatPct);
         var num = Db.NextInvoiceNumber(_currentCompany.Id);
-        Db.SaveInvoice(new InvoiceEntity(Formatters.NewUuid(), _currentCompany.Id, num, customer.Trim(), summary.Trim(), (double)totals.TaxableHt, (double)discountPct, (double)vatPct, (double)totals.VatAmount, (double)totals.TotalTtc, _currentCompany.Currency, "EN ATTENTE", Formatters.NowMs(), Formatters.NowMs() + 30L * 86_400_000L), _currentUser!.FullName, true);
-        StatusMessage = $"Facture {num} créée ({Formatters.FormatCurrency(totals.TotalTtc, _currentCompany.Currency)} TTC).";
-        RefreshActiveData();
+        SaveInvoiceRecord(new InvoiceEntity(Formatters.NewUuid(), _currentCompany.Id, num, customer.Trim(), summary.Trim(), (double)totals.TaxableHt, (double)discountPct, (double)vatPct, (double)totals.VatAmount, (double)totals.TotalTtc, _currentCompany.Currency, "EN ATTENTE", Formatters.NowMs(), Formatters.NowMs() + 30L * 86_400_000L), true);
     }
 
     public void PrintInvoice(InvoiceEntity inv)

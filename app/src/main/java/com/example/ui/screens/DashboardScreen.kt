@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,12 +26,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -60,6 +64,7 @@ import com.example.ui.components.ChartSegment
 import com.example.ui.components.DonutDistributionChart
 import com.example.ui.components.GuardCard
 import com.example.ui.components.KpiTile
+import com.example.ui.components.ProgressMetricBar
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.SyncStatePill
@@ -76,24 +81,30 @@ fun DashboardScreen(
     val sem = LocalSemanticColors.current
     val company = state.currentCompany
     val currency = company?.currency ?: "DZD"
+    val now = System.currentTimeMillis()
     val unreadReminders = state.reminders.count { !it.isRead && !it.isSnoozed }
-    val pendingTasks = state.tasks.count { it.status != "TERMINÉE" }
-    val lowStockCount = state.stockItems.count { it.quantity <= it.minThreshold }
+    val activeEmployees = state.employees.count { it.status == "ACTIF" }
+    val activeContracts = state.contracts.count { it.status == "ACTIF" }
     val expiringContracts = state.contracts.count {
         val d = Formatters.daysUntil(it.endDateAt)
         d != null && d <= 30
     }
+    val pendingTasks = state.tasks.count { it.status != "TERMINÉE" }
+    val upcomingAppts = state.appointments.count { it.startsAt >= now }
+    val lowStockCount = state.stockItems.count { it.quantity <= it.minThreshold }
     val pendingOutbox = state.outbox.count { it.status == "EN_ATTENTE" }
     val failedOutbox = state.outbox.count { it.status == "ÉCHEC" }
     val totalInvoicedTtc = state.invoices.sumOf { it.totalTtc }
     val paidTtc = state.invoices.filter { it.status == "PAYÉE" }.sumOf { it.totalTtc }
+    val unpaidTtc = (totalInvoicedTtc - paidTtc).coerceAtLeast(0.0)
+    val collectionRate = if (totalInvoicedTtc > 0.0) (paidTtc / totalInvoicedTtc).toFloat() else 0f
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Top Command Header
+        // Command Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -123,7 +134,7 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = state.currentUser?.let { "${it.fullName} • ${it.role}" } ?: "Espace local",
+                            text = state.currentUser?.let { "${it.fullName} • ${it.role}" } ?: "Centre de pilotage local",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -156,107 +167,88 @@ fun DashboardScreen(
             }
         }
 
-        // Hero Bleu Gardien Command Card
+        // Horizon Ardoise Financial Command Panel (restrained, crisp contrast in both themes)
         item {
-            val shape = RoundedCornerShape(20.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), shape)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Image(
-                    painter = painterResource(R.drawable.img_guard_hero_1797812964077),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
                 Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xE6081326),
-                                    Color(0xCC0D1B33),
-                                    Color(0x990A1426)
-                                )
-                            )
+                    modifier = Modifier.background(
+                        Brush.horizontalGradient(
+                            if (sem.isDark) listOf(Color(0xFF141E2E), Color(0xFF161C26))
+                            else listOf(Color(0xFFF0F4FC), Color(0xFFFFFFFF))
                         )
-                )
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "CHIFFRE FACTURÉ TTC",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF93C5FD),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        SyncStatePill(
-                            pendingCount = pendingOutbox,
-                            failedCount = failedOutbox,
-                            isServerConfigured = !company?.serverUrl.isNullOrBlank(),
-                            onClick = { onNavigate(AppRoute.SETTINGS_SYNC) }
-                        )
-                    }
-                    Text(
-                        text = Formatters.formatCurrency(totalInvoicedTtc, currency),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "PILOTAGE FINANCIER (TTC)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            SyncStatePill(
+                                pendingCount = pendingOutbox,
+                                failedCount = failedOutbox,
+                                isServerConfigured = state.isServerConnected || !company?.serverUrl.isNullOrBlank(),
+                                onClick = { onNavigate(AppRoute.SETTINGS_SYNC) }
+                            )
+                        }
                         Text(
-                            text = "Encaissé : ${Formatters.formatCurrency(paidTtc, currency)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF6EE7B7)
+                            text = Formatters.formatCurrency(totalInvoicedTtc, currency),
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "${state.invoices.size} facture(s)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFCBD5E1)
+                        ProgressMetricBar(
+                            progress = collectionRate,
+                            color = sem.success,
+                            label = "Encaissé : ${Formatters.formatCurrency(paidTtc, currency)}",
+                            trailing = "Reste : ${Formatters.formatCurrency(unpaidTtc, currency)}"
                         )
                     }
                 }
             }
         }
 
-        // Quick Actions Strip
+        // Quick Module Strip
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val actions = listOf(
                     Triple("Employés", Icons.Default.Groups, AppRoute.EMPLOYEES),
                     Triple("Flotte", Icons.Default.DirectionsCar, AppRoute.FLEET_EQUIPMENT),
                     Triple("Contrats", Icons.Default.Description, AppRoute.CONTRACTS_DOCS),
+                    Triple("Tâches", Icons.Default.TaskAlt, AppRoute.OPERATIONS),
                     Triple("Stock", Icons.Default.Inventory2, AppRoute.INVENTORY),
                     Triple("Factures", Icons.AutoMirrored.Filled.ReceiptLong, AppRoute.INVOICES)
                 )
                 items(actions) { (label, icon, route) ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onNavigate(route) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
                             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
@@ -264,13 +256,19 @@ fun DashboardScreen(
             }
         }
 
-        // KPI Grid
+        // Complete Operational KPI Grid (Real DB data only)
+        item {
+            SectionHeader(
+                title = "Indicateurs opérationnels",
+                subtitle = "Données locales temps réel"
+            )
+        }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     KpiTile(
                         label = "Employés actifs",
-                        value = state.employees.count { it.status == "ACTIF" }.toString(),
+                        value = activeEmployees.toString(),
                         icon = Icons.Default.Groups,
                         accent = MaterialTheme.colorScheme.primary,
                         subtitle = "${state.employees.size} total",
@@ -278,10 +276,10 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     KpiTile(
-                        label = "Véhicules & Engins",
-                        value = (state.vehicles.size + state.equipment.size).toString(),
+                        label = "Véhicules",
+                        value = state.vehicles.size.toString(),
                         icon = Icons.Default.DirectionsCar,
-                        accent = MaterialTheme.colorScheme.tertiary,
+                        accent = sem.info,
                         subtitle = "${state.vehicles.count { it.status == "MAINTENANCE" }} maint.",
                         onClick = { onNavigate(AppRoute.FLEET_EQUIPMENT) },
                         modifier = Modifier.weight(1f)
@@ -289,21 +287,61 @@ fun DashboardScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     KpiTile(
-                        label = "Contrats à surveiller",
-                        value = expiringContracts.toString(),
-                        icon = Icons.Default.Description,
-                        accent = if (expiringContracts > 0) sem.warning else sem.success,
-                        subtitle = "${state.contracts.size} actifs",
-                        onClick = { onNavigate(AppRoute.CONTRACTS_DOCS) },
+                        label = "Équipements",
+                        value = state.equipment.size.toString(),
+                        icon = Icons.Default.Build,
+                        accent = Color(0xFF818CF8),
+                        subtitle = "${state.equipment.count { it.conditionStatus == "EN PANNE" }} panne(s)",
+                        onClick = { onNavigate(AppRoute.FLEET_EQUIPMENT) },
                         modifier = Modifier.weight(1f)
                     )
                     KpiTile(
-                        label = "Alertes stock bas",
+                        label = "Contrats actifs",
+                        value = activeContracts.toString(),
+                        icon = Icons.Default.Description,
+                        accent = if (expiringContracts > 0) sem.warning else sem.success,
+                        subtitle = if (expiringContracts > 0) "$expiringContracts à échéance" else "À jour",
+                        onClick = { onNavigate(AppRoute.CONTRACTS_DOCS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KpiTile(
+                        label = "Tâches ouvertes",
+                        value = pendingTasks.toString(),
+                        icon = Icons.Default.TaskAlt,
+                        accent = MaterialTheme.colorScheme.primary,
+                        subtitle = "${state.tasks.count { it.status == "TERMINÉE" }} term.",
+                        onClick = { onNavigate(AppRoute.OPERATIONS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiTile(
+                        label = "RDV à venir",
+                        value = upcomingAppts.toString(),
+                        icon = Icons.Default.EventAvailable,
+                        accent = sem.info,
+                        subtitle = "${state.appointments.size} total",
+                        onClick = { onNavigate(AppRoute.OPERATIONS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KpiTile(
+                        label = "Stock bas",
                         value = lowStockCount.toString(),
                         icon = Icons.Default.Inventory2,
                         accent = if (lowStockCount > 0) MaterialTheme.colorScheme.error else sem.success,
-                        subtitle = "$pendingTasks tâches",
+                        subtitle = "${state.stockItems.size} réf.",
                         onClick = { onNavigate(AppRoute.INVENTORY) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiTile(
+                        label = "Échéances & rappels",
+                        value = unreadReminders.toString(),
+                        icon = Icons.Default.Notifications,
+                        accent = if (unreadReminders > 0) sem.warning else sem.success,
+                        subtitle = "${state.reminders.size} alerte(s)",
+                        onClick = { onNavigate(AppRoute.REMINDERS) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -315,9 +353,9 @@ fun DashboardScreen(
             GuardCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(
-                        title = "Suivi des tâches",
-                        subtitle = "Répartition par avancement",
-                        actionLabel = "Voir tout",
+                        title = "Avancement des tâches",
+                        subtitle = "Répartition réelle par statut",
+                        actionLabel = "Ouvrir",
                         onAction = { onNavigate(AppRoute.OPERATIONS) }
                     )
                     val todo = state.tasks.count { it.status == "À FAIRE" }.toFloat()
@@ -325,7 +363,7 @@ fun DashboardScreen(
                     val done = state.tasks.count { it.status == "TERMINÉE" }.toFloat()
                     if (state.tasks.isEmpty()) {
                         Text(
-                            text = "Aucune tâche enregistrée. Créez votre première tâche dans l'onglet Tâches.",
+                            text = "Aucune tâche enregistrée. Ajoutez une tâche structurée depuis l'onglet Tâches.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -349,14 +387,14 @@ fun DashboardScreen(
             GuardCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(
-                        title = "Vue d'ensemble du parc",
-                        subtitle = "Volumes enregistrés hors ligne"
+                        title = "Volumes du parc",
+                        subtitle = "Enregistrements actifs hors ligne"
                     )
                     BarSummaryChart(
                         bars = listOf(
                             ChartSegment("Pers.", state.employees.size.toFloat(), MaterialTheme.colorScheme.primary),
-                            ChartSegment("Véhic.", state.vehicles.size.toFloat(), MaterialTheme.colorScheme.tertiary),
-                            ChartSegment("Engins", state.equipment.size.toFloat(), Color(0xFF6366F1)),
+                            ChartSegment("Véhic.", state.vehicles.size.toFloat(), sem.info),
+                            ChartSegment("Engins", state.equipment.size.toFloat(), Color(0xFF818CF8)),
                             ChartSegment("Contr.", state.contracts.size.toFloat(), sem.warning),
                             ChartSegment("Stock", state.stockItems.size.toFloat(), sem.success)
                         )
@@ -365,17 +403,17 @@ fun DashboardScreen(
             }
         }
 
-        // Urgent Reminders Preview
+        // Upcoming Expirations & Reminders
         if (state.reminders.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Échéances & rappels",
-                    subtitle = "${unreadReminders} notification(s) non lue(s)",
-                    actionLabel = "Centre d'alertes",
+                    title = "Échéances prioritaires",
+                    subtitle = "$unreadReminders rappel(s) non lu(s)",
+                    actionLabel = "Tout voir",
                     onAction = { onNavigate(AppRoute.REMINDERS) }
                 )
             }
-            items(state.reminders.filter { !it.isSnoozed }.take(3)) { r ->
+            items(state.reminders.filter { !it.isSnoozed }.take(4)) { r ->
                 GuardCard(onClick = { onNavigate(AppRoute.REMINDERS) }) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -384,8 +422,8 @@ fun DashboardScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (r.severity == "URGENT") MaterialTheme.colorScheme.errorContainer
                                     else sem.warningContainer
@@ -396,24 +434,12 @@ fun DashboardScreen(
                                 Icons.Default.WarningAmber,
                                 contentDescription = null,
                                 tint = if (r.severity == "URGENT") MaterialTheme.colorScheme.error else sem.warning,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = r.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = r.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(r.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         StatusBadge(
                             text = if (r.dueAt != null) Formatters.expiryLabel(r.dueAt) else "Alerte",
@@ -424,18 +450,51 @@ fun DashboardScreen(
             }
         }
 
-        // Recent Activity Timeline
+        // Recent Appointments Preview
+        val nextAppointments = state.appointments.filter { it.startsAt >= now }.sortedBy { it.startsAt }.take(3)
+        if (nextAppointments.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Prochains rendez-vous",
+                    actionLabel = "Agenda",
+                    onAction = { onNavigate(AppRoute.OPERATIONS) }
+                )
+            }
+            items(nextAppointments, key = { it.id }) { a ->
+                GuardCard(onClick = { onNavigate(AppRoute.OPERATIONS) }) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(sem.infoContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = sem.info, modifier = Modifier.size(19.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(a.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a.location.ifBlank { "Lieu non précisé" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        StatusBadge(Formatters.formatDateTime(a.startsAt), BadgeTone.INFO)
+                    }
+                }
+            }
+        }
+
+        // Recent Activity
         item {
-            SectionHeader(
-                title = "Activité récente",
-                subtitle = "Journal d'audit local"
-            )
+            SectionHeader(title = "Activité récente", subtitle = "Journal d'audit local")
         }
         if (state.auditLogs.isEmpty()) {
             item {
                 GuardCard {
                     Text(
-                        text = "Aucune activité récente enregistrée.",
+                        text = "Aucune activité enregistrée pour le moment.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)
@@ -459,18 +518,8 @@ fun DashboardScreen(
                     }
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${log.action} • ${log.targetLabel}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${log.actorName} • ${Formatters.formatDateTime(log.createdAt)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("${log.action} • ${log.targetLabel}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${log.actorName} • ${Formatters.formatDateTime(log.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

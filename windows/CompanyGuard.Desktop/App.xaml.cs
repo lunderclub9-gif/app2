@@ -1,12 +1,31 @@
 using System.Globalization;
+using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Windows;
+using Microsoft.Win32;
 
 namespace CompanyGuard.Desktop;
 
+public sealed class UiPreferences
+{
+    public string ThemeMode { get; set; } = App.ThemeDark;
+    public Dictionary<string, string> ViewModes { get; set; } = new();
+}
+
 public partial class App : Application
 {
+    public const string ThemeLight = "LIGHT";
+    public const string ThemeDark = "DARK";
+    public const string ThemeSystem = "SYSTEM";
+
     private Mutex? _singleInstanceMutex;
+
+    private static string PrefsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "CompanyGuard",
+        "ui_prefs.json"
+    );
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -23,6 +42,75 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+        var prefs = LoadUiPreferences();
+        ApplyThemeMode(prefs.ThemeMode);
+    }
+
+    public static UiPreferences LoadUiPreferences()
+    {
+        try
+        {
+            if (File.Exists(PrefsPath))
+            {
+                var json = File.ReadAllText(PrefsPath);
+                var parsed = JsonSerializer.Deserialize<UiPreferences>(json);
+                if (parsed is not null)
+                {
+                    if (parsed.ThemeMode is not (ThemeLight or ThemeDark or ThemeSystem))
+                        parsed.ThemeMode = ThemeDark;
+                    parsed.ViewModes ??= new Dictionary<string, string>();
+                    return parsed;
+                }
+            }
+        }
+        catch
+        {
+            // Préférences par défaut si fichier absent ou illisible
+        }
+        return new UiPreferences();
+    }
+
+    public static void SaveUiPreferences(UiPreferences prefs)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(PrefsPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var json = JsonSerializer.Serialize(prefs, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(PrefsPath, json);
+        }
+        catch
+        {
+            // Ne bloque jamais l'interface si l'écriture échoue
+        }
+    }
+
+    public static bool ResolveEffectiveDark(string mode) => mode switch
+    {
+        ThemeLight => false,
+        ThemeDark => true,
+        ThemeSystem => ReadWindowsAppsUseDarkTheme(),
+        _ => true
+    };
+
+    private static bool ReadWindowsAppsUseDarkTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("AppsUseLightTheme") is int value)
+                return value == 0;
+        }
+        catch
+        {
+            // Fallback sombre si registre indisponible
+        }
+        return true;
+    }
+
+    public static void ApplyThemeMode(string mode)
+    {
+        ApplyTheme(ResolveEffectiveDark(mode));
     }
 
     public static void ApplyTheme(bool darkTheme)

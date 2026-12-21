@@ -73,3 +73,17 @@ Aucune donnée fictive, aucun conflit simulé, aucun faux succès de synchronisa
 - **Appareil Android physique** : aucun émulateur ni `adb` accessible ici → tester l'installation APK, la caméra/fichiers, le redémarrage hors ligne et la restauration inter-appareils sur un téléphone réel.
 - **Dépôt GitHub distant** : aucun `git remote` configuré dans cet environnement isolé → pousser la branche `feature/company-guard-v2-production-complete` vers votre dépôt et ouvrir une Pull Request vers `main`.
 - **Clé de signature Play Store permanente** : à créer et sauvegarder hors dépôt (configurer les secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+
+
+---
+
+## 5. Refonte UI/UX « Horizon Ardoise » & Formulaires intelligents
+
+- Nouvelle identité visuelle **Horizon Ardoise** (sombre *Carbon-Slate* `#0D1117` / `#161C26` + `#4F8EF7`, clair *Architectural Daylight* `#F4F6FA` / `#FFFFFF` + `#1E5ED6`) et sélecteur persistant **3 modes** (`Clair` / `Sombre` / `Système`) sur Android et Windows.
+- Système complet de **formulaires structurés modaux** (sections groupées, validation française inline, protection contre la perte de modifications non enregistrées, sélecteurs date/heure/dropdown/switch, lignes de facturation dynamiques avec calcul décimal exact `HT / Remise / TVA / TTC`, fiches détaillées complètes) sur **Android** et **Windows** (`AutoGenerateColumns="False"` avec colonnes françaises explicites).
+- Vérifications mises à jour (voir [`docs/UI_REDESIGN_REPORT.md`](UI_REDESIGN_REPORT.md)) :
+  - Tests unitaires & Robolectric Android : **29 / 29 réussis** (`0` échec, `0` ignoré).
+  - Build release Android + `lintVitalRelease` : **réussi** (`APK Signature Scheme v2` vérifié).
+  - SHA-256 APK release (`release/android/company-guard-release.apk`, 15 Mo) : `3727a48e8ea7aed55d34a0f94b9f1ff6fe7c7d609ef6f34148820d87979fbcf6`.
+  - Validation syntaxique XAML Windows (`4 / 4` fichiers) : **réussie**.
+  - Tests API serveur (`node --test server/tests/api.test.mjs`) : **5 / 5 réussis**.

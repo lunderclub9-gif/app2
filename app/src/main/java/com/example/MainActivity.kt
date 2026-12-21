@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,6 +80,7 @@ import com.example.ui.screens.RemindersNotificationsScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsSyncScreen
 import com.example.ui.screens.TrashScreen
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.CompanyGuardTheme
 import com.example.viewmodel.AppRoute
 import com.example.viewmodel.MainUiState
@@ -91,8 +93,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = viewModel()
             val state by vm.uiState.collectAsStateWithLifecycle()
+            val useDark = when (state.themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
 
-            CompanyGuardTheme(darkTheme = state.darkTheme) {
+            CompanyGuardTheme(darkTheme = useDark) {
                 CompanyGuardRoot(state = state, vm = vm)
             }
         }
@@ -255,7 +262,12 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                     )
                                     AppRoute.EMPLOYEES -> EmployeesScreen(
                                         companyId = company.id,
+                                        currency = company.currency,
                                         employees = state.employees,
+                                        tasks = state.tasks,
+                                        documents = state.documents,
+                                        preferredView = state.viewModes["employees"] ?: "cards",
+                                        onChangeView = { vm.setViewMode("employees", it) },
                                         onBack = { vm.navigateBack() },
                                         onSave = vm::saveEmployee,
                                         onMoveToTrash = { vm.moveToTrash("EMPLOYÉ", it.id, it.fullName) }
@@ -265,6 +277,11 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         currency = company.currency,
                                         vehicles = state.vehicles,
                                         equipment = state.equipment,
+                                        employees = state.employees,
+                                        preferredVehicleView = state.viewModes["vehicles"] ?: "cards",
+                                        preferredEquipView = state.viewModes["equipment"] ?: "cards",
+                                        onChangeVehicleView = { vm.setViewMode("vehicles", it) },
+                                        onChangeEquipView = { vm.setViewMode("equipment", it) },
                                         onBack = { vm.navigateBack() },
                                         onSaveVehicle = vm::saveVehicle,
                                         onDeleteVehicle = { vm.moveToTrash("VÉHICULE", it.id, "${it.brand} ${it.model}") },
@@ -276,6 +293,11 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         currency = company.currency,
                                         contracts = state.contracts,
                                         documents = state.documents,
+                                        employees = state.employees,
+                                        preferredContractView = state.viewModes["contracts"] ?: "cards",
+                                        preferredDocView = state.viewModes["documents"] ?: "list",
+                                        onChangeContractView = { vm.setViewMode("contracts", it) },
+                                        onChangeDocView = { vm.setViewMode("documents", it) },
                                         onBack = { vm.navigateBack() },
                                         onSaveContract = vm::saveContract,
                                         onDeleteContract = { vm.moveToTrash("CONTRAT", it.id, it.title) },
@@ -287,6 +309,14 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         companyId = company.id,
                                         tasks = state.tasks,
                                         appointments = state.appointments,
+                                        employees = state.employees,
+                                        vehicles = state.vehicles,
+                                        equipment = state.equipment,
+                                        contracts = state.contracts,
+                                        preferredTaskView = state.viewModes["tasks"] ?: "list",
+                                        preferredApptView = state.viewModes["appointments"] ?: "timeline",
+                                        onChangeTaskView = { vm.setViewMode("tasks", it) },
+                                        onChangeApptView = { vm.setViewMode("appointments", it) },
                                         onSaveTask = vm::saveTask,
                                         onDeleteTask = { vm.moveToTrash("TÂCHE", it.id, it.title) },
                                         onSaveAppointment = vm::saveAppointment,
@@ -297,6 +327,8 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         currency = company.currency,
                                         stockItems = state.stockItems,
                                         movements = state.stockMovements,
+                                        preferredView = state.viewModes["inventory"] ?: "cards",
+                                        onChangeView = { vm.setViewMode("inventory", it) },
                                         onBack = { vm.navigateBack() },
                                         onSaveItem = vm::saveStockItem,
                                         onRecordMovement = vm::recordStockMovement,
@@ -306,6 +338,7 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                         currency = company.currency,
                                         defaultVatRate = company.defaultVatRate,
                                         invoices = state.invoices,
+                                        contracts = state.contracts,
                                         onBack = { vm.navigateBack() },
                                         onSaveInvoice = vm::createOrUpdateInvoice,
                                         onExportPdf = vm::exportInvoicePdf,
@@ -331,7 +364,7 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                                     )
                                     AppRoute.SETTINGS_SYNC -> SettingsSyncScreen(
                                         state = state,
-                                        onToggleDarkTheme = vm::toggleDarkTheme,
+                                        onSelectThemeMode = vm::setThemeMode,
                                         onSaveCompanyPrefs = vm::updateCompanyPreferences,
                                         onTestServer = vm::testServerConnection,
                                         onConnectServer = vm::connectToServer,

@@ -63,6 +63,7 @@ import com.example.ui.components.GuardCard
 import com.example.ui.components.InfoRow
 import com.example.ui.components.ModuleTopHeader
 import com.example.ui.components.StatusBadge
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 import com.example.viewmodel.MainUiState
@@ -70,7 +71,7 @@ import com.example.viewmodel.MainUiState
 @Composable
 fun SettingsSyncScreen(
     state: MainUiState,
-    onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     onSaveCompanyPrefs: (currency: String, vatRate: Double, serverUrl: String) -> Unit,
     onTestServer: (url: String, port: String) -> Unit,
     onConnectServer: (url: String, port: String, workspaceId: String, email: String, password: String) -> Unit,
@@ -149,19 +150,22 @@ fun SettingsSyncScreen(
             item {
                 GuardCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text("Thème sombre Bleu Gardien", style = MaterialTheme.typography.titleMedium)
-                                    Text("Désactivez pour passer au thème clair", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text("Apparence — Horizon Ardoise", style = MaterialTheme.typography.titleMedium)
+                                Text("Appliquée immédiatement et mémorisée après redémarrage", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Switch(
-                                checked = state.darkTheme,
-                                onCheckedChange = onToggleDarkTheme,
-                                modifier = Modifier.testTag("theme_switch")
-                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            AppThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.themeMode == mode,
+                                    onClick = { onSelectThemeMode(mode) },
+                                    label = { Text(mode.label) },
+                                    modifier = Modifier.testTag("theme_mode_${mode.storageKey.lowercase()}")
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Devise :", style = MaterialTheme.typography.labelLarge)
