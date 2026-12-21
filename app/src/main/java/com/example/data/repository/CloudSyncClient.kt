@@ -455,7 +455,14 @@ class CloudSyncClient(
                         }
                     }
                     "DUPLICATE" -> {
-                        if (normalizeEntityType(op.entityType) == "DOCUMENT") uploadDocument(companyId, link, token, op)
+                        if (normalizeEntityType(op.entityType) == "DOCUMENT") {
+                            val docErr = uploadDocument(companyId, link, token, op)
+                            if (docErr != null) {
+                                db.syncDao().insertOutbox(op.copy(status = "ÉCHEC", attempts = op.attempts + 1, lastError = docErr))
+                                failed++
+                                continue
+                            }
+                        }
                         db.syncDao().insertOutbox(op.copy(status = "SYNCHRONISÉ", attempts = op.attempts + 1, lastError = ""))
                         pushed++
                     }
