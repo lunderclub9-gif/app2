@@ -83,22 +83,28 @@ jobs:
       - name: Inspect hosted state before deploy (read-only)
         run: npm --prefix supabase/tools run verify || true
       - name: Create backup (pg_dump custom format)
-        continue-on-error: true
         run: |
+          set -euo pipefail
           TS=$(date -u +%Y%m%dT%H%M%SZ)
           mkdir -p backups
-          PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="backups/backup-${TS}.dump" --no-owner --no-acl 2>&1 || {
-            echo "pg_dump failed"
-            echo "BACKUP FAILED - continuing anyway"
-          }
-          if [ -f backups/backup-*.dump ]; then
-            echo "Backup file exists"
-            ls -la backups/
-          else
-            echo "No backup file created"
-          fi
+          BACKUP_FILE="backups/backup-${TS}.dump"
+          PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="${BACKUP_FILE}" --no-owner --no-acl
+          test -s "${BACKUP_FILE}"
+          echo "Backup created: ${BACKUP_FILE}"
+          ls -la backups/
+          # Verify the custom-format backup can be read
+          pg_restore --list "${BACKUP_FILE}" > /tmp/backup_list.txt
+          test -s /tmp/backup_list.txt
+          echo "Backup verified with pg_restore --list ($(wc -l < /tmp/backup_list.txt) entries)."
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Upload verified backup artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-verified
+          path: backups/
+          retention-days: 30
       - name: Deploy migrations
         run: |
           cd supabase/tools

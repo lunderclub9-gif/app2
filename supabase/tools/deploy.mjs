@@ -36,7 +36,9 @@ async function loadCaCert() {
 }
 
 async function sslConfig(url) {
-  if (url.includes('sslmode=disable')) return false;
+  if (url.includes('sslmode=disable')) {
+    throw new Error('sslmode=disable is not allowed for production deployments.');
+  }
   const ca = await loadCaCert();
   if (ca) return { rejectUnauthorized: true, ca };
   // Repli sûr : si le certificat est absent, on refuse plutôt que de désactiver la vérification.
