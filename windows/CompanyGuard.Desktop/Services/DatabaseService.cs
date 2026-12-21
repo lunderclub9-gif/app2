@@ -166,6 +166,11 @@ public sealed class DatabaseService
                 resolved INTEGER NOT NULL DEFAULT 0, resolution TEXT NOT NULL DEFAULT '', detectedAt INTEGER NOT NULL,
                 remoteConflictId TEXT NOT NULL DEFAULT '', baseVersion INTEGER NOT NULL DEFAULT -1
             );
+            CREATE TABLE IF NOT EXISTS sync_server_versions (
+                companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL,
+                serverVersion INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
+                PRIMARY KEY(companyId, entityType, entityId)
+            );
             CREATE TABLE IF NOT EXISTS audit_logs (
                 id TEXT PRIMARY KEY, companyId TEXT NOT NULL, actorName TEXT NOT NULL, module TEXT NOT NULL,
                 action TEXT NOT NULL, targetLabel TEXT NOT NULL, createdAt INTEGER NOT NULL
@@ -188,6 +193,15 @@ public sealed class DatabaseService
         EnsureColumn(conn, "sync_outbox", "baseVersion", "INTEGER NOT NULL DEFAULT -1");
         EnsureColumn(conn, "sync_conflicts", "remoteConflictId", "TEXT NOT NULL DEFAULT ''");
         EnsureColumn(conn, "sync_conflicts", "baseVersion", "INTEGER NOT NULL DEFAULT -1");
+        using var serverVersions = conn.CreateCommand();
+        serverVersions.CommandText = """
+            CREATE TABLE IF NOT EXISTS sync_server_versions (
+                companyId TEXT NOT NULL, entityType TEXT NOT NULL, entityId TEXT NOT NULL,
+                serverVersion INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
+                PRIMARY KEY(companyId, entityType, entityId)
+            )
+            """;
+        serverVersions.ExecuteNonQuery();
     }
 
     private static void EnsureColumn(SqliteConnection conn, string table, string column, string definition)
@@ -702,13 +716,33 @@ public sealed class DatabaseService
 
     private static int GetEntityVersion(SqliteConnection conn, SqliteTransaction tx, string table, string companyId, string entityId)
     {
-        using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = $"SELECT version FROM {table} WHERE companyId=$c AND id=$id";
-        cmd.Parameters.AddWithValue("$c", companyId);
-        cmd.Parameters.AddWithValue("$id", entityId);
-        var value = cmd.ExecuteScalar();
-        return value is null || value == DBNull.Value ? -1 : Convert.ToInt32(value);
+        using (var lookup = conn.CreateCommand())
+        {
+            lookup.Transaction = tx;
+            lookup.CommandText = $"SELECT entityType FROM sync_outbox WHERE companyId=$c AND entityId=$e ORDER BY createdAt DESC LIMIT 1";
+            lookup.Parameters.AddWithValue("$c", companyId);
+            lookup.Parameters.AddWithValue("$e", entityId);
+            var queuedType = lookup.ExecuteScalar()?.ToString();
+            if (!string.IsNullOrWhiteSpace(queuedType))
+            {
+                var known = GetKnownServerVersion(conn, tx, companyId, queuedType, entityId);
+                if (known.HasValue) return known.Value;
+                var pending = GetPendingBaseVersion(conn, tx, companyId, entityId);
+                if (pending.HasValue) return pending.Value;
+                return 0;
+            }
+        }
+
+        using (var lookup = conn.CreateCommand())
+        {
+            lookup.Transaction = tx;
+            lookup.CommandText = $"SELECT serverVersion FROM sync_server_versions WHERE companyId=$c AND entityId=$e LIMIT 1";
+            lookup.Parameters.AddWithValue("$c", companyId);
+            lookup.Parameters.AddWithValue("$e", entityId);
+            var value = lookup.ExecuteScalar();
+            if (value is not null && value != DBNull.Value) return Convert.ToInt32(value);
+        }
+        return 0;
     }
 
     public void MoveToTrash(string cid, string actorName, string entityType, string entityId, string label)
@@ -1140,6 +1174,80 @@ public sealed class DatabaseService
         cmd.ExecuteNonQuery();
     }
 
+    private static string NormalizeSyncEntityType(string entityType) => (entityType ?? "").Trim().ToUpperInvariant() switch
+    {
+        "EMPLOYÉ" => "EMPLOYEE",
+        "VÉHICULE" => "VEHICLE",
+        "ÉQUIPEMENT" => "EQUIPMENT",
+        "CONTRAT" => "CONTRACT",
+        "TÂCHE" => "TASK",
+        "RENDEZ-VOUS" => "APPOINTMENT",
+        "FACTURE" => "INVOICE",
+        var value => value
+    };
+
+    private static int? GetKnownServerVersion(SqliteConnection conn, SqliteTransaction tx,
+        string companyId, string entityType, string entityId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT serverVersion FROM sync_server_versions
+            WHERE companyId=$c AND entityType=$t AND entityId=$e
+            """;
+        cmd.Parameters.AddWithValue("$c", companyId);
+        cmd.Parameters.AddWithValue("$t", NormalizeSyncEntityType(entityType));
+        cmd.Parameters.AddWithValue("$e", entityId);
+        var value = cmd.ExecuteScalar();
+        return value is null || value == DBNull.Value ? null : Convert.ToInt32(value);
+    }
+
+    private static int? GetPendingBaseVersion(SqliteConnection conn, SqliteTransaction tx,
+        string companyId, string entityId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT MIN(CASE WHEN baseVersion >= 0 THEN baseVersion END)
+            FROM sync_outbox
+            WHERE companyId=$c AND entityId=$e
+              AND status IN ('EN_ATTENTE','ÉCHEC','CONFLIT')
+            """;
+        cmd.Parameters.AddWithValue("$c", companyId);
+        cmd.Parameters.AddWithValue("$e", entityId);
+        var value = cmd.ExecuteScalar();
+        return value is null || value == DBNull.Value ? null : Convert.ToInt32(value);
+    }
+
+    private static void RecordServerVersion(SqliteConnection conn, SqliteTransaction tx,
+        string companyId, string entityType, string entityId, int serverVersion, long updatedAt)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO sync_server_versions(companyId, entityType, entityId, serverVersion, updatedAt)
+            VALUES ($c,$t,$e,$v,$u)
+            ON CONFLICT(companyId, entityType, entityId) DO UPDATE SET
+                serverVersion=excluded.serverVersion,
+                updatedAt=excluded.updatedAt
+            WHERE excluded.serverVersion >= sync_server_versions.serverVersion
+            """;
+        cmd.Parameters.AddWithValue("$c", companyId);
+        cmd.Parameters.AddWithValue("$t", NormalizeSyncEntityType(entityType));
+        cmd.Parameters.AddWithValue("$e", entityId);
+        cmd.Parameters.AddWithValue("$v", Math.Max(0, serverVersion));
+        cmd.Parameters.AddWithValue("$u", updatedAt);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void RecordServerVersion(string companyId, string entityType, string entityId, int serverVersion, long? updatedAt = null)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        RecordServerVersion(conn, tx, companyId, entityType, entityId, serverVersion, updatedAt ?? Formatters.NowMs());
+        tx.Commit();
+    }
+
     private static int InferBaseVersion(string operation, string payloadJson)
     {
         if (string.Equals(operation, "CREATE", StringComparison.OrdinalIgnoreCase)) return 0;
@@ -1166,21 +1274,15 @@ public sealed class DatabaseService
         string json,
         int? explicitBaseVersion = null)
     {
-        var baseVersion = explicitBaseVersion ?? InferBaseVersion(op, json);
-        using (var existing = c.CreateCommand())
-        {
-            existing.Transaction = tx;
-            existing.CommandText = """
-                SELECT MIN(baseVersion) FROM sync_outbox
-                WHERE companyId=$c AND entityId=$e
-                  AND status IN ('EN_ATTENTE','ÉCHEC','CONFLIT')
-                """;
-            existing.Parameters.AddWithValue("$c", cid);
-            existing.Parameters.AddWithValue("$e", entityId);
-            var value = existing.ExecuteScalar();
-            if (value is not null && value != DBNull.Value)
-                baseVersion = Math.Min(baseVersion, Convert.ToInt32(value));
-        }
+        var baseVersion = GetKnownServerVersion(c, tx, cid, entityType, entityId)
+            ?? GetPendingBaseVersion(c, tx, cid, entityId)
+            ?? explicitBaseVersion
+            ?? InferBaseVersion(op, json);
+        // Unknown historical baselines use zero deliberately. The server will turn this
+        // into a conflict for any existing row, never into an unchecked overwrite.
+        baseVersion = Math.Max(0, baseVersion);
+        var queuedBase = GetPendingBaseVersion(c, tx, cid, entityId);
+        if (queuedBase.HasValue) baseVersion = Math.Min(baseVersion, queuedBase.Value);
 
         InsertOutboxDirect(c, tx, new SyncOutboxEntity(
             Formatters.NewUuid(), cid, entityType, entityId, op, json,
@@ -1218,12 +1320,23 @@ public sealed class DatabaseService
         }
 
         var changed = 0;
+        for (var i = 0; i < pending.Count; i++)
+        {
+            if (pending[i].BaseVersion >= 0) continue;
+            using var rebaseLegacy = conn.CreateCommand();
+            rebaseLegacy.Transaction = tx;
+            rebaseLegacy.CommandText = "UPDATE sync_outbox SET baseVersion=0 WHERE id=$id AND baseVersion<0";
+            rebaseLegacy.Parameters.AddWithValue("$id", pending[i].Id);
+            changed += rebaseLegacy.ExecuteNonQuery();
+            pending[i] = pending[i] with { BaseVersion = 0 };
+        }
+
         foreach (var group in pending.GroupBy(x => (x.EntityType, x.EntityId)))
         {
             var rows = group.ToList();
             if (rows.Count < 2) continue;
 
-            var earliestBase = rows.Min(x => x.BaseVersion);
+            var earliestBase = rows.Where(x => x.BaseVersion >= 0).Select(x => x.BaseVersion).DefaultIfEmpty(0).Min();
             var first = rows[0];
             var last = rows[^1];
             var allStateEdits = rows.All(x => x.Operation is "CREATE" or "UPDATE" or "UPSERT");
@@ -1662,6 +1775,7 @@ public sealed class DatabaseService
                 tx.Rollback();
                 return false;
         }
+        RecordServerVersion(conn, tx, localCompanyId, type, entityId, version, updatedAt);
         tx.Commit();
         return true;
     }
