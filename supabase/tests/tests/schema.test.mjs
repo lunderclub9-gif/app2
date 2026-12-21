@@ -95,7 +95,7 @@ test('un utilisateur authentifié sans entreprise ne voit aucune donnée métier
       d.query('SELECT public.sync_push($1, $2, $3::jsonb)', [
         owner.companyId,
         ownerDev,
-        JSON.stringify([{ id: 'o1', idempotencyKey: 'k1', entityType: 'EMPLOYEE', entityId: 'emp-1', operation: 'CREATE', payload: { fullName: 'Sami', version: 1 } }]),
+        JSON.stringify([{ id: 'o1', idempotencyKey: 'k1', entityType: 'EMPLOYEE', entityId: 'emp-1', operation: 'CREATE', baseVersion: 0, payload: { fullName: 'Sami', version: 1 } }]),
       ])
     );
     const stranger = await testDb.createAuthUser('stranger@none.dz');
