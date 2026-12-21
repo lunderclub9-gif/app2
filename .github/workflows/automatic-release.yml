@@ -20,6 +20,12 @@ on:
       - "supabase/**"
       - ".github/workflows/**"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a public GitHub Release after validation"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -251,7 +257,7 @@ jobs:
           retention-days: 1
 
   publish-release:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     permissions:
