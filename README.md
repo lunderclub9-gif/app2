@@ -27,3 +27,16 @@ bash -n supabase/scripts/backup.sh && bash -n supabase/scripts/restore.sh
 ```
 
 Consultez [`docs/CLIENT_INSTALLATION.md`](docs/CLIENT_INSTALLATION.md), [`docs/SERVER_DEPLOYMENT.md`](docs/SERVER_DEPLOYMENT.md) et [`docs/FINAL_PRODUCTION_REPORT.md`](docs/FINAL_PRODUCTION_REPORT.md).
+
+
+## Téléchargements
+
+Les versions publiées sont disponibles dans [GitHub Releases](https://github.com/lunderclub9-gif/app2/releases/latest).
+
+- [Installateur Windows 11 (.exe)](https://github.com/lunderclub9-gif/app2/releases/latest/download/CompanyGuard-Setup-1.0.0.exe)
+- [Application Android (.apk)](https://github.com/lunderclub9-gif/app2/releases/latest/download/company-guard-android.apk)
+- [Sommes de contrôle SHA-256](https://github.com/lunderclub9-gif/app2/releases/latest)
+
+Une nouvelle release est automatiquement créée après chaque push sur `main` qui modifie le code de l'application, du serveur, de Supabase ou les workflows. La publication n'a lieu que si les deux builds (Windows et Android) réussissent. Les liens `releases/latest/download/...` restent stables et pointent vers les fichiers du dernier release publié.
+
+**Signature Android :** configurez le secret GitHub `ANDROID_DEBUG_KEYSTORE_BASE64` avec le keystore Android encodé en Base64 pour conserver la même signature entre les versions. Sans ce secret, le pipeline produit un APK de test signé temporairement ; l'installation initiale fonctionne, mais une mise à jour par-dessus une version précédente peut exiger sa désinstallation.
