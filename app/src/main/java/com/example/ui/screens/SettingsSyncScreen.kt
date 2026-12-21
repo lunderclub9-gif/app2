@@ -72,10 +72,7 @@ import com.example.viewmodel.MainUiState
 fun SettingsSyncScreen(
     state: MainUiState,
     onSelectThemeMode: (AppThemeMode) -> Unit,
-    onSaveCompanyPrefs: (currency: String, vatRate: Double, serverUrl: String) -> Unit,
-    onTestServer: (url: String, port: String) -> Unit,
-    onConnectServer: (url: String, port: String, workspaceId: String, email: String, password: String) -> Unit,
-    onDisconnectServer: () -> Unit,
+    onSaveCompanyPrefs: (currency: String, vatRate: Double) -> Unit,
     onSyncNow: () -> Unit,
     onGeneratePairing: () -> Unit,
     onRevokePairing: () -> Unit,
@@ -96,11 +93,6 @@ fun SettingsSyncScreen(
     val company = state.currentCompany
     var currency by remember(company?.currency) { mutableStateOf(company?.currency ?: "DZD") }
     var vatText by remember(company?.defaultVatRate) { mutableStateOf((company?.defaultVatRate ?: 19.0).toString()) }
-    var serverUrl by remember(company?.serverUrl) { mutableStateOf(company?.serverUrl ?: "") }
-    var serverPort by remember(state.serverPort) { mutableStateOf(state.serverPort) }
-    var workspaceId by remember(state.serverWorkspaceId) { mutableStateOf(state.serverWorkspaceId) }
-    var serverEmail by remember(state.currentUser?.email) { mutableStateOf(state.currentUser?.email ?: "") }
-    var serverPassword by remember { mutableStateOf("") }
     val pendingOutbox = state.outbox.count { it.status == "EN_ATTENTE" }
     val openConflicts = state.conflicts.filter { !it.resolved }
 
@@ -140,7 +132,7 @@ fun SettingsSyncScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         ModuleTopHeader(
             title = "Paramètres & Sync",
-            subtitle = "Sécurité, sauvegardes portables, appareils et serveur"
+            subtitle = "Sécurité, sauvegardes portables, appareils et synchronisation"
         )
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
@@ -181,14 +173,14 @@ fun SettingsSyncScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Button(
-                            onClick = { onSaveCompanyPrefs(currency, vatText.replace(",", ".").toDoubleOrNull() ?: 19.0, serverUrl) },
+                            onClick = { onSaveCompanyPrefs(currency, vatText.replace(",", ".").toDoubleOrNull() ?: 19.0) },
                             modifier = Modifier.align(Alignment.End)
                         ) { Text("Enregistrer préférences") }
                     }
                 }
             }
 
-            // Connexion serveur privé (indépendant de l'application)
+            // Synchronisation sécurisée automatique (aucune configuration serveur)
             item {
                 GuardCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -199,112 +191,32 @@ fun SettingsSyncScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                                Text("Connexion serveur", style = MaterialTheme.typography.titleMedium)
+                                Text("Synchronisation sécurisée", style = MaterialTheme.typography.titleMedium)
                             }
                             StatusBadge(
-                                text = if (state.isServerConnected) "CONNECTÉ" else "HORS LIGNE",
+                                text = when {
+                                    state.isSyncing -> "SYNCHRONISATION EN COURS"
+                                    state.isServerConnected -> "SYNCHRONISÉ"
+                                    else -> "MODE HORS LIGNE"
+                                },
                                 tone = if (state.isServerConnected) BadgeTone.SUCCESS else BadgeTone.NEUTRAL
                             )
                         }
                         Text(
-                            "L'application fonctionne sans serveur. Saisissez manuellement l'URL HTTPS de votre serveur privé déployé séparément (aucune clé service_role côté client).",
+                            "La connexion et la synchronisation entre vos appareils sont automatiques. Aucune adresse de serveur ni clé n'est à saisir. Hors ligne, l'application continue de fonctionner et envoie les modifications dès le retour d'Internet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         InfoRow("Statut synchronisation", state.syncStatusMessage)
                         InfoRow("Dernière sync réussie", state.lastSyncAt?.let { Formatters.formatDateTime(it) } ?: "Jamais")
                         InfoRow("File d'attente Outbox", "$pendingOutbox opération(s) locale(s)")
-
-                        OutlinedTextField(
-                            value = serverUrl,
-                            onValueChange = { serverUrl = it },
-                            label = { Text("URL HTTPS du serveur") },
-                            placeholder = { Text("https://votre-serveur-prive") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("server_url_input")
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = serverPort,
-                                onValueChange = { serverPort = it.filter { ch -> ch.isDigit() } },
-                                label = { Text("Port (optionnel)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(0.4f)
-                            )
-                            OutlinedTextField(
-                                value = workspaceId,
-                                onValueChange = { workspaceId = it },
-                                label = { Text("ID société / espace") },
-                                singleLine = true,
-                                modifier = Modifier.weight(0.6f)
-                            )
-                        }
-                        if (!state.isServerConnected) {
-                            OutlinedTextField(
-                                value = serverEmail,
-                                onValueChange = { serverEmail = it },
-                                label = { Text("E-mail compte serveur") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = serverPassword,
-                                onValueChange = { serverPassword = it },
-                                label = { Text("Mot de passe serveur") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                enabled = !state.isTestingServer && !state.isSyncing,
-                                onClick = { onTestServer(serverUrl, serverPort) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (state.isTestingServer) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Text("Tester")
-                            }
-                            if (!state.isServerConnected) {
-                                Button(
-                                    enabled = !state.isTestingServer,
-                                    onClick = {
-                                        val pwd = serverPassword
-                                        serverPassword = ""
-                                        onConnectServer(serverUrl, serverPort, workspaceId, serverEmail, pwd)
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("connect_server_button")
-                                ) { Text("Connecter") }
-                            } else {
-                                OutlinedButton(
-                                    onClick = onDisconnectServer,
-                                    modifier = Modifier.weight(1f).testTag("disconnect_server_button")
-                                ) { Text("Déconnecter") }
-                            }
-                        }
-                        if (state.isServerConnected) {
-                            Button(
-                                enabled = !state.isSyncing,
-                                onClick = onSyncNow,
-                                modifier = Modifier.fillMaxWidth().testTag("sync_now_button")
-                            ) {
-                                if (state.isSyncing) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Text("Synchroniser maintenant")
-                            }
-                        }
-                        state.serverHealth?.let { h ->
-                            Surface(
-                                color = if (h.reachable) sem.successContainer else sem.warningContainer,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = h.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (h.reachable) sem.success else sem.warning,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
+                        Button(
+                            enabled = !state.isSyncing && !state.isTestingServer,
+                            onClick = onSyncNow,
+                            modifier = Modifier.fillMaxWidth().testTag("sync_now_button")
+                        ) {
+                            if (state.isSyncing) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Text("Synchroniser maintenant")
                         }
                         state.serverError?.let { err ->
                             Surface(

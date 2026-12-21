@@ -17,6 +17,8 @@ import com.example.util.Formatters
 import com.example.util.LocalNotificationHelper
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class AppRoute {
@@ -76,7 +78,7 @@ data class MainUiState(
     val serverWorkspaceId: String = "",
     val isServerConnected: Boolean = false,
     val lastSyncAt: Long? = null,
-    val syncStatusMessage: String = "Mode local hors ligne (aucun serveur requis).",
+    val syncStatusMessage: String = "Mode hors ligne. Vos données restent disponibles localement.",
     val serverError: String? = null,
     val pairingSession: SecurityManager.PairingTokenState? = null,
     val backupPreview: BackupPreview? = null,
@@ -106,8 +108,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("cg_ui_prefs", Context.MODE_PRIVATE)
 
     private val _sessionCompanyId = MutableStateFlow<String?>(null)
-    private var serverAccessToken: String = ""
-    private var serverDeviceId: String = ""
     private val initialThemeMode = AppThemeMode.fromStorage(
         raw = prefs.getString("theme_mode", null),
         legacyDark = prefs.getBoolean("dark_theme", true)
@@ -153,6 +153,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     _sessionCompanyId.value = company.id
+                    // Reconnexion cloud silencieuse via le jeton conservé (Android Keystore).
+                    launchCloudConnect(user.email, null, false)
                 } else {
                     _baseState.update { it.copy(isBooting = false, hasLocalAccounts = hasAccounts) }
                 }
@@ -163,6 +165,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         // Souscriptions réactives Room filtrées par companyId
         observeWorkspaceStreams()
+
+        // Synchronisation automatique sobre : toutes les 2 minutes, uniquement si une session existe.
+        viewModelScope.launch {
+            while (isActive) {
+                delay(120_000L)
+                val st = _baseState.value
+                val company = st.currentCompany
+                if (!st.isBooting && !st.isSyncing && company != null && st.currentUser != null) {
+                    if (repo.cloud.getLink(company.id) != null || repo.cloud.hasStoredSession()) {
+                        syncWithRemoteServer()
+                    }
+                }
+            }
+        }
     }
 
     private fun observeWorkspaceStreams() {
@@ -394,10 +410,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         currentCompany = company,
                         currentRoute = AppRoute.DASHBOARD,
                         routeHistory = emptyList(),
-                        feedbackMessage = "Espace « ${company.name} » créé en mode hors ligne."
+                        feedbackMessage = "Espace « ${company.name} » créé."
                     )
                 }
                 _sessionCompanyId.value = company.id
+                launchCloudConnect(email, password, true)
             }.onFailure { err ->
                 _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Erreur lors de la création.") }
             }
@@ -420,6 +437,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 _sessionCompanyId.value = company.id
+                launchCloudConnect(email, password, false)
             }.onFailure { err ->
                 _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Échec de connexion.") }
             }
@@ -612,131 +630,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify(if (ok) "Notification locale envoyée." else "Autorisez les notifications dans les réglages Android.")
     }
 
-    fun updateCompanyPreferences(currency: String, defaultVat: Double, serverUrl: String) = viewModelScope.launch {
+    fun updateCompanyPreferences(currency: String, defaultVat: Double) = viewModelScope.launch {
         val role = _baseState.value.currentUser?.role ?: "LECTEUR"
         if (!SecurityManager.RolePermissions.canEditServerSettings(role)) {
             notify("Permission refusée : rôle administrateur requis.")
             return@launch
         }
         val company = _baseState.value.currentCompany ?: return@launch
-        val updated = company.copy(currency = currency, defaultVatRate = defaultVat, serverUrl = serverUrl.trim())
+        val updated = company.copy(currency = currency, defaultVatRate = defaultVat)
         repo.updateCompanySettings(updated, actorName())
         _baseState.update { it.copy(currentCompany = updated, feedbackMessage = "Paramètres enregistrés.") }
     }
 
-    fun testServerConnection(url: String, port: String = "") = viewModelScope.launch {
-        _baseState.update { it.copy(isTestingServer = true, serverHealth = null, serverError = null) }
-        val res = repo.testServerHealth(url, port)
-        _baseState.update {
-            it.copy(
-                isTestingServer = false,
-                serverHealth = res,
-                serverError = if (res.reachable) null else res.message
-            )
-        }
+    /** Connexion cloud automatique et silencieuse (aucune URL, clé ou port demandé à l'utilisateur). */
+    private fun launchCloudConnect(email: String, password: String?, allowSignUp: Boolean) {
+        viewModelScope.launch { connectCloudNow(email, password, allowSignUp) }
     }
 
-    fun connectToServer(rawUrl: String, port: String, workspaceId: String, email: String, password: String) = viewModelScope.launch {
-        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
-        if (!SecurityManager.RolePermissions.canEditServerSettings(role)) {
-            notify("Permission refusée : rôle administrateur requis.")
-            return@launch
+    private suspend fun connectCloudNow(email: String, password: String?, allowSignUp: Boolean) {
+        val company = _baseState.value.currentCompany ?: return
+        val user = _baseState.value.currentUser ?: return
+        if (email.isBlank()) {
+            _baseState.update { it.copy(syncStatusMessage = "Mode hors ligne. Vos données restent disponibles localement.") }
+            return
         }
-        val company = _baseState.value.currentCompany ?: return@launch
-        _baseState.update { it.copy(isTestingServer = true, serverError = null, syncStatusMessage = "Connexion au serveur privé…") }
-        val loginRes = repo.loginToRemoteServer(rawUrl, port, email, password, android.os.Build.MODEL ?: "Android")
-        if (!loginRes.success) {
+        _baseState.update { it.copy(isTestingServer = true, serverError = null, syncStatusMessage = "Synchronisation en cours…") }
+        val outcome = repo.cloud.connect(company, user, password, allowSignUp)
+        if (_baseState.value.currentUser?.id != user.id) return
+        if (!outcome.connected) {
             _baseState.update {
                 it.copy(
                     isTestingServer = false,
                     isServerConnected = false,
-                    serverError = loginRes.message,
-                    syncStatusMessage = "Non connecté (données locales préservées)."
+                    serverError = if (outcome.pendingApproval) outcome.message else null,
+                    syncStatusMessage = outcome.message,
+                    feedbackMessage = outcome.message
                 )
             }
-            return@launch
+            return
         }
-        serverAccessToken = loginRes.accessToken
-        serverDeviceId = loginRes.remoteDeviceId.ifBlank { "android-local" }
-        val resolvedWorkspace = workspaceId.trim().ifBlank { loginRes.remoteCompanyId }
-        val updated = company.copy(serverUrl = rawUrl.trim(), workspaceMode = "CENTRAL_LINKED")
-        repo.updateCompanySettings(updated, actorName())
-        prefs.edit()
-            .putString("server_port", port.trim())
-            .putString("server_workspace_id", resolvedWorkspace)
-            .apply()
-        _baseState.update {
-            it.copy(
-                isTestingServer = false,
-                currentCompany = updated,
-                serverPort = port.trim(),
-                serverWorkspaceId = resolvedWorkspace,
-                isServerConnected = true,
-                serverError = null,
-                syncStatusMessage = "Connecté au serveur privé — prêt à synchroniser.",
-                feedbackMessage = "Serveur connecté."
-            )
+        val updated = company.copy(workspaceMode = "CENTRAL_LINKED")
+        if (company.workspaceMode != updated.workspaceMode) {
+            repo.updateCompanySettings(updated, actorName(), "Association espace cloud")
+            _baseState.update { it.copy(currentCompany = updated) }
         }
+        _baseState.update { it.copy(isTestingServer = false, isServerConnected = true, serverError = null) }
+        syncCloudNowInternal()
     }
 
-    fun disconnectFromServer() = viewModelScope.launch {
-        serverAccessToken = ""
-        val company = _baseState.value.currentCompany
-        if (company != null) {
-            val updated = company.copy(workspaceMode = "LOCAL_ONLY")
-            repo.updateCompanySettings(updated, actorName())
-            _baseState.update {
-                it.copy(
-                    currentCompany = updated,
-                    isServerConnected = false,
-                    serverError = null,
-                    syncStatusMessage = "Déconnecté. Toutes les données locales et la file Outbox sont intactes.",
-                    feedbackMessage = "Serveur déconnecté — mode hors ligne actif."
-                )
-            }
-        } else {
-            _baseState.update {
-                it.copy(
-                    isServerConnected = false,
-                    syncStatusMessage = "Mode local hors ligne."
-                )
-            }
-        }
-    }
-
+    /** Synchronisation manuelle demandée par l'utilisateur (bouton « Synchroniser maintenant »). */
     fun syncWithRemoteServer() = viewModelScope.launch {
-        val company = _baseState.value.currentCompany ?: return@launch
-        if (!_baseState.value.isServerConnected || serverAccessToken.isBlank()) {
-            _baseState.update {
-                it.copy(
-                    serverError = "Non connecté au serveur. Cliquez d'abord sur « Connecter ».",
-                    syncStatusMessage = "En attente de connexion serveur."
-                )
+        val state = _baseState.value
+        val company = state.currentCompany ?: return@launch
+        val user = state.currentUser ?: return@launch
+        if (state.isSyncing || state.isTestingServer) return@launch
+        if (repo.cloud.getLink(company.id) == null) {
+            if (!repo.cloud.hasStoredSession()) {
+                _baseState.update {
+                    it.copy(
+                        isServerConnected = false,
+                        syncStatusMessage = "Connexion cloud requise : déconnectez-vous puis reconnectez-vous."
+                    )
+                }
+                return@launch
             }
+            connectCloudNow(user.email, null, false)
             return@launch
         }
+        syncCloudNowInternal()
+    }
+
+    private suspend fun syncCloudNowInternal() {
+        val company = _baseState.value.currentCompany ?: return
         _baseState.update { it.copy(isSyncing = true, serverError = null, syncStatusMessage = "Synchronisation en cours…") }
-        val res = repo.syncWithServer(
-            companyId = company.id,
-            actorName = actorName(),
-            rawServerUrl = company.serverUrl,
-            bearerToken = serverAccessToken,
-            deviceId = serverDeviceId.ifBlank { "android-local" },
-            rawPort = _baseState.value.serverPort,
-            remoteCompanyId = _baseState.value.serverWorkspaceId
-        )
-        if (res.syncedAt != null) {
-            prefs.edit().putLong("last_sync_at", res.syncedAt).apply()
-        }
+        val res = repo.cloud.sync(company.id)
+        if (res.syncedAt != null) prefs.edit().putLong("last_sync_at", res.syncedAt).apply()
         _baseState.update {
             it.copy(
                 isSyncing = false,
+                isServerConnected = res.success,
                 lastSyncAt = res.syncedAt ?: it.lastSyncAt,
-                serverError = if (res.success) null else res.message,
+                serverError = if (res.success) null else "Connexion perdue. Mode hors ligne actif. Vos modifications restent en attente.",
                 syncStatusMessage = res.message,
-                feedbackMessage = res.message
+                feedbackMessage = if (res.success) "Synchronisation terminée." else null
             )
         }
+        if (res.success) recomputeReminders()
     }
 
     fun generatePairingSession() {
