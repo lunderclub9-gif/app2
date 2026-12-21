@@ -157,6 +157,7 @@ class DatabaseMigrationAndOfflineTest {
             assertEquals("Mourad A.", repo2.observeEmployees(company.id).first().first().fullName)
 
             val employee = db2.employeeDao().getAllSnapshot(company.id).first { it.fullName == "Mourad A." }
+            Thread.sleep(5) // Keep the two persisted outbox timestamps strictly ordered.
             repo2.saveEmployee(employee.copy(jobTitle = "Responsable"), user.fullName, false)
             val queued = db2.syncDao().getAllOutboxSnapshot(company.id)
                 .filter { it.entityId == employee.id }
