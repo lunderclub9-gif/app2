@@ -238,6 +238,11 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
         "SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sync_operations' AND column_name='request_hash'"
       );
       assert.equal(column.rowCount, 1);
+      const functionAcl = await db.query(
+        "SELECT has_function_privilege('anon', 'public.resolve_sync_conflict(uuid,uuid,text)', 'EXECUTE') AS anon_can_execute, has_function_privilege('authenticated', 'public.resolve_sync_conflict(uuid,uuid,text)', 'EXECUTE') AS authenticated_can_execute"
+      );
+      assert.equal(functionAcl.rows[0].anon_can_execute, false);
+      assert.equal(functionAcl.rows[0].authenticated_can_execute, true);
     });
 
     await t.test('two simultaneous devices editing the same base version: one APPLIED, one CONFLICT', async () => {

@@ -780,6 +780,7 @@ GRANT EXECUTE ON FUNCTION public.register_device(UUID, UUID, TEXT, TEXT) TO auth
 GRANT EXECUTE ON FUNCTION public.set_device_approval(UUID, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sync_push(UUID, UUID, JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sync_pull(UUID, BIGINT, TEXT, TEXT, INTEGER, UUID) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.resolve_sync_conflict(UUID, UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.resolve_sync_conflict(UUID, UUID, TEXT) TO authenticated;
 
 COMMIT;
