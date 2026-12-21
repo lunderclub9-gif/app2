@@ -45,6 +45,14 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish/windows
 
+      - name: Verify published executable exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "publish/windows/CompanyGuard.exe")) {
+            throw "Binaire attendu introuvable : publish/windows/CompanyGuard.exe"
+          }
+          Get-Item "publish/windows/CompanyGuard.exe" | Select-Object Name, Length
+
       - name: Ensure Inno Setup 6 is installed
         shell: pwsh
         run: |
@@ -62,13 +70,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path release/windows | Out-Null
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\installer\CompanyGuardSetup.iss
 
-      - name: Compute SHA-256 checksum
+      - name: Verify installer size & compute SHA-256 checksum
         shell: pwsh
         run: |
           $exe = "release/windows/CompanyGuard-Setup-1.0.0.exe"
           if (-not (Test-Path $exe)) { throw "Installateur manquant : $exe" }
+          $len = (Get-Item $exe).Length
+          if ($len -lt 1048576) { throw "Installateur anormalement petit : $len octets" }
           $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
           "$hash  CompanyGuard-Setup-1.0.0.exe" | Out-File -FilePath "$exe.sha256" -Encoding ascii
+          Write-Host "Taille : $len octets"
           Get-Content "$exe.sha256"
 
       - name: Upload Windows test results

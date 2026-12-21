@@ -98,7 +98,7 @@ class DatabaseMigrationAndOfflineTest {
             .build()
         val repo1 = CompanyGuardRepository(context, db1)
         val (user, company) = repo1.registerOwnerWorkspace(
-            "Persistance SARL", "Transport", "Hakim", "hakim@persist.dz", "Persist#2026", "DZD", false
+            "Persistance SARL", "Transport", "Hakim", "hakim@persist.dz", "Persist#2026", "DZD"
         ).getOrThrow()
 
         // Force un hash legacy 100k pour vérifier la mise à niveau automatique à la reconnexion

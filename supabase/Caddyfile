@@ -1,0 +1,32 @@
+{$DOMAIN} {
+    encode gzip zstd
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    # Limite stricte 20 Mo (pièces jointes limitées à 15 Mo côté API)
+    request_body {
+        max_size 20MB
+    }
+
+    handle /auth/v1/* {
+        reverse_proxy auth:9999
+    }
+
+    handle /rest/v1/* {
+        reverse_proxy rest:3000
+    }
+
+    handle /api/* {
+        reverse_proxy company-guard-api:8080
+    }
+
+    handle {
+        respond "COMPANY GUARD API" 200
+    }
+}

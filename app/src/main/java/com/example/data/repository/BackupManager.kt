@@ -554,6 +554,7 @@ class BackupManager(
                     val b64 = if (o.isNull("contentB64")) "" else o.optString("contentB64")
                     if (b64.isNotBlank()) {
                         val docId = o.getString("id")
+                        val safeDocId = docId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
                         val fileName = o.getString("fileName").replace(Regex("[^a-zA-Z0-9._-]"), "_")
                         val expectedHash = o.optString("sha256Hash")
                         val rawBytes = Base64.decode(b64, Base64.NO_WRAP)
@@ -563,9 +564,15 @@ class BackupManager(
                                 throw SecurityException("Pièce jointe corrompue dans la sauvegarde : ${o.optString("fileName")}")
                             }
                         }
-                        val tempFile = File(stagingDir, "${docId}_$fileName")
+                        val tempFile = File(stagingDir, "${safeDocId}_$fileName")
+                        if (!tempFile.canonicalPath.startsWith(stagingDir.canonicalPath + File.separator)) {
+                            throw SecurityException("Chemin de pièce jointe invalide dans la sauvegarde.")
+                        }
                         tempFile.writeBytes(rawBytes)
-                        val finalFile = File(docsDir, "${docId}_$fileName")
+                        val finalFile = File(docsDir, "${safeDocId}_$fileName")
+                        if (!finalFile.canonicalPath.startsWith(docsDir.canonicalPath + File.separator)) {
+                            throw SecurityException("Chemin de destination invalide dans la sauvegarde.")
+                        }
                         stagedFiles.add(Triple(docId, tempFile, finalFile))
                     }
                 }

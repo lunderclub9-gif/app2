@@ -14,6 +14,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public BackupService Backups { get; }
     private readonly SyncClientService _syncClient = new();
     private readonly ReminderBackgroundService _reminderTimer;
+    private readonly System.Windows.Threading.DispatcherTimer _idleLockTimer;
+    private DateTime _lastActivityUtc = DateTime.UtcNow;
+    private static readonly TimeSpan InactivityLockTimeout = TimeSpan.FromMinutes(10);
+
+    public event Action? SessionAutoLocked;
 
     private UserAccountEntity? _currentUser;
     private CompanyEntity? _currentCompany;
@@ -23,7 +28,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _authError = "";
     private bool _isRegisterMode;
     private string _searchQuery = "";
-    private string _serverHealthMessage = "Serveur distant non configuré (mode local).";
+    private string _serverHealthMessage = "Mode local hors ligne (aucun serveur requis).";
+    private string _serverPort = "";
+    private string _serverWorkspaceId = "";
+    private bool _isServerConnected;
+    private string _lastSyncLabel = "Jamais";
+    private string _syncStatusMessage = "Mode local hors ligne.";
+    private string _serverAccessToken = "";
+    private string _serverDeviceId = "";
     private PairingTokenState? _pairingSession;
     private DatabaseDiagnostics? _diagnostics;
 
@@ -31,7 +43,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string AuthCompanyName { get; set; } = "";
     public string AuthOwnerName { get; set; } = "";
     public string AuthEmail { get; set; } = "";
-    public bool AuthLoadStarterData { get; set; } = false;
 
     public bool IsAuthenticated => _currentUser is not null && _currentCompany is not null;
     public bool IsRegisterMode { get => _isRegisterMode; set => SetProperty(ref _isRegisterMode, value); }
@@ -41,14 +52,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string AuthError { get => _authError; set => SetProperty(ref _authError, value); }
     public string SearchQuery { get => _searchQuery; set { SetProperty(ref _searchQuery, value); RunSearch(); } }
     public string ServerHealthMessage { get => _serverHealthMessage; set => SetProperty(ref _serverHealthMessage, value); }
+    public string ServerPort { get => _serverPort; set => SetProperty(ref _serverPort, value); }
+    public string ServerWorkspaceId { get => _serverWorkspaceId; set => SetProperty(ref _serverWorkspaceId, value); }
+    public bool IsServerConnected { get => _isServerConnected; private set { SetProperty(ref _isServerConnected, value); OnPropertyChanged(nameof(WorkspaceBadge)); OnPropertyChanged(nameof(ConnectionStatusLabel)); } }
+    public string ConnectionStatusLabel => _isServerConnected ? "CONNECTÉ AU SERVEUR" : "HORS LIGNE (LOCAL)";
+    public string LastSyncLabel { get => _lastSyncLabel; private set => SetProperty(ref _lastSyncLabel, value); }
+    public string SyncStatusMessage { get => _syncStatusMessage; private set => SetProperty(ref _syncStatusMessage, value); }
     public PairingTokenState? PairingSession { get => _pairingSession; set => SetProperty(ref _pairingSession, value); }
     public DatabaseDiagnostics? Diagnostics { get => _diagnostics; set => SetProperty(ref _diagnostics, value); }
     public UserAccountEntity? CurrentUser { get => _currentUser; private set { SetProperty(ref _currentUser, value); OnPropertyChanged(nameof(IsAuthenticated)); } }
     public CompanyEntity? CurrentCompany { get => _currentCompany; private set { SetProperty(ref _currentCompany, value); OnPropertyChanged(nameof(IsAuthenticated)); } }
 
-    public string WorkspaceBadge => string.IsNullOrWhiteSpace(_currentCompany?.ServerUrl)
-        ? "LOCAL HORS LIGNE"
-        : "SERVEUR CONFIGURÉ (NON SYNC)";
+    public string WorkspaceBadge => _isServerConnected
+        ? "SERVEUR CONNECTÉ"
+        : string.IsNullOrWhiteSpace(_currentCompany?.ServerUrl)
+            ? "LOCAL HORS LIGNE"
+            : "SERVEUR DÉCONNECTÉ";
 
     // KPI summaries
     public int EmployeesCount => Employees.Count;
@@ -107,7 +126,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (IsAuthenticated) RecomputeReminders();
         });
         _reminderTimer.Start();
+
+        _idleLockTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(30)
+        };
+        _idleLockTimer.Tick += (_, _) =>
+        {
+            if (IsAuthenticated && DateTime.UtcNow - _lastActivityUtc >= InactivityLockTimeout)
+            {
+                Logout();
+                StatusMessage = "Session verrouillée automatiquement après 10 min d'inactivité.";
+                SessionAutoLocked?.Invoke();
+            }
+        };
+        _idleLockTimer.Start();
     }
+
+    public void RecordUserActivity() => _lastActivityUtc = DateTime.UtcNow;
 
     public bool TryRegister(string password)
     {
@@ -120,12 +156,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 string.IsNullOrWhiteSpace(AuthOwnerName) ? "Propriétaire" : AuthOwnerName,
                 AuthEmail,
                 password,
-                "DZD",
-                AuthLoadStarterData
+                "DZD"
             );
             CurrentUser = user;
             CurrentCompany = company;
-            StatusMessage = $"Espace « {company.Name} » créé en mode hors ligne.";
+            _lastActivityUtc = DateTime.UtcNow;
+            StatusMessage = $"Espace vierge « {company.Name} » créé en mode hors ligne.";
             RefreshActiveData();
             return true;
         }
@@ -144,6 +180,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var (user, company) = Db.Login(AuthEmail, password);
             CurrentUser = user;
             CurrentCompany = company;
+            _lastActivityUtc = DateTime.UtcNow;
             StatusMessage = $"Bienvenue, {user.FullName}.";
             RefreshActiveData();
             return true;
@@ -333,6 +370,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshActiveData();
     }
 
+    public void CompleteTask(TaskEntity task)
+    {
+        if (!RequireWrite() || _currentCompany is null) return;
+        Db.SaveTask(task with { Status = "TERMINÉE" }, _currentUser!.FullName, false);
+        StatusMessage = $"Tâche « {task.Title} » marquée comme terminée.";
+        RefreshActiveData();
+    }
+
     public void AddAppointment(string title, string location, string dateText)
     {
         if (!RequireWrite() || _currentCompany is null || string.IsNullOrWhiteSpace(title)) return;
@@ -462,6 +507,170 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { StatusMessage = $"Échec restauration : {ex.Message}"; }
     }
 
+    public void PreviewBackup(BackupRecordEntity rec, string password)
+    {
+        try
+        {
+            var p = Backups.PreviewPortableBackup(rec, password);
+            StatusMessage = $"Archive valide ({p.CompanyName}) : {p.EmployeesCount} emp., {p.VehiclesCount} véh., {p.ContractsCount} ctr., {p.DocumentsCount} doc. ({p.AttachmentsIncludedCount} pièce(s)), {p.InvoicesCount} fact., {p.OutboxCount} outbox. [{p.EncryptionSummary}]";
+        }
+        catch (Exception ex) { StatusMessage = $"Prévisualisation refusée : {ex.Message}"; }
+    }
+
+    public void ExportBackupDialog(BackupRecordEntity rec)
+    {
+        if (!File.Exists(rec.FilePath)) { StatusMessage = "Fichier local introuvable."; return; }
+        var dlg = new SaveFileDialog { FileName = rec.FileName, Filter = "Sauvegarde COMPANY GUARD (*.cgbak)|*.cgbak" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            File.Copy(rec.FilePath, dlg.FileName, overwrite: true);
+            StatusMessage = $"Sauvegarde exportée vers {Path.GetFileName(dlg.FileName)}.";
+        }
+        catch (Exception ex) { StatusMessage = $"Échec export : {ex.Message}"; }
+    }
+
+    public void ImportBackupDialog()
+    {
+        if (_currentCompany is null || _currentUser is null || !Roles.CanRestoreBackup(_currentUser.Role))
+        {
+            StatusMessage = "Permission refusée : rôle administrateur requis.";
+            return;
+        }
+        var dlg = new OpenFileDialog { Title = "Importer une sauvegarde portable (.cgbak)", Filter = "Sauvegarde COMPANY GUARD (*.cgbak)|*.cgbak|Tous fichiers|*.*" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var raw = File.ReadAllBytes(dlg.FileName);
+            var sha = SecurityService.Sha256Hex(raw);
+            var destDir = Path.Combine(Db.BackupsDirectory, _currentCompany.Id);
+            Directory.CreateDirectory(destDir);
+            var fileName = $"import_{Formatters.NowMs()}_{Path.GetFileName(dlg.FileName)}";
+            var destPath = Path.Combine(destDir, fileName);
+            File.WriteAllBytes(destPath, raw);
+            var rec = new BackupRecordEntity(Formatters.NewUuid(), _currentCompany.Id, fileName, destPath, 0, raw.Length, sha, true, true, 3, "PORTABLE_AES256GCM", "Importée (à vérifier avec mot de passe)", Formatters.NowMs());
+            Db.InsertBackupRecord(rec);
+            StatusMessage = $"Sauvegarde importée ({fileName}). Saisissez son mot de passe puis cliquez sur « Prévisualiser » ou « Restaurer ». ";
+            RefreshActiveData();
+        }
+        catch (Exception ex) { StatusMessage = $"Échec import : {ex.Message}"; }
+    }
+
+    public void ToggleDeviceApproval(ConnectedDeviceEntity device)
+    {
+        if (_currentUser is null || _currentCompany is null || !Roles.CanManageDevices(_currentUser.Role))
+        {
+            StatusMessage = "Permission refusée : rôle administrateur requis.";
+            return;
+        }
+        if (device.IsCurrentDevice) { StatusMessage = "Impossible de révoquer l'appareil actif."; return; }
+        Db.ToggleDeviceApproval(_currentCompany.Id, _currentUser.FullName, device.Id, device.IsRevoked);
+        StatusMessage = device.IsRevoked ? $"Appareil « {device.DeviceName} » approuvé." : $"Appareil « {device.DeviceName} » révoqué.";
+        RefreshActiveData();
+    }
+
+    public void ResolveConflict(SyncConflictEntity conflict, string choice)
+    {
+        if (_currentUser is null || _currentCompany is null || !RequireWrite()) return;
+        Db.ResolveConflict(_currentCompany.Id, _currentUser.FullName, conflict, choice);
+        StatusMessage = $"Conflit résolu ({choice}).";
+        RefreshActiveData();
+    }
+
+    public void CreateLocalUser(string fullName, string email, string role, string password)
+    {
+        if (_currentUser is null || _currentCompany is null || !Roles.CanManageDevices(_currentUser.Role))
+        {
+            StatusMessage = "Permission refusée : rôle administrateur requis.";
+            return;
+        }
+        try
+        {
+            Db.CreateLocalUser(_currentCompany.Id, _currentUser.FullName, fullName, email, role, password);
+            StatusMessage = $"Compte local « {email.Trim()} » ({role}) créé.";
+            RefreshActiveData();
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+    }
+
+    public void ChangeOwnPassword(string currentPassword, string newPassword)
+    {
+        if (_currentUser is null || _currentCompany is null) return;
+        try
+        {
+            Db.ChangePassword(_currentCompany.Id, _currentUser.Id, _currentUser.FullName, currentPassword, newPassword);
+            StatusMessage = "Mot de passe modifié avec succès.";
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+    }
+
+    public async Task ConnectToServerAsync(string rawUrl, string rawPort, string workspaceId, string email, string password)
+    {
+        if (_currentUser is null || _currentCompany is null || !Roles.CanEditServerSettings(_currentUser.Role))
+        {
+            StatusMessage = "Permission refusée : rôle administrateur requis.";
+            return;
+        }
+        SyncStatusMessage = "Connexion au serveur privé…";
+        var res = await _syncClient.LoginAsync(rawUrl, rawPort, email, password, Environment.MachineName);
+        if (!res.Success)
+        {
+            IsServerConnected = false;
+            ServerHealthMessage = res.Message;
+            SyncStatusMessage = "Non connecté (données locales préservées).";
+            StatusMessage = res.Message;
+            return;
+        }
+        _serverAccessToken = res.AccessToken;
+        _serverDeviceId = string.IsNullOrWhiteSpace(res.RemoteDeviceId) ? "windows-local" : res.RemoteDeviceId;
+        ServerPort = (rawPort ?? "").Trim();
+        ServerWorkspaceId = string.IsNullOrWhiteSpace(workspaceId) ? res.RemoteCompanyId : workspaceId.Trim();
+        var updated = _currentCompany with { ServerUrl = rawUrl.Trim(), WorkspaceMode = "CENTRAL_LINKED" };
+        Db.UpdateCompany(updated, _currentUser.FullName);
+        CurrentCompany = updated;
+        IsServerConnected = true;
+        ServerHealthMessage = res.Message;
+        SyncStatusMessage = "Connecté au serveur privé — prêt à synchroniser.";
+        StatusMessage = res.Message;
+        RefreshActiveData();
+    }
+
+    public void DisconnectFromServer()
+    {
+        _serverAccessToken = "";
+        IsServerConnected = false;
+        if (_currentUser is not null && _currentCompany is not null)
+        {
+            var updated = _currentCompany with { WorkspaceMode = "LOCAL_ONLY" };
+            Db.UpdateCompany(updated, _currentUser.FullName);
+            CurrentCompany = updated;
+        }
+        SyncStatusMessage = "Déconnecté. Toutes les données locales et la file Outbox sont intactes.";
+        ServerHealthMessage = "Serveur déconnecté — mode hors ligne actif.";
+        StatusMessage = ServerHealthMessage;
+        RefreshActiveData();
+    }
+
+    public async Task SyncNowAsync()
+    {
+        if (_currentCompany is null || _currentUser is null) return;
+        if (!IsServerConnected || string.IsNullOrWhiteSpace(_serverAccessToken))
+        {
+            ServerHealthMessage = "Non connecté au serveur. Cliquez d'abord sur « Connecter ».";
+            SyncStatusMessage = ServerHealthMessage;
+            StatusMessage = ServerHealthMessage;
+            return;
+        }
+        SyncStatusMessage = "Synchronisation en cours…";
+        var summary = await _syncClient.PushAndPullAsync(Db, _currentCompany.Id, _currentCompany.ServerUrl, _serverAccessToken, _serverDeviceId, _serverPort, _serverWorkspaceId);
+        if (summary.SyncedAtMs.HasValue)
+            LastSyncLabel = DateTimeOffset.FromUnixTimeMilliseconds(summary.SyncedAtMs.Value).LocalDateTime.ToString("dd/MM/yyyy HH:mm");
+        ServerHealthMessage = summary.Message;
+        SyncStatusMessage = summary.Message;
+        StatusMessage = summary.Message;
+        RefreshActiveData();
+    }
+
     public void SaveCompanySettings(string currency, double vatRate, string serverUrl)
     {
         if (_currentUser is null || _currentCompany is null) return;
@@ -477,12 +686,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshActiveData();
     }
 
+    public async Task TestServerHealthWithInputAsync(string rawUrl, string rawPort)
+    {
+        ServerHealthMessage = "Test en cours…";
+        var res = await _syncClient.TestHealthAsync(rawUrl, rawPort);
+        ServerHealthMessage = res.Message;
+    }
+
     private async Task TestServerHealthAsync()
     {
         if (_currentCompany is null) return;
-        ServerHealthMessage = "Test en cours…";
-        var res = await _syncClient.TestHealthAsync(_currentCompany.ServerUrl);
-        ServerHealthMessage = res.Message;
+        await TestServerHealthWithInputAsync(_currentCompany.ServerUrl, _serverPort);
     }
 
     private void GeneratePairingToken()
@@ -527,5 +741,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         foreach (var i in items) target.Add(i);
     }
 
-    public void Dispose() => _reminderTimer.Dispose();
+    public void Dispose()
+    {
+        _idleLockTimer.Stop();
+        _reminderTimer.Dispose();
+    }
 }

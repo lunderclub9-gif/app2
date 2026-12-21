@@ -41,6 +41,24 @@
             <Setter Property="Padding" Value="8,6"/>
             <Setter Property="Margin" Value="0,2,0,8"/>
         </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="RowBackground" Value="{DynamicResource BgSurface}"/>
+            <Setter Property="AlternatingRowBackground" Value="{DynamicResource BgSurfaceAlt}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource BgSidebar}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+        </Style>
     </Window.Resources>
 
     <Grid>
@@ -60,10 +78,10 @@
 
                     <TextBlock Text="Adresse e-mail" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
                     <TextBox x:Name="TxtAuthEmail" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Text="Mot de passe" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                    <TextBlock Text="Mot de passe (8 caractères minimum)" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
                     <PasswordBox x:Name="PwdAuth" Padding="8,6" Margin="0,2,0,10" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
 
-                    <CheckBox x:Name="ChkStarterData" Content="Charger des données d'exemple" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,10"/>
+                    <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8"/>
                     <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12"/>
 
                     <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="40" Click="OnAuthSubmit_Click"/>
@@ -169,7 +187,7 @@
                                 <Button Content="Ajouter employé" Style="{StaticResource PrimaryBtn}" Click="AddEmployee_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridEmployees" ItemsSource="{Binding Employees}" AutoGenerateColumns="True" IsReadOnly="True" HeadersVisibility="Column" Background="{DynamicResource BgSurface}" Foreground="Black">
+                        <DataGrid x:Name="GridEmployees" ItemsSource="{Binding Employees}" AutoGenerateColumns="True" IsReadOnly="True" HeadersVisibility="Column">
                             <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashEmployee_Click"/></ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
@@ -186,7 +204,7 @@
                                 <Button Content="Ajouter véhicule" Style="{StaticResource PrimaryBtn}" Click="AddVehicle_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridVehicles" ItemsSource="{Binding Vehicles}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black">
+                        <DataGrid x:Name="GridVehicles" ItemsSource="{Binding Vehicles}" AutoGenerateColumns="True" IsReadOnly="True">
                             <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashVehicle_Click"/></ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
@@ -203,7 +221,7 @@
                                 <Button Content="Ajouter équipement" Style="{StaticResource PrimaryBtn}" Click="AddEquipment_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridEquipment" ItemsSource="{Binding Equipment}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black">
+                        <DataGrid x:Name="GridEquipment" ItemsSource="{Binding Equipment}" AutoGenerateColumns="True" IsReadOnly="True">
                             <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashEquipment_Click"/></ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
@@ -219,7 +237,7 @@
                                 <Button Content="Créer contrat" Style="{StaticResource PrimaryBtn}" Click="AddContract_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridContracts" ItemsSource="{Binding Contracts}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black">
+                        <DataGrid x:Name="GridContracts" ItemsSource="{Binding Contracts}" AutoGenerateColumns="True" IsReadOnly="True">
                             <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashContract_Click"/></ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
@@ -232,7 +250,7 @@
                             <Button Content="Vérifier SHA-256" Padding="12,8" Click="VerifyDoc_Click" Margin="0,0,8,0"/>
                             <Button Content="Ouvrir" Padding="12,8" Click="OpenDoc_Click"/>
                         </StackPanel>
-                        <DataGrid x:Name="GridDocuments" ItemsSource="{Binding Documents}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black">
+                        <DataGrid x:Name="GridDocuments" ItemsSource="{Binding Documents}" AutoGenerateColumns="True" IsReadOnly="True">
                             <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashDoc_Click"/></ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
@@ -250,8 +268,11 @@
                                 <Button Content="Ajouter tâche" Style="{StaticResource PrimaryBtn}" Click="AddTask_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridTasks" ItemsSource="{Binding Tasks}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black">
-                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashTask_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        <DataGrid x:Name="GridTasks" ItemsSource="{Binding Tasks}" AutoGenerateColumns="True" IsReadOnly="True">
+                            <DataGrid.ContextMenu><ContextMenu>
+                                <MenuItem Header="Marquer comme terminée" Click="CompleteTask_Click"/>
+                                <MenuItem Header="Mettre à la corbeille" Click="TrashTask_Click"/>
+                            </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
                     </DockPanel>
 
@@ -262,11 +283,13 @@
                             <WrapPanel>
                                 <TextBox x:Name="ApptTitle" Width="240" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Objet"/>
                                 <TextBox x:Name="ApptLoc" Width="170" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Lieu"/>
-                                <TextBox x:Name="ApptDate" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="25/12/2026" ToolTip="jj/mm/aaaa"/>
+                                <TextBox x:Name="ApptDate" Width="140" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="jj/mm/aaaa"/>
                                 <Button Content="Planifier RDV" Style="{StaticResource PrimaryBtn}" Click="AddAppointment_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridAppointments" ItemsSource="{Binding Appointments}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid x:Name="GridAppointments" ItemsSource="{Binding Appointments}" AutoGenerateColumns="True" IsReadOnly="True">
+                            <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Mettre à la corbeille" Click="TrashAppointment_Click"/></ContextMenu></DataGrid.ContextMenu>
+                        </DataGrid>
                     </DockPanel>
 
                     <!-- RAPPELS -->
@@ -276,7 +299,7 @@
                             <Button Content="Marquer comme lu" Click="ReminderRead_Click" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="Reporter 24 h" Click="ReminderSnooze_Click" Padding="12,6"/>
                         </StackPanel>
-                        <DataGrid x:Name="GridReminders" ItemsSource="{Binding Reminders}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid x:Name="GridReminders" ItemsSource="{Binding Reminders}" AutoGenerateColumns="True" IsReadOnly="True"/>
                     </DockPanel>
 
                     <!-- STOCK -->
@@ -294,9 +317,9 @@
                                 <Button Content="- Sortie" Padding="10,6" Click="StockOut_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridStock" ItemsSource="{Binding StockItems}" AutoGenerateColumns="True" IsReadOnly="True" Height="260" DockPanel.Dock="Top" Margin="0,0,0,10" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid x:Name="GridStock" ItemsSource="{Binding StockItems}" AutoGenerateColumns="True" IsReadOnly="True" Height="260" DockPanel.Dock="Top" Margin="0,0,0,10"/>
                         <TextBlock DockPanel.Dock="Top" Text="Historique des mouvements" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <DataGrid ItemsSource="{Binding StockMovements}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid ItemsSource="{Binding StockMovements}" AutoGenerateColumns="True" IsReadOnly="True"/>
                     </DockPanel>
 
                     <!-- FACTURES -->
@@ -313,14 +336,14 @@
                                 <Button Content="Imprimer sélection" Padding="12,8" Click="PrintInvoice_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridInvoices" ItemsSource="{Binding Invoices}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid x:Name="GridInvoices" ItemsSource="{Binding Invoices}" AutoGenerateColumns="True" IsReadOnly="True"/>
                     </DockPanel>
 
                     <!-- RECHERCHE -->
                     <DockPanel x:Name="ViewSearch" Visibility="Collapsed">
                         <TextBlock DockPanel.Dock="Top" Text="Recherche globale" FontSize="22" FontWeight="Bold" Margin="0,0,0,10"/>
                         <TextBox DockPanel.Dock="Top" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
-                        <DataGrid ItemsSource="{Binding SearchResults}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid ItemsSource="{Binding SearchResults}" AutoGenerateColumns="True" IsReadOnly="True"/>
                     </DockPanel>
 
                     <!-- CORBEILLE -->
@@ -330,7 +353,7 @@
                             <Button Content="Restaurer" Style="{StaticResource PrimaryBtn}" Click="RestoreTrash_Click" Margin="0,0,8,0"/>
                             <Button Content="Supprimer définitivement" Padding="12,8" Foreground="{DynamicResource AccentDanger}" Click="DeleteTrash_Click"/>
                         </StackPanel>
-                        <DataGrid x:Name="GridTrash" ItemsSource="{Binding Trash}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid x:Name="GridTrash" ItemsSource="{Binding Trash}" AutoGenerateColumns="True" IsReadOnly="True"/>
                     </DockPanel>
 
                     <!-- SAUVEGARDES V3 -->
@@ -341,12 +364,15 @@
                             <WrapPanel>
                                 <TextBlock Text="Mot de passe archive :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}"/>
                                 <PasswordBox x:Name="PwdBackup" Width="220" Padding="6,5" Margin="0,0,10,0"/>
-                                <Button Content="Créer sauvegarde .cgbak" Style="{StaticResource PrimaryBtn}" Click="CreateBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Créer .cgbak" Style="{StaticResource PrimaryBtn}" Click="CreateBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Importer .cgbak" Padding="12,8" Click="ImportBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Exporter" Padding="12,8" Click="ExportBackup_Click" Margin="0,0,8,0"/>
                                 <Button Content="Vérifier SHA-256" Padding="12,8" Click="VerifyBackup_Click" Margin="0,0,8,0"/>
+                                <Button Content="Prévisualiser" Padding="12,8" Click="PreviewBackup_Click" Margin="0,0,8,0"/>
                                 <Button Content="Restaurer sélection" Padding="12,8" Click="RestoreBackup_Click"/>
                             </WrapPanel>
                         </Border>
-                        <DataGrid x:Name="GridBackups" ItemsSource="{Binding BackupRecords}" AutoGenerateColumns="True" IsReadOnly="True" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                        <DataGrid x:Name="GridBackups" ItemsSource="{Binding BackupRecords}" AutoGenerateColumns="True" IsReadOnly="True"/>
                     </DockPanel>
 
                     <!-- PARAMÈTRES, APPAREILS, QR, DIAGNOSTICS, AUDIT -->
@@ -355,21 +381,59 @@
                             <TextBlock Text="Paramètres, Sécurité &amp; Diagnostics" FontSize="22" FontWeight="Bold" Margin="0,0,0,12"/>
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Configuration société &amp; serveur Supabase (optionnel)" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                                    <WrapPanel>
-                                        <TextBox x:Name="SetCurrency" Width="90" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="DZD"/>
-                                        <TextBox x:Name="SetVat" Width="90" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="19"/>
-                                        <TextBox x:Name="SetServerUrl" Width="320" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="https://sync.mon-entreprise.dz"/>
-                                        <Button Content="Enregistrer" Style="{StaticResource PrimaryBtn}" Click="SaveSettings_Click" Margin="0,0,8,0"/>
-                                        <Button Content="Tester /auth/v1/health" Padding="12,8" Command="{Binding TestServerCommand}"/>
+                                    <TextBlock Text="Connexion serveur privé (indépendant de l'application)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Cette application fonctionne sans serveur local. Saisissez manuellement l'URL HTTPS de votre serveur privé déployé séparément." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <TextBlock Text="État : " Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,0,16,0"/>
+                                        <TextBlock Text="Dernière sync : " Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Text="{Binding LastSyncLabel}" FontWeight="SemiBold"/>
                                     </WrapPanel>
-                                    <TextBlock Text="{Binding ServerHealthMessage}" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0"/>
+                                    <WrapPanel>
+                                        <TextBox x:Name="SetCurrency" Width="70" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
+                                        <TextBox x:Name="SetVat" Width="60" Margin="0,0,8,0" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
+                                        <TextBox x:Name="SetServerUrl" Width="280" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="URL HTTPS (ex. https://votre-serveur-prive)"/>
+                                        <TextBox x:Name="SetServerPort" Width="80" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Port (optionnel)"/>
+                                        <TextBox x:Name="SetWorkspaceId" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="ID société / espace"/>
+                                        <Button Content="Enregistrer" Style="{StaticResource PrimaryBtn}" Click="SaveSettings_Click"/>
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <TextBox x:Name="SetServerEmail" Width="220" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="E-mail compte serveur"/>
+                                        <PasswordBox x:Name="PwdServerPassword" Width="180" Padding="6,5" Margin="0,2,8,8" ToolTip="Mot de passe serveur"/>
+                                        <Button Content="Tester connexion" Padding="12,8" Click="TestServer_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Connecter" Style="{StaticResource PrimaryBtn}" Click="ConnectServer_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Déconnecter" Padding="12,8" Click="DisconnectServer_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Synchroniser maintenant" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding SyncStatusMessage}" Foreground="{DynamicResource TextPrimary}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding ServerHealthMessage}" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
                             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Appairage QR (5 min, usage unique, révocable) — validation serveur future" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Comptes utilisateurs locaux &amp; Mot de passe" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <TextBox x:Name="NewUserName" Width="160" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Nom complet"/>
+                                        <TextBox x:Name="NewUserEmail" Width="180" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="E-mail"/>
+                                        <ComboBox x:Name="NewUserRole" Width="130" Margin="0,2,8,8" SelectedIndex="1">
+                                            <ComboBoxItem Content="ADMIN"/><ComboBoxItem Content="GESTIONNAIRE"/><ComboBoxItem Content="LECTEUR"/>
+                                        </ComboBox>
+                                        <PasswordBox x:Name="NewUserPwd" Width="150" Padding="6,5" Margin="0,2,8,8" ToolTip="Mot de passe (8+ car.)"/>
+                                        <Button Content="Créer utilisateur" Style="{StaticResource PrimaryBtn}" Click="CreateUser_Click"/>
+                                    </WrapPanel>
+                                    <WrapPanel>
+                                        <TextBlock Text="Changer mon mot de passe :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}"/>
+                                        <PasswordBox x:Name="PwdCurrent" Width="140" Padding="6,5" Margin="0,0,8,0"/>
+                                        <PasswordBox x:Name="PwdNew" Width="140" Padding="6,5" Margin="0,0,8,0"/>
+                                        <Button Content="Mettre à jour" Padding="12,6" Click="ChangePassword_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Appairage QR (5 min, usage unique, révocable)" FontWeight="SemiBold" Margin="0,0,0,8"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                         <Button Content="Générer jeton QR" Style="{StaticResource PrimaryBtn}" Command="{Binding GeneratePairingCommand}" Margin="0,0,8,0"/>
                                         <Button Content="Révoquer jeton" Padding="12,8" Command="{Binding RevokePairingCommand}"/>
@@ -386,11 +450,21 @@
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Text="Appareils connectés" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                            <DataGrid ItemsSource="{Binding Devices}" AutoGenerateColumns="True" IsReadOnly="True" Height="130" Margin="0,0,0,12" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="Conflits de synchronisation" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <Button Content="Garder local" Padding="8,4" Margin="0,0,6,0" Click="ResolveConflictLocal_Click"/>
+                                <Button Content="Garder serveur" Padding="8,4" Click="ResolveConflictServer_Click"/>
+                            </StackPanel>
+                            <DataGrid x:Name="GridConflicts" ItemsSource="{Binding Conflicts}" AutoGenerateColumns="True" IsReadOnly="True" Height="110" Margin="0,0,0,12"/>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="Appareils connectés" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <Button Content="Approuver / Révoquer sélection" Padding="8,4" Click="ToggleDevice_Click"/>
+                            </StackPanel>
+                            <DataGrid x:Name="GridDevices" ItemsSource="{Binding Devices}" AutoGenerateColumns="True" IsReadOnly="True" Height="130" Margin="0,0,0,12"/>
 
                             <TextBlock Text="Journal d'audit" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                            <DataGrid ItemsSource="{Binding AuditLogs}" AutoGenerateColumns="True" IsReadOnly="True" Height="190" Background="{DynamicResource BgSurface}" Foreground="Black"/>
+                            <DataGrid ItemsSource="{Binding AuditLogs}" AutoGenerateColumns="True" IsReadOnly="True" Height="190"/>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

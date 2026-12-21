@@ -22,14 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Badge
@@ -240,7 +240,7 @@ fun DashboardScreen(
                     Triple("Flotte", Icons.Default.DirectionsCar, AppRoute.FLEET_EQUIPMENT),
                     Triple("Contrats", Icons.Default.Description, AppRoute.CONTRACTS_DOCS),
                     Triple("Stock", Icons.Default.Inventory2, AppRoute.INVENTORY),
-                    Triple("Factures", Icons.Default.ReceiptLong, AppRoute.INVOICES)
+                    Triple("Factures", Icons.AutoMirrored.Filled.ReceiptLong, AppRoute.INVOICES)
                 )
                 items(actions) { (label, icon, route) ->
                     Surface(
@@ -323,15 +323,23 @@ fun DashboardScreen(
                     val todo = state.tasks.count { it.status == "À FAIRE" }.toFloat()
                     val inProgress = state.tasks.count { it.status == "EN COURS" }.toFloat()
                     val done = state.tasks.count { it.status == "TERMINÉE" }.toFloat()
-                    DonutDistributionChart(
-                        segments = listOf(
-                            ChartSegment("En cours", inProgress, MaterialTheme.colorScheme.primary),
-                            ChartSegment("À faire", todo, sem.warning),
-                            ChartSegment("Terminées", done, sem.success)
-                        ),
-                        centerValue = state.tasks.size.toString(),
-                        centerLabel = "Tâches"
-                    )
+                    if (state.tasks.isEmpty()) {
+                        Text(
+                            text = "Aucune tâche enregistrée. Créez votre première tâche dans l'onglet Tâches.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        DonutDistributionChart(
+                            segments = listOf(
+                                ChartSegment("En cours", inProgress, MaterialTheme.colorScheme.primary),
+                                ChartSegment("À faire", todo, sem.warning),
+                                ChartSegment("Terminées", done, sem.success)
+                            ),
+                            centerValue = state.tasks.size.toString(),
+                            centerLabel = "Tâches"
+                        )
+                    }
                 }
             }
         }
@@ -423,6 +431,18 @@ fun DashboardScreen(
                 subtitle = "Journal d'audit local"
             )
         }
+        if (state.auditLogs.isEmpty()) {
+            item {
+                GuardCard {
+                    Text(
+                        text = "Aucune activité récente enregistrée.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        }
         items(state.auditLogs.take(4)) { log ->
             GuardCard {
                 Row(
@@ -433,7 +453,7 @@ fun DashboardScreen(
                     val icon: ImageVector = when (log.module) {
                         "EMPLOYÉS" -> Icons.Default.Groups
                         "FLOTTE", "ÉQUIPEMENTS" -> Icons.Default.Build
-                        "TÂCHES" -> Icons.Default.Assignment
+                        "TÂCHES" -> Icons.AutoMirrored.Filled.Assignment
                         "STOCK" -> Icons.Default.Inventory2
                         else -> Icons.Default.Description
                     }

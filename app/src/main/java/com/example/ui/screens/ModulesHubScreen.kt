@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -70,7 +70,7 @@ fun ModulesHubScreen(
         ModuleMenuItem("Contrats & Documents", "Coffre local vérifié SHA-256 et échéances", "${state.contracts.size + state.documents.size}", BadgeTone.WARNING, Icons.Default.Description, sem.warning, AppRoute.CONTRACTS_DOCS, "module_contracts"),
         ModuleMenuItem("Tâches & Agenda", "Priorités, rendez-vous et récurrences", "${state.tasks.count { it.status != "TERMINÉE" }} actives", BadgeTone.PRIMARY, Icons.Default.CalendarMonth, Color(0xFF818CF8), AppRoute.OPERATIONS, "module_operations"),
         ModuleMenuItem("Stock & Inventaire", "Entrées, sorties atomiques et seuils d'alerte", "${state.stockItems.size} réf.", if (state.stockItems.any { it.quantity <= it.minThreshold }) BadgeTone.ERROR else BadgeTone.SUCCESS, Icons.Default.Inventory2, sem.success, AppRoute.INVENTORY, "module_inventory"),
-        ModuleMenuItem("Facturation (${state.currentCompany?.currency ?: "DZD"})", "HT/TVA/TTC précis et export PDF", "${state.invoices.size}", BadgeTone.SUCCESS, Icons.Default.ReceiptLong, Color(0xFF34D399), AppRoute.INVOICES, "module_invoices"),
+        ModuleMenuItem("Facturation (${state.currentCompany?.currency ?: "DZD"})", "HT/TVA/TTC précis et export PDF", "${state.invoices.size}", BadgeTone.SUCCESS, Icons.AutoMirrored.Filled.ReceiptLong, Color(0xFF34D399), AppRoute.INVOICES, "module_invoices"),
         ModuleMenuItem("Recherche globale", "Rechercher dans tous les modules", "Instant.", BadgeTone.NEUTRAL, Icons.Default.Search, MaterialTheme.colorScheme.secondary, AppRoute.SEARCH, "module_search"),
         ModuleMenuItem("Rappels & Alertes", "Échéances locales sans internet", "${state.reminders.count { !it.isRead }}", if (state.reminders.any { it.severity == "URGENT" && !it.isRead }) BadgeTone.ERROR else BadgeTone.INFO, Icons.Default.NotificationsActive, sem.warning, AppRoute.REMINDERS, "module_reminders"),
         ModuleMenuItem("Corbeille", "Suppression réversible et restauration", "${state.trash.size}", BadgeTone.NEUTRAL, Icons.Default.DeleteSweep, MaterialTheme.colorScheme.error, AppRoute.TRASH, "module_trash"),

@@ -13,8 +13,10 @@ import com.example.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -49,6 +51,52 @@ data class DatabaseDiagnostics(
     val pendingOutboxCount: Int,
     val openConflictsCount: Int
 )
+
+data class SyncRunResult(
+    val success: Boolean,
+    val pushedCount: Int,
+    val pulledCount: Int,
+    val conflictCount: Int,
+    val failedCount: Int,
+    val message: String,
+    val syncedAt: Long? = null
+)
+
+data class ServerLoginResult(
+    val success: Boolean,
+    val accessToken: String = "",
+    val remoteCompanyId: String = "",
+    val remoteDeviceId: String = "",
+    val message: String
+)
+
+fun composeServerBaseUrl(rawUrl: String, rawPort: String = ""): Result<String> {
+    val cleaned = rawUrl.trim().trimEnd('/')
+    if (cleaned.isEmpty()) return Result.failure(IllegalArgumentException("Aucune URL serveur configurée."))
+    val portTrimmed = rawPort.trim()
+    val withPort = if (portTrimmed.isEmpty()) {
+        cleaned
+    } else {
+        val portNum = portTrimmed.toIntOrNull()
+        if (portNum == null || portNum !in 1..65535) {
+            return Result.failure(IllegalArgumentException("Port invalide (1 à 65535)."))
+        }
+        try {
+            val uri = java.net.URI(cleaned)
+            if (uri.scheme.isNullOrBlank() || uri.host.isNullOrBlank()) {
+                return Result.failure(IllegalArgumentException("Format d'URL invalide (ex. https://serveur-prive)."))
+            }
+            if (uri.port != -1) cleaned else "${uri.scheme}://${uri.host}:$portNum${uri.rawPath.orEmpty().trimEnd('/')}"
+        } catch (_: Exception) {
+            return Result.failure(IllegalArgumentException("Format d'URL invalide."))
+        }
+    }
+    return if (SecurityManager.isSafeHttpsUrl(withPort)) {
+        Result.success(withPort)
+    } else {
+        Result.failure(IllegalArgumentException("URL non sécurisée. Utilisez HTTPS (ou réseau local privé)."))
+    }
+}
 
 class CompanyGuardRepository(
     private val context: Context,
@@ -100,16 +148,17 @@ class CompanyGuardRepository(
         ownerName: String,
         email: String,
         password: String,
-        currency: String = "DZD",
-        loadStarterData: Boolean = false
+        currency: String = "DZD"
     ): Result<Pair<UserAccountEntity, CompanyEntity>> = withContext(Dispatchers.IO) {
         try {
             val cleanEmail = email.trim().lowercase()
             if (cleanEmail.isEmpty() || !cleanEmail.contains("@")) {
                 return@withContext Result.failure(IllegalArgumentException("Adresse e-mail invalide."))
             }
-            if (password.length < 6) {
-                return@withContext Result.failure(IllegalArgumentException("Le mot de passe doit contenir au moins 6 caractères."))
+            if (password.length < SecurityManager.MIN_ACCOUNT_PASSWORD_LEN) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Le mot de passe doit contenir au moins ${SecurityManager.MIN_ACCOUNT_PASSWORD_LEN} caractères.")
+                )
             }
             if (db.userAccountDao().getByEmail(cleanEmail) != null) {
                 return@withContext Result.failure(IllegalArgumentException("Un compte utilise déjà cet e-mail localement."))
@@ -159,9 +208,6 @@ class CompanyGuardRepository(
                 db.userAccountDao().upsert(user)
                 db.deviceDao().upsert(device)
                 logAudit(companyId, user.fullName, "SÉCURITÉ", "Création espace entreprise", company.name)
-                if (loadStarterData) {
-                    seedStarterWorkspace(companyId, currency, user.fullName)
-                }
             }
             SecurityManager.saveSessionSecurely(context, userId, companyId)
             Result.success(user to company)
@@ -237,8 +283,19 @@ class CompanyGuardRepository(
         )
         db.withTransaction {
             db.employeeDao().upsert(saved)
-            enqueueOutbox(saved.companyId, "EMPLOYEE", saved.id, if (isNew) "CREATE" else "UPDATE",
-                JSONObject().put("fullName", saved.fullName).put("jobTitle", saved.jobTitle).toString())
+            enqueueOutbox(
+                saved.companyId, "EMPLOYEE", saved.id, if (isNew) "CREATE" else "UPDATE",
+                JSONObject()
+                    .put("id", saved.id).put("companyId", saved.companyId)
+                    .put("fullName", saved.fullName).put("jobTitle", saved.jobTitle)
+                    .put("department", saved.department).put("phone", saved.phone)
+                    .put("email", saved.email).put("contractType", saved.contractType)
+                    .put("status", saved.status).put("documentExpiryAt", saved.documentExpiryAt ?: JSONObject.NULL)
+                    .put("notes", saved.notes).put("version", saved.version)
+                    .put("isDeleted", saved.isDeleted).put("deletedAt", saved.deletedAt ?: JSONObject.NULL)
+                    .put("createdAt", saved.createdAt).put("updatedAt", saved.updatedAt)
+                    .toString()
+            )
             logAudit(saved.companyId, actorName, "EMPLOYÉS", if (isNew) "Ajout" else "Modification", saved.fullName)
         }
     }
@@ -614,30 +671,221 @@ class CompanyGuardRepository(
             logAudit(companyId, actorName, "SYNC", "Résolution conflit ($choice)", conflict.recordTitle)
         }
 
-    // Diagnostic réseau réel HTTPS vers le futur serveur Supabase auto-hébergé
-    suspend fun testServerHealth(rawUrl: String): ServerHealthResult = withContext(Dispatchers.IO) {
-        val base = rawUrl.trim().trimEnd('/')
-        if (base.isEmpty()) {
-            return@withContext ServerHealthResult(false, 0, 0, "Aucune URL serveur configurée. Mode local actif.")
-        }
-        if (!SecurityManager.isSafeHttpsUrl(base)) {
-            return@withContext ServerHealthResult(false, 0, 0, "URL non sécurisée. Utilisez HTTPS (ou LAN local privé).")
+    // Diagnostic réseau réel HTTPS vers le serveur privé indépendant (API Node ou Supabase)
+    suspend fun testServerHealth(rawUrl: String, rawPort: String = ""): ServerHealthResult = withContext(Dispatchers.IO) {
+        val base = composeServerBaseUrl(rawUrl, rawPort).getOrElse { err ->
+            return@withContext ServerHealthResult(false, 0, 0, err.message ?: "URL serveur invalide.")
         }
         val started = System.currentTimeMillis()
         try {
-            val req = Request.Builder().url("$base/auth/v1/health").get().build()
-            httpClient.newCall(req).execute().use { resp ->
-                val latency = System.currentTimeMillis() - started
-                if (resp.isSuccessful) {
-                    ServerHealthResult(true, resp.code, latency, "Serveur joignable (${resp.code}) en ${latency} ms.")
-                } else {
-                    ServerHealthResult(false, resp.code, latency, "Réponse HTTP ${resp.code} du serveur.")
+            val endpoints = listOf("$base/api/health", "$base/auth/v1/health")
+            var lastCode = 0
+            for (ep in endpoints) {
+                val req = Request.Builder().url(ep).get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    lastCode = resp.code
+                    if (resp.isSuccessful) {
+                        val latency = System.currentTimeMillis() - started
+                        return@withContext ServerHealthResult(true, resp.code, latency, "Serveur joignable (${resp.code}) en ${latency} ms.")
+                    }
                 }
             }
+            val latency = System.currentTimeMillis() - started
+            ServerHealthResult(false, lastCode, latency, "Serveur joint mais réponse HTTP $lastCode.")
         } catch (e: Exception) {
             val latency = System.currentTimeMillis() - started
             ServerHealthResult(false, 0, latency, "Serveur inaccessible : ${e.localizedMessage ?: "erreur réseau"}.")
         }
+    }
+
+    /**
+     * Authentification réelle auprès du serveur privé indépendant (POST /api/auth/login).
+     * Aucune clé service_role n'est stockée ni transmise côté client.
+     */
+    suspend fun loginToRemoteServer(
+        rawUrl: String,
+        rawPort: String,
+        email: String,
+        password: String,
+        deviceName: String
+    ): ServerLoginResult = withContext(Dispatchers.IO) {
+        val base = composeServerBaseUrl(rawUrl, rawPort).getOrElse { err ->
+            return@withContext ServerLoginResult(false, message = err.message ?: "URL invalide.")
+        }
+        if (email.isBlank() || password.isEmpty()) {
+            return@withContext ServerLoginResult(false, message = "E-mail et mot de passe serveur requis.")
+        }
+        val mediaJson = "application/json; charset=utf-8".toMediaType()
+        val payload = JSONObject()
+            .put("email", email.trim().lowercase())
+            .put("password", password)
+            .put("deviceName", deviceName)
+            .put("platform", "ANDROID")
+            .toString()
+            .toRequestBody(mediaJson)
+        try {
+            val req = Request.Builder().url("$base/api/auth/login").post(payload).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = try { JSONObject(raw).optString("error") } catch (_: Exception) { "" }
+                    return@withContext ServerLoginResult(
+                        false,
+                        message = if (errMsg.isNotBlank()) "Connexion refusée : $errMsg" else "Échec connexion serveur (HTTP ${resp.code})."
+                    )
+                }
+                val json = JSONObject(raw)
+                val token = json.optString("accessToken")
+                val userObj = json.optJSONObject("user")
+                val remoteCid = userObj?.optString("companyId").orEmpty()
+                val remoteDevId = json.optString("deviceId")
+                if (token.isBlank()) {
+                    return@withContext ServerLoginResult(false, message = "Réponse serveur invalide (jeton absent).")
+                }
+                ServerLoginResult(
+                    success = true,
+                    accessToken = token,
+                    remoteCompanyId = remoteCid,
+                    remoteDeviceId = remoteDevId,
+                    message = "Connecté au serveur privé."
+                )
+            }
+        } catch (e: Exception) {
+            ServerLoginResult(false, message = "Serveur inaccessible : ${e.localizedMessage ?: "erreur réseau"}.")
+        }
+    }
+
+    /**
+     * Synchronisation bidirectionnelle réelle (push idempotent des opérations outbox + pull incrémental).
+     * Nécessite une URL HTTPS/LAN valide et un jeton JWT émis par le serveur central.
+     */
+    suspend fun syncWithServer(
+        companyId: String,
+        actorName: String,
+        rawServerUrl: String,
+        bearerToken: String,
+        deviceId: String,
+        rawPort: String = "",
+        remoteCompanyId: String = ""
+    ): SyncRunResult = withContext(Dispatchers.IO) {
+        val base = composeServerBaseUrl(rawServerUrl, rawPort).getOrElse { err ->
+            return@withContext SyncRunResult(false, 0, 0, 0, 0, err.message ?: "URL serveur invalide.")
+        }
+        if (bearerToken.isBlank()) {
+            return@withContext SyncRunResult(false, 0, 0, 0, 0, "Session serveur non connectée. Utilisez « Se connecter au serveur ».")
+        }
+        val targetCompanyId = remoteCompanyId.ifBlank { companyId }
+        val mediaJson = "application/json; charset=utf-8".toMediaType()
+        val pending = db.syncDao().getPendingOutbox(companyId)
+        var pushed = 0
+        var conflicts = 0
+        var failed = 0
+
+        if (pending.isNotEmpty()) {
+            val opsJson = JSONArray()
+            pending.forEach { op ->
+                opsJson.put(
+                    JSONObject()
+                        .put("id", op.id)
+                        .put("idempotencyKey", op.idempotencyKey)
+                        .put("entityType", op.entityType)
+                        .put("entityId", op.entityId)
+                        .put("operation", op.operation)
+                        .put("payload", try { JSONObject(op.payloadJson) } catch (_: Exception) { JSONObject().put("raw", op.payloadJson) })
+                )
+            }
+            val pushBody = JSONObject()
+                .put("companyId", targetCompanyId)
+                .put("deviceId", deviceId)
+                .put("operations", opsJson)
+                .toString()
+                .toRequestBody(mediaJson)
+
+            try {
+                val req = Request.Builder()
+                    .url("$base/api/sync/push")
+                    .header("Authorization", "Bearer $bearerToken")
+                    .post(pushBody)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        return@withContext SyncRunResult(false, 0, 0, 0, pending.size, "Échec push serveur (HTTP ${resp.code}).")
+                    }
+                    val body = JSONObject(resp.body?.string().orEmpty().ifBlank { "{}" })
+                    val results = body.optJSONArray("results") ?: JSONArray()
+                    val byKey = pending.associateBy { it.idempotencyKey }
+                    val byId = pending.associateBy { it.id }
+                    db.withTransaction {
+                        for (i in 0 until results.length()) {
+                            val r = results.getJSONObject(i)
+                            val key = r.optString("idempotencyKey")
+                            val rid = r.optString("id")
+                            val status = r.optString("status")
+                            val op = byKey[key] ?: byId[rid] ?: continue
+                            when (status) {
+                                "APPLIED", "DUPLICATE" -> {
+                                    db.syncDao().insertOutbox(op.copy(status = "SYNCHRONISÉ", attempts = op.attempts + 1, lastError = ""))
+                                    pushed++
+                                }
+                                "CONFLICT" -> {
+                                    db.syncDao().insertOutbox(op.copy(status = "CONFLIT", attempts = op.attempts + 1, lastError = r.optString("message", "Conflit de version")))
+                                    db.syncDao().upsertConflict(
+                                        SyncConflictEntity(
+                                            id = Formatters.newUuid(),
+                                            companyId = companyId,
+                                            entityType = op.entityType,
+                                            entityId = op.entityId,
+                                            recordTitle = "${op.entityType} (${op.entityId.take(8)})",
+                                            localSummary = op.payloadJson.take(180),
+                                            serverSummary = r.optString("message", "Version serveur plus récente"),
+                                            resolved = false
+                                        )
+                                    )
+                                    conflicts++
+                                }
+                                else -> {
+                                    db.syncDao().insertOutbox(op.copy(status = "ÉCHEC", attempts = op.attempts + 1, lastError = r.optString("message", "Erreur serveur")))
+                                    failed++
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                return@withContext SyncRunResult(false, 0, 0, 0, pending.size, "Erreur réseau push : ${e.localizedMessage ?: "inconnue"}.")
+            }
+        }
+
+        // Pull incrémental depuis le serveur
+        var pulled = 0
+        try {
+            val req = Request.Builder()
+                .url("$base/api/sync/pull?companyId=$targetCompanyId&since=0")
+                .header("Authorization", "Bearer $bearerToken")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@withContext SyncRunResult(false, pushed, 0, conflicts, 1, "Push OK ($pushed), mais échec pull HTTP ${resp.code}.")
+                }
+                val body = JSONObject(resp.body?.string().orEmpty().ifBlank { "{}" })
+                pulled = body.optJSONArray("changes")?.length() ?: 0
+            }
+        } catch (e: Exception) {
+            return@withContext SyncRunResult(false, pushed, 0, conflicts, 1, "Push OK ($pushed), mais pull interrompu : ${e.localizedMessage ?: "réseau"}.")
+        }
+
+        val syncedAt = System.currentTimeMillis()
+        logAudit(companyId, actorName, "SYNC", "Synchronisation effectuée", "Push: $pushed, Pull: $pulled, Conflits: $conflicts, Échecs: $failed")
+        SyncRunResult(
+            success = failed == 0,
+            pushedCount = pushed,
+            pulledCount = pulled,
+            conflictCount = conflicts,
+            failedCount = failed,
+            message = "Sync réussie : $pushed envoyé(s), $pulled reçu(s), $conflicts conflit(s), $failed échec(s).",
+            syncedAt = if (failed == 0) syncedAt else null
+        )
     }
 
     // Sauvegardes portables chiffrées (PBKDF2-HMAC-SHA256 210k + AES-256-GCM + AAD)
@@ -697,16 +945,16 @@ class CompanyGuardRepository(
             val sb = StringBuilder()
             sb.appendLine("MODULE;IDENTIFIANT;LIBELLÉ;STATUT_OU_VALEUR")
             db.employeeDao().getAllSnapshot(companyId).filter { !it.isDeleted }.forEach {
-                sb.appendLine("EMPLOYÉ;${it.id};${it.fullName};${it.jobTitle} (${it.status})")
+                sb.appendLine("${Formatters.csvEscape("EMPLOYÉ")};${Formatters.csvEscape(it.id)};${Formatters.csvEscape(it.fullName)};${Formatters.csvEscape("${it.jobTitle} (${it.status})")}")
             }
             db.vehicleDao().getAllSnapshot(companyId).filter { !it.isDeleted }.forEach {
-                sb.appendLine("VÉHICULE;${it.registrationNumber};${it.brand} ${it.model};${it.status}")
+                sb.appendLine("${Formatters.csvEscape("VÉHICULE")};${Formatters.csvEscape(it.registrationNumber)};${Formatters.csvEscape("${it.brand} ${it.model}")};${Formatters.csvEscape(it.status)}")
             }
             db.stockDao().getAllSnapshot(companyId).filter { !it.isDeleted }.forEach {
-                sb.appendLine("STOCK;${it.sku};${it.name};${it.quantity} ${it.unit}")
+                sb.appendLine("${Formatters.csvEscape("STOCK")};${Formatters.csvEscape(it.sku)};${Formatters.csvEscape(it.name)};${Formatters.csvEscape("${it.quantity} ${it.unit}")}")
             }
             db.invoiceDao().getAllSnapshot(companyId).filter { !it.isDeleted }.forEach {
-                sb.appendLine("FACTURE;${it.invoiceNumber};${it.customerName};${it.totalTtc} ${it.currency}")
+                sb.appendLine("${Formatters.csvEscape("FACTURE")};${Formatters.csvEscape(it.invoiceNumber)};${Formatters.csvEscape(it.customerName)};${Formatters.csvEscape("${it.totalTtc} ${it.currency}")}")
             }
             val dir = File(context.filesDir, "exports/$companyId").apply { mkdirs() }
             val file = File(dir, "company_guard_export_${System.currentTimeMillis()}.csv")
@@ -760,99 +1008,5 @@ class CompanyGuardRepository(
                 targetLabel = targetLabel
             )
         )
-    }
-
-    private suspend fun seedStarterWorkspace(companyId: String, currency: String, actorName: String) {
-        val now = System.currentTimeMillis()
-        val day = 24L * 3600L * 1000L
-
-        db.employeeDao().upsert(
-            EmployeeEntity(Formatters.newUuid(), companyId, "Amine Benali", "Responsable Opérations", "Direction", "+213 550 12 34 56", "a.benali@entreprise.dz", "CDI", "ACTIF", now + 22 * day, "Habilitation sécurité à renouveler")
-        )
-        db.employeeDao().upsert(
-            EmployeeEntity(Formatters.newUuid(), companyId, "Kenza Mansouri", "Gestionnaire Flotte", "Logistique", "+213 661 45 78 90", "k.mansouri@entreprise.dz", "CDI", "ACTIF", now + 180 * day)
-        )
-        db.employeeDao().upsert(
-            EmployeeEntity(Formatters.newUuid(), companyId, "Yacine Haddad", "Technicien Maintenance", "Technique", "+213 770 88 11 22", "y.haddad@entreprise.dz", "CDD", "ACTIF", now + 12 * day)
-        )
-
-        db.vehicleDao().upsert(
-            VehicleEntity(Formatters.newUuid(), companyId, "00428-124-16", "Toyota", "Hilux", 2023, 48200, "Yacine Haddad", "OPÉRATIONNEL", now + 16 * day, now + 95 * day, now + 9 * day, 84500.0)
-        )
-        db.vehicleDao().upsert(
-            VehicleEntity(Formatters.newUuid(), companyId, "01192-122-31", "Renault", "Master", 2022, 92400, "Kenza Mansouri", "MAINTENANCE", now + 60 * day, now - 2 * day, now + 2 * day, 142000.0)
-        )
-
-        db.equipmentDao().upsert(
-            EquipmentEntity(Formatters.newUuid(), companyId, "Groupe électrogène 60 kVA", "Énergie", "GE-60-8821", "Site Alger Est", "Yacine Haddad", "BON ÉTAT", now + 28 * day)
-        )
-        db.equipmentDao().upsert(
-            EquipmentEntity(Formatters.newUuid(), companyId, "Compresseur industriel Atlas", "Atelier", "AT-204-55", "Dépôt principal", "Amine Benali", "À VÉRIFIER", now + 5 * day)
-        )
-
-        db.contractDao().upsert(
-            ContractEntity(Formatters.newUuid(), companyId, "Maintenance annuelle parc IT", "SARL TechSolutions", "FOURNISSEUR", now - 300 * day, now + 14 * day, true, "EXPIRANT", 480000.0)
-        )
-        db.contractDao().upsert(
-            ContractEntity(Formatters.newUuid(), companyId, "Prestation sécurité site Ouest", "SPA Atlas Industrie", "CLIENT", now - 120 * day, now + 245 * day, true, "ACTIF", 1850000.0)
-        )
-
-        db.taskDao().upsert(
-            TaskEntity(Formatters.newUuid(), companyId, "Renouveler contrôle technique Master", "Prendre rendez-vous centre agréé avant fin de semaine.", "Kenza Mansouri", "HAUTE", "EN COURS", now + 2 * day)
-        )
-        db.taskDao().upsert(
-            TaskEntity(Formatters.newUuid(), companyId, "Audit mensuel du stock EPI", "Vérifier casques, gants et gilets haute visibilité.", "Amine Benali", "NORMALE", "À FAIRE", now + 6 * day)
-        )
-        db.taskDao().upsert(
-            TaskEntity(Formatters.newUuid(), companyId, "Archiver factures T4", "Classer les justificatifs dans le coffre documentaire.", "Amine Benali", "BASSE", "TERMINÉE", now - 3 * day)
-        )
-
-        db.appointmentDao().upsert(
-            AppointmentEntity(Formatters.newUuid(), companyId, "Visite technique dépôt Nord", "Zone Industrielle Rouiba", "Yacine Haddad", now + day + 3600_000L * 2, 90, "AUCUNE")
-        )
-        db.appointmentDao().upsert(
-            AppointmentEntity(Formatters.newUuid(), companyId, "Revue contrat Atlas Industrie", "Siège social", "Amine Benali", now + 3 * day, 60, "MENSUEL")
-        )
-
-        val item1Id = Formatters.newUuid()
-        db.stockDao().upsertItem(
-            StockItemEntity(item1Id, companyId, "Filtres à huile Hilux", "FLT-HLX-01", "Maintenance", "pièce", 3.0, 8.0, "Dépôt principal", "AutoPièces DZ", 2400.0)
-        )
-        db.stockDao().upsertItem(
-            StockItemEntity(Formatters.newUuid(), companyId, "Gilets haute visibilité", "EPI-GV-12", "Sécurité", "unité", 26.0, 10.0, "Magasin B", "ProSécurité", 950.0)
-        )
-        db.stockDao().insertMovement(
-            StockMovementEntity(Formatters.newUuid(), companyId, item1Id, "Filtres à huile Hilux", "SORTIE", -2.0, 3.0, "Révision flotte")
-        )
-
-        val t1 = Formatters.calculateInvoiceTotals(listOf(BigDecimal("1") to BigDecimal("185000.00")), BigDecimal.ZERO, BigDecimal("19.0"))
-        db.invoiceDao().upsert(
-            InvoiceEntity(
-                Formatters.newUuid(), companyId, "FA-2026-0001", "SPA Atlas Industrie",
-                "1 × Prestation sécurité mensuelle : 185 000,00 HT",
-                t1.taxableHt.toDouble(), 0.0, 19.0, t1.vatAmount.toDouble(), t1.totalTtc.toDouble(),
-                currency, "PAYÉE", now - 15 * day, now + 15 * day, now - 5 * day
-            )
-        )
-        val t2 = Formatters.calculateInvoiceTotals(listOf(BigDecimal("4") to BigDecimal("22500.00")), BigDecimal("5.0"), BigDecimal("19.0"))
-        db.invoiceDao().upsert(
-            InvoiceEntity(
-                Formatters.newUuid(), companyId, "FA-2026-0002", "EURL LogiTrans",
-                "4 × Intervention maintenance site : 22 500,00 HT",
-                t2.taxableHt.toDouble(), 5.0, 19.0, t2.vatAmount.toDouble(), t2.totalTtc.toDouble(),
-                currency, "EN ATTENTE", now - 2 * day, now + 28 * day, null
-            )
-        )
-
-        db.syncDao().upsertConflict(
-            SyncConflictEntity(
-                Formatters.newUuid(), companyId, "VÉHICULE", Formatters.newUuid(),
-                "Renault Master (01192-122-31)",
-                "Kilométrage local : 92 400 km (Modifié hors ligne)",
-                "Kilométrage serveur : 92 650 km (Simulation conflit)",
-                resolved = false
-            )
-        )
-        logAudit(companyId, actorName, "SYSTÈME", "Chargement données d'exemple", "Jeu de démonstration initial")
     }
 }

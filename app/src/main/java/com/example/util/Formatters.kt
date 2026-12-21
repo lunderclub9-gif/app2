@@ -20,30 +20,36 @@ data class InvoiceTotals(
 
 object Formatters {
     private val frenchLocale = Locale.FRENCH
-    private val dateFormat = SimpleDateFormat("dd/MM/yyyy", frenchLocale)
-    private val shortDateFormat = SimpleDateFormat("dd MMM yyyy", frenchLocale)
-    private val dateTimeFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", frenchLocale)
+    private val dateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd/MM/yyyy", frenchLocale)
+    }
+    private val shortDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM yyyy", frenchLocale)
+    }
+    private val dateTimeFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd/MM/yyyy HH:mm", frenchLocale)
+    }
 
-    private val numberFormat = DecimalFormat("#,##0.00", DecimalFormatSymbols(frenchLocale).apply {
+    private val numberFormatSymbols = DecimalFormatSymbols(frenchLocale).apply {
         groupingSeparator = ' '
         decimalSeparator = ','
-    })
+    }
 
     fun newUuid(): String = UUID.randomUUID().toString()
 
     fun formatDate(timestamp: Long?): String {
         if (timestamp == null || timestamp <= 0L) return "—"
-        return dateFormat.format(Date(timestamp))
+        return dateFormat.get()!!.format(Date(timestamp))
     }
 
     fun formatShortDate(timestamp: Long?): String {
         if (timestamp == null || timestamp <= 0L) return "—"
-        return shortDateFormat.format(Date(timestamp))
+        return shortDateFormat.get()!!.format(Date(timestamp))
     }
 
     fun formatDateTime(timestamp: Long?): String {
         if (timestamp == null || timestamp <= 0L) return "—"
-        return dateTimeFormat.format(Date(timestamp))
+        return dateTimeFormat.get()!!.format(Date(timestamp))
     }
 
     fun formatCurrency(amount: BigDecimal, currencyCode: String = "DZD"): String {
@@ -54,7 +60,8 @@ object Formatters {
             else -> currencyCode.uppercase()
         }
         val rounded = amount.setScale(2, RoundingMode.HALF_UP)
-        return "${numberFormat.format(rounded)} $symbol"
+        val formatter = DecimalFormat("#,##0.00", numberFormatSymbols)
+        return "${formatter.format(rounded)} $symbol"
     }
 
     fun formatCurrency(amountDouble: Double, currencyCode: String = "DZD"): String {
@@ -128,5 +135,16 @@ object Formatters {
             bytes < 1024 * 1024 -> "${bytes / 1024} Ko"
             else -> "${"%.1f".format(frenchLocale, bytes / (1024.0 * 1024.0))} Mo"
         }
+    }
+
+    /**
+     * Échappe un champ CSV (séparateur ;) et neutralise l'injection de formules tableur (=, +, -, @, tab, CR).
+     */
+    fun csvEscape(raw: String): String {
+        val neutralized = if (raw.isNotEmpty() && raw[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+            "'$raw"
+        } else raw
+        val escaped = neutralized.replace("\"", "\"\"")
+        return "\"$escaped\""
     }
 }

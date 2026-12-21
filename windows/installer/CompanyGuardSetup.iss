@@ -5,7 +5,7 @@
 #define MyAppName "COMPANY GUARD"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "COMPANY GUARD"
-#define MyAppExeName "CompanyGuard.Desktop.exe"
+#define MyAppExeName "CompanyGuard.exe"
 #define MyPublishDir "..\..\publish\windows"
 
 [Setup]

@@ -53,7 +53,7 @@ class CompanyGuardRobolectricTest {
     @Test
     fun crud_allBusinessModules_and_pendingOutbox_workOffline() = runBlocking {
         val (user, company) = repo.registerOwnerWorkspace(
-            "CRUD Atlas SARL", "Industrie", "Amine", "amine@crud.dz", "StrongPass!2026", "DZD", false
+            "CRUD Atlas SARL", "Industrie", "Amine", "amine@crud.dz", "StrongPass!2026", "DZD"
         ).getOrThrow()
 
         // Employé
@@ -117,7 +117,7 @@ class CompanyGuardRobolectricTest {
     @Test
     fun concurrentStockMovements_stayAtomicAndNonNegative() = runBlocking {
         val (user, company) = repo.registerOwnerWorkspace(
-            "Stock Concurrent SARL", "Logistique", "Sara", "sara@stock.dz", "PassStock!2026", "DZD", false
+            "Stock Concurrent SARL", "Logistique", "Sara", "sara@stock.dz", "PassStock!2026", "DZD"
         ).getOrThrow()
 
         val itemId = Formatters.newUuid()
@@ -147,8 +147,7 @@ class CompanyGuardRobolectricTest {
             ownerName = "Karim Test",
             email = "karim@atlas.dz",
             password = "SecretPassword1",
-            currency = "DZD",
-            loadStarterData = false
+            currency = "DZD"
         )
         assertTrue(reg.isSuccess)
         val (user, company) = reg.getOrThrow()
@@ -179,7 +178,7 @@ class CompanyGuardRobolectricTest {
     @Test
     fun portableBackup_restoresOnFreshDatabase_withAttachments_andRejectsWrongPasswordOrTamper() = runBlocking {
         val (user, company) = repo.registerOwnerWorkspace(
-            "Portable SARL", "IT", "Nadia", "nadia@portable.dz", "Pass1234!", "DZD", false
+            "Portable SARL", "IT", "Nadia", "nadia@portable.dz", "Pass1234!", "DZD"
         ).getOrThrow()
 
         val empId = Formatters.newUuid()
@@ -282,7 +281,7 @@ class CompanyGuardRobolectricTest {
     @Test
     fun attachmentIntegrity_detectsMissingAndModifiedFiles() = runBlocking {
         val (_, company) = repo.registerOwnerWorkspace(
-            "Doc Check SARL", "Conseil", "Ali", "ali@doc.dz", "PassDoc!2026", "DZD", false
+            "Doc Check SARL", "Conseil", "Ali", "ali@doc.dz", "PassDoc!2026", "DZD"
         ).getOrThrow()
 
         val original = "%PDF-1.5\nOriginal".toByteArray(Charsets.UTF_8)
@@ -329,5 +328,41 @@ class CompanyGuardRobolectricTest {
         assertFalse(SecurityManager.RolePermissions.canPermanentlyDelete("GESTIONNAIRE"))
         assertTrue(SecurityManager.RolePermissions.canWriteBusinessRecords("GESTIONNAIRE"))
         assertFalse(SecurityManager.RolePermissions.canWriteBusinessRecords("LECTEUR"))
+    }
+
+    @Test
+    fun registerWorkspace_startsCompletelyEmpty_andRejectsShortPassword() = runBlocking {
+        // Mot de passe < 8 caractères rejeté
+        val weak = repo.registerOwnerWorkspace(
+            "Test Vide SARL", "Services", "Yacine", "yacine@vide.dz", "1234567", "DZD"
+        )
+        assertTrue(weak.isFailure)
+
+        // Compte valide -> espace 100 % vierge (aucune donnée de démo ni faux conflit)
+        val (_, company) = repo.registerOwnerWorkspace(
+            "Test Vide SARL", "Services", "Yacine", "yacine@vide.dz", "StrongPass8", "DZD"
+        ).getOrThrow()
+
+        assertEquals(0, repo.observeEmployees(company.id).first().size)
+        assertEquals(0, repo.observeVehicles(company.id).first().size)
+        assertEquals(0, repo.observeEquipment(company.id).first().size)
+        assertEquals(0, repo.observeContracts(company.id).first().size)
+        assertEquals(0, repo.observeDocuments(company.id).first().size)
+        assertEquals(0, repo.observeTasks(company.id).first().size)
+        assertEquals(0, repo.observeAppointments(company.id).first().size)
+        assertEquals(0, repo.observeStock(company.id).first().size)
+        assertEquals(0, repo.observeInvoices(company.id).first().size)
+        assertEquals(0, repo.observeConflicts(company.id).first().size)
+    }
+
+    @Test
+    fun csvEscape_neutralizesFormulaInjection_andQuotesCorrectly() {
+        assertEquals("\"'=SUM(A1:A2)\"", Formatters.csvEscape("=SUM(A1:A2)"))
+        assertEquals("\"'+123\"", Formatters.csvEscape("+123"))
+        assertEquals("\"'-123\"", Formatters.csvEscape("-123"))
+        assertEquals("\"'@malicious\"", Formatters.csvEscape("@malicious"))
+        assertEquals("\"\"\"quoted\"\",val\"", Formatters.csvEscape("\"quoted\",val"))
+        assertEquals("\"Simple Text\"", Formatters.csvEscape("Simple Text"))
+        assertEquals("\"'=cmd|' /C calc'!A0\"", Formatters.csvEscape("=cmd|' /C calc'!A0"))
     }
 }

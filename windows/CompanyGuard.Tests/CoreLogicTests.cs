@@ -81,4 +81,66 @@ public sealed class CoreLogicTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void RegisterWorkspace_StartsEmpty_AndRejectsShortPassword()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cg_win_empty_{Guid.NewGuid():N}");
+        try
+        {
+            var db = new DatabaseService(tempDir);
+            Assert.Throws<ArgumentException>(() =>
+                db.RegisterOwnerWorkspace("Vide SARL", "IT", "Nabil", "nabil@vide.dz", "1234567"));
+
+            var (_, company) = db.RegisterOwnerWorkspace("Vide SARL", "IT", "Nabil", "nabil@vide.dz", "StrongPass8");
+            Assert.Empty(db.GetEmployees(company.Id));
+            Assert.Empty(db.GetVehicles(company.Id));
+            Assert.Empty(db.GetEquipment(company.Id));
+            Assert.Empty(db.GetContracts(company.Id));
+            Assert.Empty(db.GetDocuments(company.Id));
+            Assert.Empty(db.GetTasks(company.Id));
+            Assert.Empty(db.GetAppointments(company.Id));
+            Assert.Empty(db.GetStockItems(company.Id));
+            Assert.Empty(db.GetInvoices(company.Id));
+            Assert.Empty(db.GetConflicts(company.Id));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BackupService_RoundTripsIntoFreshDatabase_AndRejectsWrongPassword()
+    {
+        var dirSrc = Path.Combine(Path.GetTempPath(), $"cg_win_bk1_{Guid.NewGuid():N}");
+        var dirDst = Path.Combine(Path.GetTempPath(), $"cg_win_bk2_{Guid.NewGuid():N}");
+        try
+        {
+            var dbSrc = new DatabaseService(dirSrc);
+            var (user, company) = dbSrc.RegisterOwnerWorkspace("Backup SARL", "Services", "Sara", "sara@bk.dz", "StrongPass8!");
+            dbSrc.SaveEmployee(new EmployeeEntity(Formatters.NewUuid(), company.Id, "Ali B.", "Tech", "IT"), user.FullName, true);
+            var outbox = dbSrc.GetOutbox(company.Id);
+            Assert.NotEmpty(outbox);
+            Assert.Contains("fullName", outbox[0].PayloadJson);
+
+            var bkSrc = new BackupService(dbSrc);
+            var rec = bkSrc.CreatePortableBackup(company.Id, user.FullName, "ArchivePass#2026");
+            Assert.True(bkSrc.VerifyFileSha256(rec));
+            Assert.ThrowsAny<Exception>(() => bkSrc.PreviewPortableBackup(rec, "WrongPass!"));
+
+            var dbDst = new DatabaseService(dirDst);
+            var bkDst = new BackupService(dbDst);
+            var portable = rec with { Sha256Checksum = "" };
+            var restoredCount = bkDst.RestorePortableBackup(portable, "ArchivePass#2026", "Restaurateur");
+            Assert.True(restoredCount >= 1);
+            Assert.Single(dbDst.GetEmployees(company.Id));
+            Assert.Equal("Ali B.", dbDst.GetEmployees(company.Id)[0].FullName);
+        }
+        finally
+        {
+            if (Directory.Exists(dirSrc)) Directory.Delete(dirSrc, recursive: true);
+            if (Directory.Exists(dirDst)) Directory.Delete(dirDst, recursive: true);
+        }
+    }
 }

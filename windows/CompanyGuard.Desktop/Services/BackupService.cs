@@ -178,7 +178,10 @@ public sealed class BackupService(DatabaseService db)
                 {
                     if (o.TryGetProperty("contentB64", out var b) && b.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(b.GetString()))
                     {
-                        var docId = o.GetProperty("id").GetString()!;
+                        var rawDocId = o.GetProperty("id").GetString() ?? "";
+                        var safeDocId = new string(rawDocId.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_').ToArray());
+                        if (string.IsNullOrWhiteSpace(safeDocId))
+                            throw new InvalidDataException("Identifiant document invalide dans la sauvegarde.");
                         var rawName = o.GetProperty("fileName").GetString() ?? "doc";
                         var safeName = new string(rawName.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
                         var bytes = Convert.FromBase64String(b.GetString()!);
@@ -186,11 +189,17 @@ public sealed class BackupService(DatabaseService db)
                         if (!string.IsNullOrEmpty(expected) && !SecurityService.Sha256Hex(bytes).Equals(expected, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException($"Pièce jointe corrompue : {rawName}");
 
-                        var tempPath = Path.Combine(stagingDir, $"{docId}_{safeName}");
+                        var stagingRoot = Path.GetFullPath(stagingDir) + Path.DirectorySeparatorChar;
+                        var finalRoot = Path.GetFullPath(finalDocsDir) + Path.DirectorySeparatorChar;
+                        var tempPath = Path.GetFullPath(Path.Combine(stagingDir, $"{safeDocId}_{safeName}"));
+                        var finalPath = Path.GetFullPath(Path.Combine(finalDocsDir, $"{safeDocId}_{safeName}"));
+                        if (!tempPath.StartsWith(stagingRoot, StringComparison.OrdinalIgnoreCase) ||
+                            !finalPath.StartsWith(finalRoot, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException($"Chemin pièce jointe refusé (traversée bloquée) : {rawName}");
+
                         File.WriteAllBytes(tempPath, bytes);
-                        var finalPath = Path.Combine(finalDocsDir, $"{docId}_{safeName}");
-                        staged.Add((docId, tempPath, finalPath));
-                        finalMap[docId] = finalPath;
+                        staged.Add((rawDocId, tempPath, finalPath));
+                        finalMap[rawDocId] = finalPath;
                     }
                 }
             }

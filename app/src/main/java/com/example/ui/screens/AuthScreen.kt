@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -78,7 +77,7 @@ fun AuthScreen(
     errorMessage: String?,
     onClearError: () -> Unit,
     onLogin: (email: String, password: String) -> Unit,
-    onRegister: (companyName: String, sector: String, ownerName: String, email: String, password: String, currency: String, loadSample: Boolean) -> Unit
+    onRegister: (companyName: String, sector: String, ownerName: String, email: String, password: String, currency: String) -> Unit
 ) {
     var isRegisterMode by remember { mutableStateOf(!hasLocalAccounts) }
     var companyName by remember { mutableStateOf("") }
@@ -88,7 +87,6 @@ fun AuthScreen(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var currency by remember { mutableStateOf("DZD") }
-    var loadSample by remember { mutableStateOf(true) }
     val sem = LocalSemanticColors.current
 
     Box(
@@ -283,31 +281,11 @@ fun AuthScreen(
                         )
 
                         if (isRegisterMode) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { loadSample = !loadSample }
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Checkbox(
-                                    checked = loadSample,
-                                    onCheckedChange = { loadSample = it }
-                                )
-                                Column {
-                                    Text(
-                                        text = "Charger des données d'exemple",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Employés, flotte, contrats, stock et factures de démonstration",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "Minimum 8 caractères. Votre espace démarre vierge, prêt pour vos vraies données.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
                         if (!errorMessage.isNullOrBlank()) {
@@ -328,7 +306,7 @@ fun AuthScreen(
                         Button(
                             onClick = {
                                 if (isRegisterMode) {
-                                    onRegister(companyName, sector, ownerName, email, password, currency, loadSample)
+                                    onRegister(companyName, sector, ownerName, email, password, currency)
                                 } else {
                                     onLogin(email, password)
                                 }

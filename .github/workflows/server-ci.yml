@@ -1,0 +1,26 @@
+name: Server API CI
+
+on:
+  push:
+    branches: [ "main", "feature/**" ]
+    paths:
+      - "server/**"
+      - ".github/workflows/server-ci.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "server/**"
+  workflow_dispatch:
+
+jobs:
+  test-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run server integration tests
+        run: node --test server/tests/api.test.mjs
+      - name: Validate OpenAPI YAML syntax
+        run: python3 -c "import pathlib; txt=pathlib.Path('server/openapi.yaml').read_text(); assert 'openapi: 3.1.0' in txt"

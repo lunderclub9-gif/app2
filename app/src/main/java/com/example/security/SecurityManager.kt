@@ -41,6 +41,7 @@ object SecurityManager {
     const val MAX_ATTACHMENT_BYTES = 15L * 1024L * 1024L
 
     // Durée de vie de session locale (24 h, renouvelée à l'activité)
+    const val MIN_ACCOUNT_PASSWORD_LEN = 8
     const val SESSION_TTL_MS = 24L * 3600L * 1000L
     const val PAIRING_TOKEN_TTL_MS = 5L * 60L * 1000L
 
@@ -419,11 +420,15 @@ object SecurityManager {
         val sessionId = Base64.encodeToString(sessionIdBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val expiresAt = nowMs + ttlMs
         val raw = "$userId|$companyId|$nowMs|$expiresAt|$sessionId"
+        val isRobolectricTest = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
         val stored = try {
             "KS:" + encryptWithKeystore(raw)
-        } catch (_: Exception) {
-            // Secours strictement limité aux tests JVM où AndroidKeyStore n'est pas disponible
-            "PLAIN_TEST:" + Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            if (isRobolectricTest) {
+                "PLAIN_TEST:" + Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            } else {
+                throw SecurityException("Android Keystore indisponible : impossible de sauvegarder la session de manière sécurisée.", e)
+            }
         }
         prefs.edit().putString("active_session", stored).apply()
     }
@@ -431,9 +436,10 @@ object SecurityManager {
     fun loadSessionInfo(context: Context, nowMs: Long = System.currentTimeMillis()): SessionInfo? {
         val prefs = context.getSharedPreferences("cg_secure_session", Context.MODE_PRIVATE)
         val stored = prefs.getString("active_session", null) ?: return null
+        val isRobolectricTest = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
         val raw = when {
             stored.startsWith("KS:") -> decryptWithKeystore(stored.removePrefix("KS:"))
-            stored.startsWith("PLAIN_TEST:") -> try {
+            isRobolectricTest && stored.startsWith("PLAIN_TEST:") -> try {
                 String(Base64.decode(stored.removePrefix("PLAIN_TEST:"), Base64.NO_WRAP), Charsets.UTF_8)
             } catch (_: Exception) {
                 null

@@ -34,7 +34,8 @@ public sealed class DatabaseService
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Cache = SqliteCacheMode.Private,
+            Pooling = false
         }.ToString();
 
         InitializeSchema();
@@ -195,13 +196,13 @@ public sealed class DatabaseService
 
     public (UserAccountEntity User, CompanyEntity Company) RegisterOwnerWorkspace(
         string companyName, string sector, string ownerName, string email, string password,
-        string currency = "DZD", bool loadStarterData = false)
+        string currency = "DZD")
     {
         var cleanEmail = email.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(cleanEmail) || !cleanEmail.Contains('@'))
             throw new ArgumentException("Adresse e-mail invalide.");
-        if (password.Length < 6)
-            throw new ArgumentException("Le mot de passe doit contenir au moins 6 caractères.");
+        if (password.Length < 8)
+            throw new ArgumentException("Le mot de passe doit contenir au moins 8 caractères.");
 
         using var conn = OpenConnection();
         using (var check = conn.CreateCommand())
@@ -228,10 +229,48 @@ public sealed class DatabaseService
         InsertAudit(conn, tx, companyId, user.FullName, "SÉCURITÉ", "Création espace entreprise", company.Name);
         tx.Commit();
 
-        if (loadStarterData)
-            SeedStarterWorkspace(companyId, currency, user.FullName);
-
         return (user, company);
+    }
+
+    public UserAccountEntity CreateLocalUser(string cid, string actorName, string fullName, string email, string role, string password)
+    {
+        var cleanEmail = email.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(fullName)) throw new ArgumentException("Nom complet requis.");
+        if (string.IsNullOrWhiteSpace(cleanEmail) || !cleanEmail.Contains('@')) throw new ArgumentException("Adresse e-mail invalide.");
+        if (password.Length < 8) throw new ArgumentException("Le mot de passe doit contenir au moins 8 caractères.");
+        var safeRole = role is Roles.Admin or Roles.Manager or Roles.Viewer ? role : Roles.Viewer;
+
+        using var conn = OpenConnection();
+        using (var check = conn.CreateCommand())
+        {
+            check.CommandText = "SELECT COUNT(*) FROM user_accounts WHERE LOWER(email) = $e";
+            check.Parameters.AddWithValue("$e", cleanEmail);
+            if (Convert.ToInt32(check.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("Un compte utilise déjà cet e-mail.");
+        }
+
+        var now = Formatters.NowMs();
+        var hashed = SecurityService.HashPassword(password);
+        var user = new UserAccountEntity(Formatters.NewUuid(), cid, fullName.Trim(), cleanEmail, safeRole, hashed.HashBase64, hashed.SaltStored, false, true, now, now);
+        using var tx = conn.BeginTransaction();
+        UpsertUser(conn, tx, user);
+        InsertAudit(conn, tx, cid, actorName, "UTILISATEURS", $"Création compte ({safeRole})", cleanEmail);
+        tx.Commit();
+        return user;
+    }
+
+    public void ChangePassword(string cid, string userId, string actorName, string currentPassword, string newPassword)
+    {
+        if (newPassword.Length < 8) throw new ArgumentException("Le nouveau mot de passe doit contenir au moins 8 caractères.");
+        var user = GetUsers(cid).FirstOrDefault(u => u.Id == userId) ?? throw new InvalidOperationException("Utilisateur introuvable.");
+        if (!SecurityService.VerifyPassword(currentPassword, user.PasswordHash, user.PasswordSalt))
+            throw new UnauthorizedAccessException("Mot de passe actuel incorrect.");
+        var hashed = SecurityService.HashPassword(newPassword);
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertUser(conn, tx, user with { PasswordHash = hashed.HashBase64, PasswordSalt = hashed.SaltStored });
+        InsertAudit(conn, tx, cid, actorName, "SÉCURITÉ", "Changement de mot de passe", user.Email);
+        tx.Commit();
     }
 
     public (UserAccountEntity User, CompanyEntity Company) Login(string email, string password)
@@ -289,7 +328,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertCompany(conn, tx, updated);
-        EnqueueOutbox(conn, tx, updated.Id, "COMPANY", updated.Id, "UPDATE", JsonSerializer.Serialize(new { updated.Name, updated.Currency, updated.DefaultVatRate }));
+        EnqueueOutbox(conn, tx, updated.Id, "COMPANY", updated.Id, "UPDATE", SerializeCanonical(updated));
         InsertAudit(conn, tx, updated.Id, actorName, "PARAMÈTRES", "Mise à jour société", updated.Name);
         tx.Commit();
     }
@@ -319,7 +358,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertEmployee(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "EMPLOYEE", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.FullName, saved.JobTitle }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "EMPLOYEE", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "EMPLOYÉS", isNew ? "Ajout" : "Modification", saved.FullName);
         tx.Commit();
     }
@@ -346,7 +385,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertVehicle(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "VEHICLE", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.RegistrationNumber, saved.Brand }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "VEHICLE", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "FLOTTE", isNew ? "Ajout véhicule" : "Modification véhicule", $"{saved.Brand} {saved.Model}");
         tx.Commit();
     }
@@ -373,7 +412,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertEquipment(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "EQUIPMENT", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Name, saved.SerialNumber }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "EQUIPMENT", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "ÉQUIPEMENTS", isNew ? "Ajout" : "Modification", saved.Name);
         tx.Commit();
     }
@@ -400,7 +439,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertContract(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "CONTRACT", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Title, saved.PartyName }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "CONTRACT", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "CONTRATS", isNew ? "Création" : "Modification", saved.Title);
         tx.Commit();
     }
@@ -433,7 +472,10 @@ public sealed class DatabaseService
             Directory.CreateDirectory(dir);
             var docId = Formatters.NewUuid();
             var safeName = new string(fi.Name.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
-            var destPath = Path.Combine(dir, $"{docId}_{safeName}");
+            var baseDir = Path.GetFullPath(dir) + Path.DirectorySeparatorChar;
+            var destPath = Path.GetFullPath(Path.Combine(dir, $"{docId}_{safeName}"));
+            if (!destPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Nom de fichier document invalide.");
             var bytes = File.ReadAllBytes(sourcePath);
             File.WriteAllBytes(destPath, bytes);
             var hash = SecurityService.Sha256Hex(bytes);
@@ -477,7 +519,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertTask(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "TASK", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Title, saved.Status }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "TASK", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "TÂCHES", isNew ? "Création" : "Mise à jour", saved.Title);
         tx.Commit();
     }
@@ -503,7 +545,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertAppointment(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "APPOINTMENT", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Title, saved.StartsAt }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "APPOINTMENT", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "AGENDA", isNew ? "Planification" : "Modification", saved.Title);
         tx.Commit();
     }
@@ -543,7 +585,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertStockItem(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "STOCK", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.Name, saved.Quantity }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "STOCK", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "STOCK", isNew ? "Ajout article" : "Modification article", saved.Name);
         tx.Commit();
     }
@@ -575,7 +617,7 @@ public sealed class DatabaseService
         UpsertStockItem(conn, tx, saved);
         var mov = new StockMovementEntity(Formatters.NewUuid(), cid, item.Id, item.Name, movementType, newQty - item.Quantity, newQty, reason.Trim(), Formatters.NowMs());
         InsertStockMovement(conn, tx, mov);
-        EnqueueOutbox(conn, tx, cid, "STOCK", item.Id, "UPDATE", JsonSerializer.Serialize(new { item.Name, Quantity = newQty, Movement = movementType }));
+        EnqueueOutbox(conn, tx, cid, "STOCK", item.Id, "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, cid, actorName, "STOCK", $"Mouvement {movementType}", $"{item.Name} -> {newQty} {item.Unit}");
         tx.Commit();
         return saved;
@@ -613,7 +655,7 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertInvoice(conn, tx, saved);
-        EnqueueOutbox(conn, tx, saved.CompanyId, "INVOICE", saved.Id, isNew ? "CREATE" : "UPDATE", JsonSerializer.Serialize(new { saved.InvoiceNumber, saved.TotalTtc }));
+        EnqueueOutbox(conn, tx, saved.CompanyId, "INVOICE", saved.Id, isNew ? "CREATE" : "UPDATE", SerializeCanonical(saved));
         InsertAudit(conn, tx, saved.CompanyId, actorName, "FACTURATION", isNew ? "Création facture" : "Mise à jour", $"{saved.InvoiceNumber} — {saved.CustomerName}");
         tx.Commit();
     }
@@ -1064,19 +1106,29 @@ public sealed class DatabaseService
         cmd.ExecuteNonQuery();
     }
 
-    private void SeedStarterWorkspace(string cid, string currency, string actor)
+    public void MarkOutboxStatus(string outboxId, string status, string lastError = "")
     {
-        var now = Formatters.NowMs();
-        const long day = 86_400_000L;
-        SaveEmployee(new EmployeeEntity(Formatters.NewUuid(), cid, "Amine Benali", "Responsable Opérations", "Direction", "+213 550 12 34 56", "a.benali@entreprise.dz", "CDI", "ACTIF", now + 22 * day), actor, true);
-        SaveEmployee(new EmployeeEntity(Formatters.NewUuid(), cid, "Kenza Mansouri", "Gestionnaire Flotte", "Logistique", "+213 661 45 78 90", "k.mansouri@entreprise.dz", "CDI", "ACTIF", now + 180 * day), actor, true);
-        SaveVehicle(new VehicleEntity(Formatters.NewUuid(), cid, "00428-124-16", "Toyota", "Hilux", 2023, 48200, "Amine Benali", "OPÉRATIONNEL", now + 16 * day, now + 95 * day, now + 9 * day, 84500), actor, true);
-        SaveEquipment(new EquipmentEntity(Formatters.NewUuid(), cid, "Groupe électrogène 60 kVA", "Énergie", "GE-60-8821", "Site Alger Est", "Amine Benali", "BON ÉTAT", now + 28 * day), actor, true);
-        SaveContract(new ContractEntity(Formatters.NewUuid(), cid, "Maintenance annuelle parc IT", "SARL TechSolutions", "FOURNISSEUR", now - 300 * day, now + 14 * day, true, "EXPIRANT", 480000), actor, true);
-        SaveTask(new TaskEntity(Formatters.NewUuid(), cid, "Renouveler contrôle technique", "Prendre RDV centre agréé.", "Kenza Mansouri", "HAUTE", "EN COURS", now + 2 * day), actor, true);
-        SaveAppointment(new AppointmentEntity(Formatters.NewUuid(), cid, "Revue contrat Atlas", "Siège social", "Amine Benali", now + day, 60, "MENSUEL"), actor, true);
-        SaveStockItem(new StockItemEntity(Formatters.NewUuid(), cid, "Filtres à huile Hilux", "FLT-HLX-01", "Maintenance", "pièce", 3, 8, "Dépôt principal", "AutoPièces DZ", 2400), actor, true);
-        var totals = Formatters.CalculateInvoiceTotals([(1m, 185000m)], 0m, 19m);
-        SaveInvoice(new InvoiceEntity(Formatters.NewUuid(), cid, "FA-2026-0001", "SPA Atlas Industrie", "1 × Prestation sécurité mensuelle : 185 000,00 HT", (double)totals.TaxableHt, 0, 19, (double)totals.VatAmount, (double)totals.TotalTtc, currency, "PAYÉE", now - 10 * day, now + 20 * day, now - 3 * day), actor, true);
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE sync_outbox SET status=$s, attempts=attempts+1, lastError=$e WHERE id=$id";
+        cmd.Parameters.AddWithValue("$s", status);
+        cmd.Parameters.AddWithValue("$e", lastError);
+        cmd.Parameters.AddWithValue("$id", outboxId);
+        cmd.ExecuteNonQuery();
     }
+
+    public void RecordConflict(SyncConflictEntity conflict)
+    {
+        using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        UpsertConflict(conn, tx, conflict);
+        tx.Commit();
+    }
+
+    private static readonly JsonSerializerOptions CanonicalJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    private static string SerializeCanonical<T>(T value) => JsonSerializer.Serialize(value, CanonicalJsonOptions);
 }

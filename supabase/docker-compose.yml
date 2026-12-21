@@ -1,0 +1,154 @@
+# COMPANY GUARD V2 — Stack auto-hébergée (Supabase minimal + API Node.js + Caddy TLS)
+# Dimensionnement : Recommandé >= 8 Go RAM pour tous les services Supabase.
+# Sur un mini-PC Intel N100 / 4 Go RAM :
+#   - Déployez l'API légère `company-guard-api` (Node.js + SQLite WAL, < 80 Mo RAM) directement,
+#   - OU n'activez que `db` + `auth` + `rest` + `caddy` (désactivez Studio/Analytics/Edge).
+# Ne commitez jamais votre fichier `.env` réel !
+
+name: company-guard-supabase
+
+services:
+  db:
+    image: supabase/postgres:15.8.1.060
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./migrations/002_rls_policies.sql:/docker-entrypoint-initdb.d/02-rls.sql:ro
+      - ./migrations/003_storage_and_realtime.sql:/docker-entrypoint-initdb.d/03-storage-realtime.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 1024m
+    networks: [internal]
+
+  auth:
+    image: supabase/gotrue:v2.167.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: "0.0.0.0"
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: ${PUBLIC_URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: ${PUBLIC_URL}
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+    mem_limit: 192m
+    networks: [internal]
+
+  rest:
+    image: postgrest/postgrest:v12.2.3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_MAX_ROWS: "500"
+    mem_limit: 192m
+    networks: [internal]
+
+  storage:
+    image: supabase/storage-api:v1.14.5
+    restart: unless-stopped
+    profiles: ["full"] # Optionnel : nécessite >= 6-8 Go RAM avec realtime
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      POSTGREST_URL: http://rest:3000
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      FILE_SIZE_LIMIT: "15728640" # 15 Mo
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+    volumes:
+      - storage_data:/var/lib/storage
+    mem_limit: 256m
+    networks: [internal]
+
+  realtime:
+    image: supabase/realtime:v2.33.70
+    restart: unless-stopped
+    profiles: ["full"] # Optionnel : temps réel PostgreSQL
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: "4000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: postgres
+      API_JWT_SECRET: ${JWT_SECRET}
+      SECRET_KEY_BASE: ${REALTIME_SECRET_KEY_BASE}
+      ERL_AFLAGS: "-proto_dist inet_tcp"
+    mem_limit: 384m
+    networks: [internal]
+
+  company-guard-api:
+    build:
+      context: ../server
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      DB_PATH: /data/company_guard_server.db
+      UPLOAD_DIR: /data/uploads
+      JWT_SECRET: ${JWT_SECRET}
+      ALLOWED_ORIGINS: ${PUBLIC_URL}
+      TRUST_PROXY: "true"
+    volumes:
+      - api_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    mem_limit: 192m
+    networks: [internal]
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on: [company-guard-api, auth, rest]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+    networks: [internal]
+
+volumes:
+  pgdata:
+  storage_data:
+  api_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

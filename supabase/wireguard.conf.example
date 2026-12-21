@@ -1,0 +1,12 @@
+# COMPANY GUARD V2 — Exemple de tunnel WireGuard (accès privé chiffré sans exposer de port PostgreSQL)
+# Remplacez les clés et adresses par vos propres clés générées via `wg genkey | tee private | wg pubkey > public`.
+
+[Interface]
+PrivateKey = REMPLACER_PAR_CLE_PRIVEE_SERVEUR
+Address = 10.66.0.1/24
+ListenPort = 51820
+
+# Exemple client Windows / Android (dupliquer par appareil autorisé)
+[Peer]
+PublicKey = REMPLACER_PAR_CLE_PUBLIQUE_CLIENT_ANDROID
+AllowedIPs = 10.66.0.2/32

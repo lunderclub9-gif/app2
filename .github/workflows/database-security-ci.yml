@@ -1,0 +1,30 @@
+name: Database & Supabase Security CI
+
+on:
+  push:
+    branches: [ "main", "feature/**" ]
+    paths:
+      - "supabase/**"
+      - "docs/*.sql"
+      - ".github/workflows/database-security-ci.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "supabase/**"
+      - "docs/*.sql"
+  workflow_dispatch:
+
+jobs:
+  validate-supabase-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate backup/restore shell scripts
+        run: |
+          bash -n supabase/scripts/backup.sh
+          bash -n supabase/scripts/restore.sh
+      - name: Check no real secrets committed
+        run: |
+          ! grep -rnE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|service_role\s*[:=]\s*eyJ" supabase/ server/ app/src/ windows/
+      - name: Validate Docker Compose syntax
+        run: docker compose -f supabase/docker-compose.yml --env-file supabase/.env.example config --quiet

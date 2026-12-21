@@ -67,7 +67,14 @@ data class MainUiState(
     val authLoading: Boolean = false,
     val feedbackMessage: String? = null,
     val isTestingServer: Boolean = false,
+    val isSyncing: Boolean = false,
     val serverHealth: ServerHealthResult? = null,
+    val serverPort: String = "",
+    val serverWorkspaceId: String = "",
+    val isServerConnected: Boolean = false,
+    val lastSyncAt: Long? = null,
+    val syncStatusMessage: String = "Mode local hors ligne (aucun serveur requis).",
+    val serverError: String? = null,
     val pairingSession: SecurityManager.PairingTokenState? = null,
     val backupPreview: BackupPreview? = null,
     val diagnostics: DatabaseDiagnostics? = null,
@@ -96,8 +103,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("cg_ui_prefs", Context.MODE_PRIVATE)
 
     private val _sessionCompanyId = MutableStateFlow<String?>(null)
+    private var serverAccessToken: String = ""
+    private var serverDeviceId: String = ""
     private val _baseState = MutableStateFlow(
-        MainUiState(darkTheme = prefs.getBoolean("dark_theme", true))
+        MainUiState(
+            darkTheme = prefs.getBoolean("dark_theme", true),
+            serverPort = prefs.getString("server_port", "") ?: "",
+            serverWorkspaceId = prefs.getString("server_workspace_id", "") ?: "",
+            lastSyncAt = prefs.getLong("last_sync_at", 0L).takeIf { it > 0L }
+        )
     )
 
     val uiState: StateFlow<MainUiState> = _baseState.asStateFlow()
@@ -330,12 +344,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ownerName: String,
         email: String,
         password: String,
-        currency: String,
-        loadStarterData: Boolean
+        currency: String
     ) {
         viewModelScope.launch {
             _baseState.update { it.copy(authLoading = true, authError = null) }
-            val result = repo.registerOwnerWorkspace(companyName, sector, ownerName, email, password, currency, loadStarterData)
+            val result = repo.registerOwnerWorkspace(companyName, sector, ownerName, email, password, currency)
             result.onSuccess { (user, company) ->
                 _baseState.update {
                     it.copy(
@@ -573,10 +586,119 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _baseState.update { it.copy(currentCompany = updated, feedbackMessage = "Paramètres enregistrés.") }
     }
 
-    fun testServerConnection(url: String) = viewModelScope.launch {
-        _baseState.update { it.copy(isTestingServer = true, serverHealth = null) }
-        val res = repo.testServerHealth(url)
-        _baseState.update { it.copy(isTestingServer = false, serverHealth = res) }
+    fun testServerConnection(url: String, port: String = "") = viewModelScope.launch {
+        _baseState.update { it.copy(isTestingServer = true, serverHealth = null, serverError = null) }
+        val res = repo.testServerHealth(url, port)
+        _baseState.update {
+            it.copy(
+                isTestingServer = false,
+                serverHealth = res,
+                serverError = if (res.reachable) null else res.message
+            )
+        }
+    }
+
+    fun connectToServer(rawUrl: String, port: String, workspaceId: String, email: String, password: String) = viewModelScope.launch {
+        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
+        if (!SecurityManager.RolePermissions.canEditServerSettings(role)) {
+            notify("Permission refusée : rôle administrateur requis.")
+            return@launch
+        }
+        val company = _baseState.value.currentCompany ?: return@launch
+        _baseState.update { it.copy(isTestingServer = true, serverError = null, syncStatusMessage = "Connexion au serveur privé…") }
+        val loginRes = repo.loginToRemoteServer(rawUrl, port, email, password, android.os.Build.MODEL ?: "Android")
+        if (!loginRes.success) {
+            _baseState.update {
+                it.copy(
+                    isTestingServer = false,
+                    isServerConnected = false,
+                    serverError = loginRes.message,
+                    syncStatusMessage = "Non connecté (données locales préservées)."
+                )
+            }
+            return@launch
+        }
+        serverAccessToken = loginRes.accessToken
+        serverDeviceId = loginRes.remoteDeviceId.ifBlank { "android-local" }
+        val resolvedWorkspace = workspaceId.trim().ifBlank { loginRes.remoteCompanyId }
+        val updated = company.copy(serverUrl = rawUrl.trim(), workspaceMode = "CENTRAL_LINKED")
+        repo.updateCompanySettings(updated, actorName())
+        prefs.edit()
+            .putString("server_port", port.trim())
+            .putString("server_workspace_id", resolvedWorkspace)
+            .apply()
+        _baseState.update {
+            it.copy(
+                isTestingServer = false,
+                currentCompany = updated,
+                serverPort = port.trim(),
+                serverWorkspaceId = resolvedWorkspace,
+                isServerConnected = true,
+                serverError = null,
+                syncStatusMessage = "Connecté au serveur privé — prêt à synchroniser.",
+                feedbackMessage = "Serveur connecté."
+            )
+        }
+    }
+
+    fun disconnectFromServer() = viewModelScope.launch {
+        serverAccessToken = ""
+        val company = _baseState.value.currentCompany
+        if (company != null) {
+            val updated = company.copy(workspaceMode = "LOCAL_ONLY")
+            repo.updateCompanySettings(updated, actorName())
+            _baseState.update {
+                it.copy(
+                    currentCompany = updated,
+                    isServerConnected = false,
+                    serverError = null,
+                    syncStatusMessage = "Déconnecté. Toutes les données locales et la file Outbox sont intactes.",
+                    feedbackMessage = "Serveur déconnecté — mode hors ligne actif."
+                )
+            }
+        } else {
+            _baseState.update {
+                it.copy(
+                    isServerConnected = false,
+                    syncStatusMessage = "Mode local hors ligne."
+                )
+            }
+        }
+    }
+
+    fun syncWithRemoteServer() = viewModelScope.launch {
+        val company = _baseState.value.currentCompany ?: return@launch
+        if (!_baseState.value.isServerConnected || serverAccessToken.isBlank()) {
+            _baseState.update {
+                it.copy(
+                    serverError = "Non connecté au serveur. Cliquez d'abord sur « Connecter ».",
+                    syncStatusMessage = "En attente de connexion serveur."
+                )
+            }
+            return@launch
+        }
+        _baseState.update { it.copy(isSyncing = true, serverError = null, syncStatusMessage = "Synchronisation en cours…") }
+        val res = repo.syncWithServer(
+            companyId = company.id,
+            actorName = actorName(),
+            rawServerUrl = company.serverUrl,
+            bearerToken = serverAccessToken,
+            deviceId = serverDeviceId.ifBlank { "android-local" },
+            rawPort = _baseState.value.serverPort,
+            remoteCompanyId = _baseState.value.serverWorkspaceId
+        )
+        if (res.syncedAt != null) {
+            prefs.edit().putLong("last_sync_at", res.syncedAt).apply()
+        }
+        _baseState.update {
+            it.copy(
+                isSyncing = false,
+                lastSyncAt = res.syncedAt ?: it.lastSyncAt,
+                serverError = if (res.success) null else res.message,
+                syncStatusMessage = res.message,
+                feedbackMessage = res.message
+            )
+        }
     }
 
     fun generatePairingSession() {
