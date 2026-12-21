@@ -99,28 +99,44 @@ jobs:
           fi
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      - name: Deploy migrations via psql
+      - name: Deploy migrations via Python
         run: |
           mkdir -p backups
-          exec > /tmp/psql_deploy.log 2>&1
-          echo "=== psql version ==="
-          psql --version
-          echo "=== URL length: ${#SUPABASE_DB_URL} ==="
-          echo "=== Testing psql connection ==="
-          PGSSLMODE=require psql "$SUPABASE_DB_URL" -c "SELECT version();"
-          echo "Exit code: $?"
+          exec > /tmp/deploy.log 2>&1
+          python3 -c "import psycopg2; print('psycopg2 available', psycopg2.__version__)" 2>&1 || {
+            echo "psycopg2 not available, installing..."
+            pip install psycopg2-binary 2>&1
+          }
+          python3 << 'PYEOF'
+          import os, sys
+          url = os.environ['SUPABASE_DB_URL']
+          print(f"URL length: {len(url)}")
+          print(f"URL prefix: {url[:40]}...")
+          try:
+              import psycopg2
+              conn = psycopg2.connect(url, sslmode='require')
+              print("Connected OK")
+              cur = conn.cursor()
+              cur.execute("SELECT version();")
+              print("Version:", cur.fetchone()[0][:80])
+              cur.close()
+              conn.close()
+          except Exception as e:
+              print(f"Connection failed: {type(e).__name__}: {e}")
+              sys.exit(1)
+          PYEOF
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      - name: Show psql output
+      - name: Show deploy output
         if: always()
-        run: cat /tmp/psql_deploy.log || echo "No log file found"
+        run: cat /tmp/deploy.log || echo "No log file found"
 
       - name: Upload psql deploy log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: psql-deploy-log
-          path: /tmp/psql_deploy.log
+          name: deploy-log
+          path: /tmp/deploy.log
           retention-days: 7
       - name: Verify hosted schema (after deploy)
         run: npm --prefix supabase/tools run verify
