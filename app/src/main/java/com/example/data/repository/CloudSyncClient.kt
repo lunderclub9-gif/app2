@@ -516,7 +516,7 @@ class CloudSyncClient(
             if (!pullRes.ok) {
                 return CloudSyncOutcome(false, pushed, pulled, conflicts, failed, "Envoi OK ($pushed), mais réception interrompue : ${pullRes.error}")
             }
-            val body = try { JSONObject(pullRes.body) } catch (_: Exception) { break }
+            val body = try { JSONObject(pullRes.body) } catch (e: Exception) { return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Réponse de réception invalide : ${e.message ?: "JSON incorrect"}") }
             val changes = body.optJSONArray("changes") ?: JSONArray()
             var pageSkipped = false
             var lastAppliedAt = cursorAt
@@ -563,6 +563,7 @@ class CloudSyncClient(
         }
 
         // ----- 3) Documents : téléchargement des pièces manquantes -----
+        var documentFailures = 0
         val docsRes = execute(
             Request.Builder()
                 .url("${CloudConfig.restBase}/documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&company_id=eq.${link.cloudCompanyId}&order=created_at.desc&limit=500")
@@ -585,8 +586,9 @@ class CloudSyncClient(
                     if (storagePath.isBlank()) continue
                     val fileName = d.optString("file_name", "document").ifBlank { "document" }
                     val hash = d.optString("sha256_hash")
-                    val rawBytes = downloadBytes(storagePath, token) ?: continue
-                    if (hash.isNotBlank() && !SecurityManager.sha256Hex(rawBytes).equals(hash, ignoreCase = true)) continue
+                    val rawBytes = downloadBytes(storagePath, token)
+                    if (rawBytes == null) { documentFailures++; continue }
+                    if (hash.isNotBlank() && !SecurityManager.sha256Hex(rawBytes).equals(hash, ignoreCase = true)) { documentFailures++; continue }
                     val safeName = fileName.map { ch -> if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_' }.joinToString("")
                     val dest = File(dir, "${id}_$safeName")
                     if (!dest.canonicalPath.startsWith(dir.canonicalPath + File.separator)) continue
@@ -614,13 +616,17 @@ class CloudSyncClient(
                     )
                 }
             } catch (_: Exception) {
-                // Le téléchargement des pièces jointes sera retenté à la prochaine synchronisation.
+                // Une erreur de pièce jointe ne doit jamais être annoncée comme une synchronisation complète.
+                documentFailures++
             }
+        } else {
+            documentFailures++
         }
+        failed += documentFailures
 
         val now = System.currentTimeMillis()
         logCloudAudit(companyId, "Synchronisation cloud", "Envoyé: $pushed, Reçu: $pulled, Conflits: $conflicts, Échecs: $failed")
-        val msg = "Synchronisation terminée : $pushed envoyé(s), $conflicts conflit(s), $pulled reçu(s)."
+        val msg = "Synchronisation ${if (failed == 0) "terminée" else "partielle"} : $pushed envoyé(s), $conflicts conflit(s), $pulled reçu(s), $failed échec(s) dont $documentFailures téléchargement(s) de document(s)."
         return CloudSyncOutcome(failed == 0, pushed, pulled, conflicts, failed, msg, if (failed == 0) now else null)
     }
 
