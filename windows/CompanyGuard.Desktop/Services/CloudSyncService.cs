@@ -140,11 +140,6 @@ public sealed class CloudSyncService
             ? Guid.NewGuid().ToString()
             : existingLink!.CloudDeviceId;
 
-        var link = new CloudWorkspaceLink(
-            localCompany.Id, chosen.CompanyId, chosen.Role, deviceId,
-            existingLink?.CursorUpdatedAt ?? 0, existingLink?.CursorEntityType ?? "", existingLink?.CursorId ?? "");
-        _store.SaveLink(link);
-
         var reg = await _gateway.RpcAsync("register_device", new
         {
             p_company_id = chosen.CompanyId,
@@ -155,8 +150,28 @@ public sealed class CloudSyncService
         if (!reg.Ok)
             return new CloudConnectionResult(false, "Appareil refusé : " + reg.Error);
 
-        var approval = reg.Data is { ValueKind: JsonValueKind.Array } arr && arr.GetArrayLength() > 0 &&
-                       arr[0].TryGetProperty("approval_status", out var st) ? st.GetString() ?? "" : "APPROUVÉ";
+        // L'identifiant effectif est celui renvoyé par la base (source de vérité) :
+        // on conserve l'ID réellement enregistré pour les sync_push ultérieurs.
+        var dbDeviceId = deviceId;
+        string? dbApproval = null;
+        if (reg.Data is { ValueKind: JsonValueKind.Array } arr && arr.GetArrayLength() > 0)
+        {
+            var row = arr[0];
+            if (row.TryGetProperty("device_id", out var didEl) && didEl.ValueKind == JsonValueKind.String)
+            {
+                var parsed = didEl.GetString();
+                if (!string.IsNullOrWhiteSpace(parsed)) dbDeviceId = parsed!;
+            }
+            if (row.TryGetProperty("approval_status", out var stEl) && stEl.ValueKind == JsonValueKind.String)
+                dbApproval = stEl.GetString();
+        }
+        var approval = dbApproval ?? "APPROUVÉ";
+
+        var link = new CloudWorkspaceLink(
+            localCompany.Id, chosen.CompanyId, chosen.Role, dbDeviceId,
+            existingLink?.CursorUpdatedAt ?? 0, existingLink?.CursorEntityType ?? "", existingLink?.CursorId ?? "");
+        _store.SaveLink(link);
+
         if (approval == "EN_ATTENTE")
             return new CloudConnectionResult(false, "Cet appareil attend l'approbation d'un administrateur.", chosen.CompanyId, chosen.Role, true);
 
@@ -318,6 +333,10 @@ public sealed class CloudSyncService
 
             if (pullRes.Data is not { ValueKind: JsonValueKind.Object } body) break;
             var changes = body.TryGetProperty("changes", out var chEl) && chEl.ValueKind == JsonValueKind.Array ? chEl : default;
+            var pageSkipped = false;
+            var lastAppliedAt = cursorAt;
+            var lastAppliedType = cursorType;
+            var lastAppliedId = cursorId;
             if (changes.ValueKind == JsonValueKind.Array)
             {
                 foreach (var change in changes.EnumerateArray())
@@ -325,7 +344,13 @@ public sealed class CloudSyncService
                     var entityType = change.TryGetProperty("entityType", out var et) ? et.GetString() ?? "" : "";
                     var id = change.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
                     if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id)) continue;
-                    if (db.HasPendingOutboxForEntity(localCompanyId, id)) continue; // ne jamais écraser une modification locale non résolue
+                    // Ne jamais écraser une modification locale non résolue : on arrête la page
+                    // ici et on n'avance pas le curseur au-delà de ce changement.
+                    if (db.HasPendingOutboxForEntity(localCompanyId, id))
+                    {
+                        pageSkipped = true;
+                        break;
+                    }
                     var payload = change.TryGetProperty("payload", out var pEl) ? pEl : default;
                     var version = change.TryGetProperty("version", out var vEl) && vEl.TryGetInt32(out var v) ? v : 1;
                     var isDeleted = change.TryGetProperty("isDeleted", out var dEl) && dEl.ValueKind == JsonValueKind.True;
@@ -333,7 +358,20 @@ public sealed class CloudSyncService
                     var updatedAt = change.TryGetProperty("updatedAt", out var uEl) && uEl.TryGetInt64(out var u) ? u : Formatters.NowMs();
                     if (payload.ValueKind == JsonValueKind.Object && db.ApplyRemoteChange(localCompanyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt))
                         pulled++;
+                    lastAppliedAt = updatedAt;
+                    lastAppliedType = entityType;
+                    lastAppliedId = id;
                 }
+            }
+
+            if (pageSkipped)
+            {
+                cursorAt = lastAppliedAt;
+                cursorType = lastAppliedType;
+                cursorId = lastAppliedId;
+                link = link with { CursorUpdatedAt = cursorAt, CursorEntityType = cursorType, CursorId = cursorId };
+                _store.SaveLink(link);
+                break;
             }
 
             if (body.TryGetProperty("nextCursor", out var nc) && nc.ValueKind == JsonValueKind.Object)
@@ -352,7 +390,7 @@ public sealed class CloudSyncService
         try
         {
             var docsRes = await _gateway.SelectAsync(
-                "documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&order=created_at.desc&limit=500",
+                $"documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&company_id=eq.{link.CloudCompanyId}&order=created_at.desc&limit=500",
                 token, ct);
             if (docsRes.Ok && docsRes.Data is { ValueKind: JsonValueKind.Array } docsArr)
             {

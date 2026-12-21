@@ -297,16 +297,6 @@ class CloudSyncClient(
         val chosen = workspacesOutcome.items.firstOrNull { it.first == existingLink?.cloudCompanyId }
             ?: workspacesOutcome.items.first()
         val deviceId = existingLink?.deviceId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-        val link = CloudLink(
-            localCompanyId = localCompany.id,
-            cloudCompanyId = chosen.first,
-            role = chosen.third,
-            deviceId = deviceId,
-            cursorAt = existingLink?.cursorAt ?: 0L,
-            cursorType = existingLink?.cursorType ?: "",
-            cursorId = existingLink?.cursorId ?: ""
-        )
-        saveLink(link)
 
         val reg = rpc(
             "register_device",
@@ -318,11 +308,29 @@ class CloudSyncClient(
             session.accessToken
         )
         if (!reg.ok) return CloudConnectionOutcome(false, "Appareil refusé : ${reg.error}")
+        // L'identifiant effectif est celui renvoyé par la base (source de vérité).
+        val dbDeviceId = try {
+            val row = JSONArray(reg.body).optJSONObject(0)
+            val parsed = row?.optString("device_id").orEmpty()
+            if (parsed.isNotBlank()) parsed else deviceId
+        } catch (_: Exception) {
+            deviceId
+        }
         val approval = try {
             JSONArray(reg.body).optJSONObject(0)?.optString("approval_status") ?: "APPROUVÉ"
         } catch (_: Exception) {
             "APPROUVÉ"
         }
+        val link = CloudLink(
+            localCompanyId = localCompany.id,
+            cloudCompanyId = chosen.first,
+            role = chosen.third,
+            deviceId = dbDeviceId,
+            cursorAt = existingLink?.cursorAt ?: 0L,
+            cursorType = existingLink?.cursorType ?: "",
+            cursorId = existingLink?.cursorId ?: ""
+        )
+        saveLink(link)
         if (approval == "EN_ATTENTE") {
             return CloudConnectionOutcome(false, "Cet appareil attend l'approbation d'un administrateur.", pendingApproval = true)
         }
@@ -488,18 +496,38 @@ class CloudSyncClient(
             }
             val body = try { JSONObject(pullRes.body) } catch (_: Exception) { break }
             val changes = body.optJSONArray("changes") ?: JSONArray()
+            var pageSkipped = false
+            var lastAppliedAt = cursorAt
+            var lastAppliedType = cursorType
+            var lastAppliedId = cursorId
             for (i in 0 until changes.length()) {
                 val change = changes.optJSONObject(i) ?: continue
                 val entityType = change.optString("entityType")
                 val id = change.optString("id")
                 if (entityType.isBlank() || id.isBlank()) continue
-                if (pendingEntityIds.contains(id)) continue
+                // Ne jamais écraser une modification locale non résolue : on arrête la page
+                // et on n'avance pas le curseur au-delà de ce changement.
+                if (pendingEntityIds.contains(id)) {
+                    pageSkipped = true
+                    break
+                }
                 val payload = change.optJSONObject("payload") ?: continue
                 val version = change.optInt("version", 1)
                 val isDeleted = change.optBoolean("isDeleted", false)
                 val deletedAt = if (change.has("deletedAt") && !change.isNull("deletedAt")) change.optLong("deletedAt") else null
                 val updatedAt = change.optLong("updatedAt", System.currentTimeMillis())
                 if (applyRemoteChange(companyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt)) pulled++
+                lastAppliedAt = updatedAt
+                lastAppliedType = entityType
+                lastAppliedId = id
+            }
+            if (pageSkipped) {
+                cursorAt = lastAppliedAt
+                cursorType = lastAppliedType
+                cursorId = lastAppliedId
+                currentLink = currentLink.copy(cursorAt = cursorAt, cursorType = cursorType, cursorId = cursorId)
+                saveLink(currentLink)
+                break
             }
             val next = body.optJSONObject("nextCursor")
             if (next != null) {
@@ -515,7 +543,7 @@ class CloudSyncClient(
         // ----- 3) Documents : téléchargement des pièces manquantes -----
         val docsRes = execute(
             Request.Builder()
-                .url("${CloudConfig.restBase}/documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&order=created_at.desc&limit=500")
+                .url("${CloudConfig.restBase}/documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&company_id=eq.${link.cloudCompanyId}&order=created_at.desc&limit=500")
                 .header("apikey", CloudConfig.publishableKey)
                 .header("Authorization", "Bearer $token")
                 .get().build()
