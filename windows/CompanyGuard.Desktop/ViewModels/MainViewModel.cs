@@ -655,7 +655,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void ExportBackupDialog(BackupRecordEntity rec)
     {
         if (!File.Exists(rec.FilePath)) { StatusMessage = "Fichier local introuvable."; return; }
-        var dlg = new SaveFileDialog { FileName = rec.FileName, Filter = "Sauvegarde COMPANY GUARD (*.cgbak)|*.cgbak" };
+        var dlg = new SaveFileDialog { FileName = rec.FileName, Filter = "Sauvegarde REVÊTEMENT (*.cgbak)|*.cgbak" };
         if (dlg.ShowDialog() != true) return;
         try
         {
@@ -672,7 +672,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusMessage = "Permission refusée : rôle administrateur requis.";
             return;
         }
-        var dlg = new OpenFileDialog { Title = "Importer une sauvegarde portable (.cgbak)", Filter = "Sauvegarde COMPANY GUARD (*.cgbak)|*.cgbak|Tous fichiers|*.*" };
+        var dlg = new OpenFileDialog { Title = "Importer une sauvegarde portable (.cgbak)", Filter = "Sauvegarde REVÊTEMENT (*.cgbak)|*.cgbak|Tous fichiers|*.*" };
         if (dlg.ShowDialog() != true) return;
         try
         {
@@ -743,7 +743,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Connexion automatique et silencieuse à l'espace cloud COMPANY GUARD.
+    /// Connexion automatique et silencieuse à l'espace cloud REVÊTEMENT.
     /// Aucune URL, clé ou port n'est demandé à l'utilisateur.
     /// </summary>
     public async Task ConnectCloudAfterAuthAsync(string email, string? password, bool allowSignUp)

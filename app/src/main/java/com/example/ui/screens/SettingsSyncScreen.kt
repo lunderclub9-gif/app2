@@ -145,7 +145,7 @@ fun SettingsSyncScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
-                                Text("Apparence — Horizon Ardoise", style = MaterialTheme.typography.titleMedium)
+                                Text("Apparence — REVÊTEMENT", style = MaterialTheme.typography.titleMedium)
                                 Text("Appliquée immédiatement et mémorisée après redémarrage", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

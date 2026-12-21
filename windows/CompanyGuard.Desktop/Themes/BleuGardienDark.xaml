@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- COMPANY GUARD — BLUE COMMAND (Thème sombre) -->
+    <!-- REVÊTEMENT — BLUE COMMAND (Thème sombre) -->
     <SolidColorBrush x:Key="BgPrimary" Color="#0F172A"/>
     <SolidColorBrush x:Key="BgAbyss" Color="#020617"/>
     <SolidColorBrush x:Key="BgSidebar" Color="#101D32"/>

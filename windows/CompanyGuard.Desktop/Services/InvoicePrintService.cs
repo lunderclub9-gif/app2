@@ -33,7 +33,7 @@ public static class InvoicePrintService
             Background = Brushes.White
         };
 
-        doc.Blocks.Add(new Paragraph(new Run($"COMPANY GUARD — {company.Name}"))
+        doc.Blocks.Add(new Paragraph(new Run($"REVÊTEMENT — {company.Name}"))
         {
             FontSize = 20,
             FontWeight = FontWeights.Bold,
@@ -69,7 +69,7 @@ public static class InvoicePrintService
         });
 
         doc.Blocks.Add(new Paragraph(new Run(
-            "Document généré localement par COMPANY GUARD Desktop. Ce module ne remplace pas un logiciel comptable certifié."))
+            "Document généré localement par REVÊTEMENT Desktop. Ce module ne remplace pas un logiciel comptable certifié."))
         {
             FontSize = 10,
             Foreground = Brushes.Gray

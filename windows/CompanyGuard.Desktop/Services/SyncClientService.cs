@@ -11,7 +11,7 @@ public sealed record ServerLoginResult(bool Success, string AccessToken, string 
 public sealed record SyncRunSummary(bool Success, int PushedApplied, int DuplicatesSkipped, int ConflictsDetected, int PulledRecords, string Message, long? SyncedAtMs = null);
 
 /// <summary>
-/// Client réseau réel compatible avec le serveur privé indépendant COMPANY GUARD (/api/auth/login, /api/sync/push, /api/sync/pull)
+/// Client réseau réel compatible avec le serveur privé indépendant REVÊTEMENT (/api/auth/login, /api/sync/push, /api/sync/pull)
 /// et la passerelle Supabase auto-hébergée (/auth/v1/health).
 /// Aucune clé service_role n'est embarquée ; aucune URL serveur codée en dur ; aucune simulation.
 /// </summary>

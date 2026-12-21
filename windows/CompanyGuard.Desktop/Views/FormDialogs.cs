@@ -12,7 +12,7 @@ namespace CompanyGuard.Desktop.Views;
 
 /// <summary>
 /// Bibliothèque unifiée de formulaires modaux intelligents et fiches détaillées WPF
-/// alignée sur le système de design « Horizon Ardoise » et la parité Android.
+/// alignée sur le système de design « REVÊTEMENT » et la parité Android.
 /// </summary>
 internal static class FormDialogs
 {
@@ -50,7 +50,7 @@ internal static class FormDialogs
         public SmartDialogHost(Window? owner, string title, string subtitle, string saveLabel = "Enregistrer", bool isReadOnly = false, double width = 620)
         {
             Owner = owner;
-            Title = $"{title} — COMPANY GUARD";
+            Title = $"{title} — REVÊTEMENT";
             Width = width;
             MaxHeight = Math.Max(520, SystemParameters.WorkArea.Height - 56);
             SizeToContent = SizeToContent.Height;

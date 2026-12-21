@@ -36,7 +36,7 @@ public partial class App : Application
         _singleInstanceMutex = new Mutex(true, "CompanyGuardDesktopV1Mutex", out var isNew);
         if (!isNew)
         {
-            MessageBox.Show("COMPANY GUARD est déjà ouvert.", "COMPANY GUARD", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("REVÊTEMENT est déjà ouvert.", "REVÊTEMENT", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
