@@ -165,7 +165,7 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                         contentDescription = stringResource(R.string.cd_app_logo),
                         modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp))
                     )
-                    Text("COMPANY GUARD", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text("REVÊTEMENT", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
                     Spacer(modifier = Modifier.height(4.dp))
                     CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
                 }
