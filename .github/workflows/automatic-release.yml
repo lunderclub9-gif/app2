@@ -151,6 +151,10 @@ jobs:
             echo "::error::ANDROID_RELEASE_KEYSTORE_BASE64 is not configured. A permanent release keystore is required; refusing to build with a temporary debug key."
             exit 1
           fi
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD must both be configured."
+            exit 1
+          fi
           echo "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
           test -s "$GITHUB_WORKSPACE/release.keystore"
           echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/release.keystore" >> $GITHUB_ENV
@@ -164,6 +168,19 @@ jobs:
 
       - name: Run Android lint
         run: ./gradlew :app:lintVitalRelease --no-daemon
+
+      - name: Create ephemeral debug keystore for pull request validation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          mkdir -p app
+          keytool -genkeypair -v \
+            -keystore app/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build Android debug APK for pull request validation
         if: github.event_name == 'pull_request'
