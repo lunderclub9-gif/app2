@@ -23,9 +23,9 @@
     <SolidColorBrush x:Key="AccentInfo" Color="#D47762"/>
     <SolidColorBrush x:Key="AccentInfoContainer" Color="#302326"/>
     <!-- Sidebar-specific (near-black) -->
-    <SolidColorBrush x:Key="SidebarBg" Color="#101D32"/>
-    <SolidColorBrush x:Key="SidebarText" Color="#E2E8F0"/>
-    <SolidColorBrush x:Key="SidebarTextMuted" Color="#94A3B8"/>
-    <SolidColorBrush x:Key="SidebarHover" Color="#172B46"/>
-    <SolidColorBrush x:Key="SidebarSelected" Color="#2563EB"/>
+    <SolidColorBrush x:Key="SidebarBg" Color="#171719"/>
+    <SolidColorBrush x:Key="SidebarText" Color="#F3ECEE"/>
+    <SolidColorBrush x:Key="SidebarTextMuted" Color="#B8AEB1"/>
+    <SolidColorBrush x:Key="SidebarHover" Color="#30282B"/>
+    <SolidColorBrush x:Key="SidebarSelected" Color="#D52B48"/>
 </ResourceDictionary>
