@@ -24,7 +24,7 @@ const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TABLES = [
   'profiles', 'companies', 'company_members', 'invitations', 'connected_devices',
   'pairing_tokens', 'documents', 'business_records', 'sync_operations', 'audit_logs',
-  'schema_migrations'
+  'reminder_states', 'sync_conflicts', 'schema_migrations'
 ];
 
 const EXPECTED_RPCS = [
@@ -73,19 +73,52 @@ async function verify() {
     }
   }
 
-  // RPC (fonction absente => 404 PGRST202 ; existante sans droit anon => 401/403)
+  // RPC (fonction absente => 404 PGRST202 ; existante sans droit anon => 401/403/42501)
   let rpcsReady = 0;
+  const rpcPayloads = {
+    get_my_workspaces: {},
+    create_company: { p_name: 'Vérification' },
+    create_invitation: { p_company_id: '00000000-0000-0000-0000-000000000000', p_email: 'verify@example.com' },
+    redeem_invitation: { p_token: '0'.repeat(32) },
+    register_device: { p_company_id: '00000000-0000-0000-0000-000000000000', p_device_id: '00000000-0000-0000-0000-000000000000', p_device_name: 'verify', p_platform: 'UNKNOWN' },
+    register_document: { p_id: '00000000-0000-0000-0000-000000000000', p_company_id: '00000000-0000-0000-0000-000000000000', p_title: 'verify', p_file_name: 'verify.txt', p_file_type: 'TXT', p_size_bytes: 1, p_sha256_hash: '0'.repeat(64), p_storage_path: '00000000-0000-0000-0000-000000000000/verify.txt' },
+    sync_push: { p_company_id: '00000000-0000-0000-0000-000000000000', p_device_id: '00000000-0000-0000-0000-000000000000', p_operations: [] },
+    sync_pull: { p_company_id: '00000000-0000-0000-0000-000000000000' }
+  };
   for (const fn of EXPECTED_RPCS) {
     try {
+      const payload = rpcPayloads[fn] || {};
       const res = await fetch(`${PROJECT_URL}/rest/v1/rpc/${fn}`, {
-        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}'
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
       const body = await res.text();
       const missing = res.status === 404 && body.includes('PGRST202');
-      if (missing) report(false, `RPC ${fn}`, 'absente');
+      if (missing) report(false, `RPC ${fn}`, 'absente (PostgREST cache)');
       else { report(true, `RPC ${fn}`, `HTTP ${res.status}`); rpcsReady++; }
     } catch (e) {
       report(false, `RPC ${fn}`, e.message);
+    }
+  }
+
+  // Vérification directe en base si SUPABASE_DB_URL est disponible
+  const dbUrl = process.env.SUPABASE_DB_URL || process.env.DATABASE_URL;
+  if (dbUrl) {
+    try {
+      const pg = (await import('pg')).default;
+      const client = new pg.Client({ connectionString: dbUrl, ssl: dbUrl.includes('sslmode=disable') ? false : { rejectUnauthorized: false } });
+      await client.connect();
+      const r = await client.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=ANY($1)`, [EXPECTED_RPCS]);
+      const dbFns = r.rows.map(x => x.proname);
+      console.log(`\n  Vérification directe DB : ${dbFns.length}/${EXPECTED_RPCS.length} RPC présentes en base (${dbFns.join(', ')})`);
+      const missingInDb = EXPECTED_RPCS.filter(f => !dbFns.includes(f));
+      if (missingInDb.length > 0) {
+        console.log(`  ⚠ RPC manquantes en base : ${missingInDb.join(', ')}`);
+      } else {
+        console.log('  ✓ Toutes les RPC existent en base de données.');
+      }
+      await client.end();
+    } catch (e) {
+      console.log(`  INFO vérification DB directe impossible : ${e.message}`);
     }
   }
 
@@ -132,7 +165,7 @@ async function deploy() {
   }
   const client = new pg.Client({
     connectionString: url,
-    ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: true }
+    ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: false }
   });
   await client.connect();
   try {
@@ -162,6 +195,17 @@ async function deploy() {
       }
     }
     await client.query("NOTIFY pgrst, 'reload schema'");
+    await client.query("NOTIFY pgrst, 'reload config'");
+    // Vérifier que les fonctions RPC existent dans la base
+    const rpcCheck = await client.query(`
+      SELECT p.proname FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public'
+        AND p.proname IN ('get_my_workspaces', 'create_company', 'create_invitation', 'redeem_invitation',
+                          'register_device', 'register_document', 'sync_push', 'sync_pull')
+      ORDER BY p.proname
+    `);
+    console.log('RPC dans la base : ' + rpcCheck.rows.map(r => r.proname).join(', '));
     console.log('Migrations terminées. Schéma PostgREST rechargé.');
   } finally {
     await client.end();

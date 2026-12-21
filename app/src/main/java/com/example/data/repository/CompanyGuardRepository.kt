@@ -671,6 +671,15 @@ class CompanyGuardRepository(
     suspend fun resolveConflict(companyId: String, actorName: String, conflict: SyncConflictEntity, choice: String) =
         withContext(Dispatchers.IO) {
             db.syncDao().upsertConflict(conflict.copy(resolved = true, resolution = choice))
+            // « Garder serveur » : on abandonne la modification locale en conflit pour que
+            // la prochaine synchronisation ré-applique la version serveur (re-téléchargement immédiat).
+            if (choice == "GARDER_SERVEUR") {
+                val pending = db.syncDao().getAllOutboxSnapshot(companyId)
+                    .firstOrNull { it.entityId == conflict.entityId && it.status == "CONFLIT" }
+                if (pending != null) {
+                    db.syncDao().insertOutbox(pending.copy(status = "SYNCHRONISÉ", lastError = "Résolu : garder serveur"))
+                }
+            }
             logAudit(companyId, actorName, "SYNC", "Résolution conflit ($choice)", conflict.recordTitle)
         }
 
