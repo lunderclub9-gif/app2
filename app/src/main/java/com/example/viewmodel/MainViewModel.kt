@@ -330,12 +330,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ownerName: String,
         email: String,
         password: String,
-        currency: String,
-        loadStarterData: Boolean
+        currency: String
     ) {
         viewModelScope.launch {
             _baseState.update { it.copy(authLoading = true, authError = null) }
-            val result = repo.registerOwnerWorkspace(companyName, sector, ownerName, email, password, currency, loadStarterData)
+            val result = repo.registerOwnerWorkspace(companyName, sector, ownerName, email, password, currency)
             result.onSuccess { (user, company) ->
                 _baseState.update {
                     it.copy(
