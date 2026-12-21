@@ -41,9 +41,9 @@ test('migrations : application initiale puis ré-application complète sans erre
   await db.close();
 });
 
-test('migrations : le nombre de fichiers correspond au catalogue attendu (6)', () => {
+test('migrations : le nombre de fichiers correspond au catalogue attendu (7)', () => {
   const migrations = listMigrationFiles();
-  assert.equal(migrations.length, 6, `attendu 6 migrations, reçu ${migrations.length}`);
+  assert.equal(migrations.length, 7, `attendu 7 migrations, reçu ${migrations.length}`);
   const names = migrations.map((m) => m.name);
   assert.ok(names.some((n) => n.includes('core_schema')), 'core_schema présent');
   assert.ok(names.some((n) => n.includes('rbac')), 'rbac présent');

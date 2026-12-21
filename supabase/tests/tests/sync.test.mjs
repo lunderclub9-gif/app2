@@ -22,6 +22,12 @@ function op(overrides = {}) {
 }
 
 async function push(testDb, user, companyId, operations, deviceId = null) {
+  if (!deviceId) {
+    const reg = await testDb.asUser(user, (d) =>
+      d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [companyId, 'TestPC', 'WINDOWS'])
+    );
+    deviceId = reg.rows[0].device_id;
+  }
   const res = await testDb.asUser(user, (d) =>
     d.query('SELECT public.sync_push($1, $2, $3::jsonb) AS r', [companyId, deviceId, JSON.stringify(operations)])
   );
@@ -29,13 +35,21 @@ async function push(testDb, user, companyId, operations, deviceId = null) {
 }
 
 async function pull(testDb, user, companyId, opts = {}) {
+  let deviceId = opts.deviceId;
+  if (!deviceId) {
+    const reg = await testDb.asUser(user, (d) =>
+      d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [companyId, 'TestPC', 'WINDOWS'])
+    );
+    deviceId = reg.rows[0].device_id;
+  }
   const res = await testDb.asUser(user, (d) =>
-    d.query('SELECT public.sync_pull($1, $2, $3, $4, $5) AS r', [
+    d.query('SELECT public.sync_pull($1, $2, $3, $4, $5, $6) AS r', [
       companyId,
       opts.since ?? 0,
       opts.sinceType ?? '',
       opts.sinceId ?? '',
       opts.limit ?? 500,
+      deviceId,
     ])
   );
   return res.rows[0].r;
