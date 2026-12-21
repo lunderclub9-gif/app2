@@ -84,14 +84,24 @@ jobs:
 
       - name: Verify Windows signature
         shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
         run: |
           $exe = "release/windows/CompanyGuard-Setup-1.0.0.exe"
-          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Select-Object -First 1).FullName
-          if ($signtool) {
-            & $signtool verify /pa $exe
-          } else {
-            Write-Host "signtool not available; skipping signature verification."
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64)) {
+            Write-Host "::notice::No Authenticode certificate configured; installer is intentionally unsigned."
+            $signature = Get-AuthenticodeSignature $exe
+            if ($signature.Status -ne "NotSigned") {
+              throw "Unexpected Windows installer signature state: $($signature.Status)"
+            }
+            exit 0
           }
+          $kits = "C:\Program Files (x86)\Windows Kits\10\bin"
+          $version = Get-ChildItem $kits -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $signtool = Join-Path $version.FullName "x64\signtool.exe"
+          if (-not (Test-Path $signtool)) { throw "x64 signtool.exe not found." }
+          & $signtool verify /pa $exe
+          if ($LASTEXITCODE -ne 0) { throw "Windows installer signature verification failed." }
 
       - name: Upload Windows release files
         uses: actions/upload-artifact@v4
