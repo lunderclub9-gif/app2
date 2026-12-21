@@ -169,7 +169,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       assert.equal(conflict[0].status, 'CONFLICT');
 
       const before = await upgradeCtx.db.query(
-        'SELECT version, payload_json->>\\'title\\' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3',
+        "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3",
         [dbOwner.companyId, 'TASK', recordId],
       );
       assert.equal(Number(before.rows[0].version), 2);
@@ -182,7 +182,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       await upgradeCtx.db.exec(migration010.sql);
 
       const preservedRecord = await upgradeCtx.db.query(
-        'SELECT version, payload_json->>\\'title\\' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3',
+        "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3",
         [dbOwner.companyId, 'TASK', recordId],
       );
       assert.equal(Number(preservedRecord.rows[0].version), 2);
@@ -213,7 +213,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
       ]);
       assert.equal(newWrite[0].status, 'APPLIED');
       const after = await upgradeCtx.db.query(
-        'SELECT version, payload_json->>\\'title\\' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3',
+        "SELECT version, payload_json->>'title' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3",
         [dbOwner.companyId, 'TASK', recordId],
       );
       assert.equal(Number(after.rows[0].version), 3);
