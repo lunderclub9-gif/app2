@@ -1,96 +1,88 @@
-# COMPANY GUARD V2 — Guide d'installation des applications clientes (Windows 11 & Android)
+# REVÊTEMENT — Guide d’installation Windows et Android
 
-Ce guide couvre **uniquement** l'installation, l'utilisation hors ligne et la connexion manuelle des applications clientes (**Windows 11** et **Android**).
+Ce guide couvre l’installation des deux clients REVÊTEMENT, leur fonctionnement hors ligne et leur connexion au même projet **Supabase Cloud**. Aucun serveur local, Docker, PostgreSQL local ou VPN LAN n’est requis pour l’utilisation normale.
 
-> **Principe d'indépendance stricte** : les applications clientes n'installent, ne démarrent et n'embarquent **aucun serveur**, **aucun Docker**, **aucun PostgreSQL** et **aucune instance Supabase**. Elles fonctionnent intégralement hors ligne dès la première ouverture.
->
-> Pour déployer votre serveur privé séparé, consultez [`docs/SERVER_DEPLOYMENT.md`](SERVER_DEPLOYMENT.md).
+> Les identifiants internes `CompanyGuard` restent inchangés pour préserver la compatibilité des données existantes. La marque visible est REVÊTEMENT.
 
----
-
-## 1. Installation sur Windows 11
+## 1. Installation Windows
 
 ### Prérequis
-- Windows 11 (64 bits) ou Windows 10 récent (64 bits).
-- Aucun serveur local, Docker ou base de données externe requis.
-- Environ 200 Mo d'espace disque libre (+ espace pour vos documents locaux).
+
+- Windows 10 récent ou Windows 11 64 bits.
+- Aucun serveur local ni installation Docker requise.
+- Environ 200 Mo d’espace libre, plus l’espace réservé aux documents et sauvegardes locales.
 
 ### Étapes
-1. Récupérez l'installateur `CompanyGuard-Setup-1.0.0.exe` (produit par le workflow GitHub Actions `build-windows.yml` ou compilé sur une machine de build Windows).
-2. Lancez l'installateur et suivez l'assistant. Il déploie uniquement `CompanyGuard.exe` et ses dépendances applicatives clientes.
-3. Ouvrez **COMPANY GUARD V2**.
-4. Au premier lancement, créez votre espace local **administrateur / propriétaire** (mot de passe de **8 caractères minimum**). La base SQLite locale est initialisée **100 % vierge** (aucune donnée de démonstration).
 
-### Emplacement des données locales Windows
-- Base SQLite locale : `%LOCALAPPDATA%\CompanyGuard\data\` (mode WAL, `Pooling=false`).
-- Pièces jointes et sauvegardes exportées : dossiers gérés dans `%LOCALAPPDATA%\CompanyGuard\`.
-- Verrouillage automatique de session : **10 minutes d'inactivité**.
+1. Installez l’installateur Windows généré par le workflow de build.
+2. Ouvrez REVÊTEMENT.
+3. Créez ou utilisez votre compte Supabase Auth avec l’adresse e-mail autorisée.
+4. L’application initialise un cache SQLite local vierge et associe l’espace de travail cloud autorisé.
 
----
-
-## 2. Installation sur Android
+## 2. Installation Android
 
 ### Prérequis
-- Téléphone ou tablette Android compatible (API conforme au `minSdk` du projet).
-- Aucun serveur requis pour utiliser l'application.
+
+- Téléphone ou tablette Android compatible avec le `minSdk` du projet.
+- Connexion Internet uniquement pour l’inscription, la connexion et la première synchronisation; le travail quotidien peut ensuite continuer hors ligne.
 
 ### Étapes
-1. Transférez ou téléchargez l'APK signé (`company-guard-release.apk`).
-   - En production Google Play / entreprise, utilisez impérativement un APK signé avec votre **keystore permanent**.
-2. Vérifiez si nécessaire l'empreinte SHA-256 de l'APK avant installation (`sha256sum company-guard-release.apk`).
-3. Autorisez l'installation depuis la source choisie si Android le demande, puis installez l'application.
-4. Au premier lancement, créez votre compte local **propriétaire** (mot de passe de **8 caractères minimum**). La base Room SQLite locale démarre **vierge** et reste persistante après redémarrage hors ligne.
 
----
+1. Installez l’APK signé fourni par le propriétaire du projet.
+2. Ouvrez REVÊTEMENT.
+3. Créez ou utilisez votre compte Supabase Auth.
+4. L’application initialise Room/SQLite comme cache local et récupère uniquement les données autorisées par les politiques RLS.
 
-## 3. Utilisation hors ligne d'abord
+## 3. Connexion cloud et sécurité
 
-Dès l'installation (sans aucune configuration serveur), les deux applications permettent :
-- Gestion complète : employés, véhicules, équipements, contrats, documents (pièces jointes locales avec SHA-256), tâches, rendez-vous, stocks, factures (`DZD`, HT/Remise/TVA/TTC exacts), recherche globale, rappels et corbeille.
-- Création, modification et suppression hors ligne : toutes les écritures sont persistées localement et inscrites dans la file `sync_outbox`.
-- Sauvegarde et restauration portables chiffrées (`COMPANY_GUARD_ENC_V3`, PBKDF2 210 000 itérations + AES-256-GCM + mot de passe utilisateur), transférables d'un appareil à l'autre ou après réinstallation.
-- **Aucune dépendance** au réseau pour démarrer ou travailler au quotidien.
+Les deux applications utilisent automatiquement les mêmes éléments :
 
----
+- projet Supabase Cloud;
+- Supabase Auth pour les sessions;
+- PostgreSQL pour les données autoritatives;
+- RPC et RLS pour les règles métier et l’isolation entre entreprises;
+- bucket Storage privé `company-documents` pour les pièces jointes.
 
-## 4. Connexion manuelle à votre serveur privé (optionnelle)
+Les clients n’embarquent aucune clé `service_role`, aucun mot de passe PostgreSQL ni jeton administrateur. Les jetons de session sont stockés dans le coffre Windows ou Android prévu par la plateforme.
 
-Lorsque votre administrateur a déployé votre serveur privé (voir `docs/SERVER_DEPLOYMENT.md`), il vous communique :
-- L'**URL HTTPS du serveur** (ex. `https://api.votre-domaine.tld` — aucune URL codée en dur dans l'app).
-- Le **port** (optionnel, si non standard ; ex. `8443` ou `3000` sur LAN de confiance).
-- L'**ID société / espace** (optionnel, vérifié côté serveur).
-- Votre **adresse e-mail** et **mot de passe** de compte serveur.
+## 4. Fonctionnement hors ligne
 
-### Procédure (identique sur Windows et Android)
-1. Ouvrez **Paramètres → Connexion serveur** (onglet *Synchronisation & Paramètres*).
-2. Saisissez :
-   - **URL du serveur** (HTTPS exigé hors réseau local `localhost`/`10.*`/`192.168.*`).
-   - **Port** (laisser vide si `443`/`80` standard ou déjà présent dans l'URL).
-   - **ID société / espace** (si requis par votre organisation).
-3. Cliquez sur **Tester** : l'application interroge `/api/health` (avec repli sur `/auth/v1/health`) et affiche le résultat sans modifier vos données.
-4. Saisissez votre **e-mail** et votre **mot de passe** serveur (aucun collage manuel de jeton Bearer requis), puis cliquez sur **Connecter**.
-   - L'authentification passe par `POST /api/auth/login`.
-   - Le jeton d'accès reste strictement en mémoire durant la session (jamais de clé `service_role` sur le client).
-5. Une fois le statut passé à **CONNECTÉ**, cliquez sur **Synchroniser maintenant** pour envoyer la file `sync_outbox` et récupérer les changements distants.
-6. Pour revenir au mode hors ligne, cliquez sur **Déconnecter**.
-   - **Sécurité des données** : la déconnexion ferme uniquement la session serveur ; **toutes vos données locales et les opérations en attente dans `sync_outbox` sont intégralement conservées**.
+Sans réseau, les utilisateurs peuvent créer et modifier les modules pris en charge. Les changements sont écrits localement et placés dans `sync_outbox`. Après reconnexion, la synchronisation envoie les opérations avec idempotence, récupère les changements distants et conserve les conflits au lieu d’écraser silencieusement une modification locale.
 
----
+La base locale est un cache et une file de synchronisation, jamais une seconde source métier indépendante. Une sauvegarde portable chiffrée peut être créée avant une mise à jour ou un changement d’appareil.
 
-## 5. Mises à jour des applications clientes
+## 5. Vérification entre les appareils
 
-- Mettre à jour l'application Windows (`CompanyGuard-Setup-*.exe`) ou l'APK Android met **uniquement** à jour le client.
-- Les mises à jour clientes n'écrasent **jamais** le serveur ni la base de données centrale.
-- Par précaution avant toute mise à jour majeure, exportez une sauvegarde locale chiffrée `.cgbak`.
+Pour une première vérification :
 
----
+1. Connectez Windows et Android avec des utilisateurs autorisés de la même entreprise.
+2. Créez un client ou une tâche sur Windows et lancez **Synchroniser maintenant**.
+3. Vérifiez l’apparition sur Android.
+4. Modifiez le même enregistrement sur Android et synchronisez.
+5. Vérifiez le changement sur Windows.
+6. Répétez avec une connexion Wi-Fi et une connexion mobile distinctes.
+7. Déconnectez temporairement chaque appareil, créez une modification, redémarrez hors ligne, puis reconnectez-le.
+8. Vérifiez que les changements sont récupérés sans doublon ni perte et que les conflits sont signalés.
 
-## 6. Dépannage rapide
+## 6. Documents et factures
 
-| Symptôme | Cause probable | Action |
-|---|---|---|
-| `URL refusée` / erreur HTTPS | URL en `http://` sur un domaine public | Utilisez `https://` (le `http://` est réservé au réseau local privé de confiance). |
-| `Port invalide` | Valeur hors plage `1..65535` ou non numérique | Laissez vide ou saisissez un port entier entre `1` et `65535`. |
-| Échec du bouton **Tester** | Serveur arrêté, pare-feu ou mauvais DNS/certificat | Vérifiez l'URL auprès de l'administrateur serveur et l'accès réseau. |
-| `Identifiants refusés` (401) | E-mail ou mot de passe serveur erroné | Vérifiez le compte créé côté serveur (distinct du mot de passe local si différent). |
-| Conflit de synchronisation | Enregistrement modifié sur deux appareils | Ouvrez la section **Conflits** et choisissez la version à conserver. |
+- Les documents sont envoyés vers le bucket Storage privé après contrôle du type, de la taille et de l’appartenance à l’entreprise.
+- Les URLs publiques ne doivent pas être utilisées pour des documents privés.
+- Les factures doivent conserver les montants HT, TVA et TTC après édition, redémarrage et synchronisation.
+- Le taux de TVA provient de la configuration de l’application; il ne doit pas être supposé universel.
+
+## 7. API Node.js historique
+
+Le dossier `server/` reste disponible pour les tests et la compatibilité de déploiements historiques. Il n’est pas requis pour le MVP Supabase Cloud et ne doit pas être installé pour faire fonctionner normalement Windows et Android. Ne configurez cette API que si votre organisation maintient explicitement une intégration historique documentée.
+
+## 8. Dépannage
+
+| Symptôme | Vérification |
+|---|---|
+| Session expirée | Reconnectez-vous; le renouvellement de session doit être automatique lorsque le refresh token reste valide. |
+| Données absentes | Vérifiez l’entreprise sélectionnée, le compte utilisé et les droits RLS. Lancez une synchronisation manuelle. |
+| Synchronisation bloquée | Consultez l’état de la file locale, la dernière erreur et l’état du projet Supabase; ne supprimez pas la file à l’aveugle. |
+| Document refusé | Vérifiez le type, la taille, le chemin de l’entreprise et les politiques Storage. |
+| Conflit | Conservez les deux versions indiquées et choisissez explicitement la version à retenir; ne forcez pas une écriture SQL côté client. |
+
+Pour les essais complets, utilisez le [rapport de phase](REVETEMENT_PHASE_REPORT.md) et le [guide de test propriétaire](PHASE_FIVE_TEST_GUIDE.md).

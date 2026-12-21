@@ -8,11 +8,14 @@ async function setupTwoCompanies() {
   const { testDb } = ctx;
   const alpha = await testDb.createOwner('owner@alpha.dz', 'Alpha SARL', 'Karim');
   const beta = await testDb.createOwner('owner@beta.dz', 'Beta SPA', 'Nadia');
+  const alphaDev = await testDb.asUser(alpha.user, async (d) => (await d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [alpha.companyId, 'PC', 'WINDOWS'])).rows[0].device_id);
+  const betaDev = await testDb.asUser(beta.user, async (d) => (await d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [beta.companyId, 'PC', 'WINDOWS'])).rows[0].device_id);
 
   // Alpha crée deux enregistrements (employé + facture) via la RPC de synchronisation.
   const pushAlpha = await testDb.asUser(alpha.user, (d) =>
-    d.query('SELECT public.sync_push($1, null, $2::jsonb) AS r', [
+    d.query('SELECT public.sync_push($1, $2, $3::jsonb) AS r', [
       alpha.companyId,
+      alphaDev,
       JSON.stringify([
         { id: 'a1', idempotencyKey: 'alpha-k1', entityType: 'EMPLOYEE', entityId: 'emp-alpha', operation: 'CREATE', payload: { fullName: 'Employé Alpha', version: 1 } },
         { id: 'a2', idempotencyKey: 'alpha-k2', entityType: 'INVOICE', entityId: 'inv-alpha', operation: 'CREATE', payload: { invoiceNumber: 'A-001', subtotalHt: 100, vatRatePercent: 19, version: 1 } },
@@ -23,8 +26,9 @@ async function setupTwoCompanies() {
 
   // Beta crée son propre enregistrement.
   const pushBeta = await testDb.asUser(beta.user, (d) =>
-    d.query('SELECT public.sync_push($1, null, $2::jsonb) AS r', [
+    d.query('SELECT public.sync_push($1, $2, $3::jsonb) AS r', [
       beta.companyId,
+      betaDev,
       JSON.stringify([
         { id: 'b1', idempotencyKey: 'beta-k1', entityType: 'EMPLOYEE', entityId: 'emp-beta', operation: 'CREATE', payload: { fullName: 'Employé Beta', version: 1 } },
       ]),

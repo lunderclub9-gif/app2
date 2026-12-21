@@ -8,7 +8,7 @@ Verification command: `node supabase/tools/deploy.mjs --verify`
 
 Results:
 - Auth health: OK (email signup enabled, email confirmation ON).
-- Tables: 10/11 present (`schema_migrations` missing).
+- Tables: 10/13 present (`reminder_states`, `sync_conflicts`, `schema_migrations` missing).
 - RPCs: 1/8 callable (`get_my_workspaces`); `create_company`, `create_invitation`, `redeem_invitation`, `register_device`, `register_document`, `sync_push`, `sync_pull` absent (PGRST202).
 - Storage bucket `company-documents`: present, empty.
 
@@ -30,7 +30,7 @@ The hosted database has only the early migrations applied. The migration files i
    `npm --prefix supabase/tools install`
    `npm --prefix supabase/tools run deploy`
    The deploy tool applies each migration file in order; idempotent statements skip existing objects.
-4. **Re-verify** with `node supabase/tools/deploy.mjs --verify`. Expected: 11/11 tables, 8/8 RPCs.
+4. **Re-verify** with `node supabase/tools/deploy.mjs --verify`. Expected: 13/13 tables (12 public + schema_migrations), 8/8 client-facing RPCs (28 functions total).
 5. **Record migration tracking.** The `schema_migrations` table will be created by the migrations themselves; do not manually insert rows claiming unapplied migrations succeeded.
 6. **Test with real users** (TEST A–F acceptance procedure) on different networks.
 

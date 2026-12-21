@@ -94,10 +94,15 @@ test('rôles : LECTEUR lecture seule, GESTIONNAIRE écrit sans administrer, ADMI
       );
     });
 
+    const mgrDevice = await testDb.asUser(manager.user, async (d) => {
+      const r = await d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [owner.companyId, 'PC-Mgr', 'WINDOWS']);
+      return r.rows[0].device_id;
+    });
     // --- GESTIONNAIRE ---
     await testDb.asUser(manager.user, async (d) => {
-      const push = await d.query('SELECT public.sync_push($1, null, $2::jsonb) AS r', [
+      const push = await d.query('SELECT public.sync_push($1, $2, $3::jsonb) AS r', [
         owner.companyId,
+        mgrDevice,
         JSON.stringify([{ id: 'm1', idempotencyKey: 'mgr-k1', entityType: 'TASK', entityId: 'task-1', operation: 'CREATE', payload: { title: 'Tâche', version: 1 } }]),
       ]);
       assert.equal(push.rows[0].r.results[0].status, 'APPLIED');

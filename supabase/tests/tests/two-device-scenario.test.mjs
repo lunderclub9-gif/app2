@@ -44,8 +44,8 @@ class SimulatedClient {
     for (let page = 0; page < 100; page++) {
       const { r } = await rpcAs(
         this.testDb, this.user,
-        'SELECT public.sync_pull($1, $2, $3, $4, $5) AS r',
-        [this.companyId, this.cursor.at, this.cursor.type, this.cursor.id, pageLimit]
+        'SELECT public.sync_pull($1, $2, $3, $4, $5, $6) AS r',
+        [this.companyId, this.cursor.at, this.cursor.type, this.cursor.id, pageLimit, this.deviceId]
       );
       for (const c of r.changes) {
         const key = `${c.entityType}:${c.id}`;
@@ -242,8 +242,12 @@ test('scénario 2 appareils : création, réception, modification, hors ligne, r
 
     // 9) Isolation : un autre propriétaire ne voit ni ne reçoit rien de cette entreprise.
     const other = await testDb.createOwner('autre@concurrent.dz', 'Concurrent SARL', 'Nadia');
+    const otherDevice = await testDb.asUser(other.user, async (d) => {
+      const r = await d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [other.companyId, 'PC', 'WINDOWS']);
+      return r.rows[0].device_id;
+    });
     await testDb.asUser(other.user, async (d) => {
-      const pullOther = await d.query('SELECT public.sync_pull($1, 0, \'\', \'\', 200) AS r', [other.companyId]);
+      const pullOther = await d.query('SELECT public.sync_pull($1, 0, \'\', \'\', 200, $2) AS r', [other.companyId, otherDevice]);
       assert.equal(pullOther.rows[0].r.changes.length, 0);
       await expectSqlError(
         () => d.query('SELECT public.sync_pull($1, 0, \'\', \'\', 200)', [owner.companyId]),
@@ -270,8 +274,8 @@ test('scénario 2 appareils : création, réception, modification, hors ligne, r
     let pages = 0;
     let total = 0;
     for (let i = 0; i < 100; i++) {
-      const { r } = await rpcAs(testDb, owner.user, 'SELECT public.sync_pull($1, $2, $3, $4, 1) AS r',
-        [owner.companyId, fresh.cursor.at, fresh.cursor.type, fresh.cursor.id]);
+      const { r } = await rpcAs(testDb, owner.user, 'SELECT public.sync_pull($1, $2, $3, $4, 1, $5) AS r',
+        [owner.companyId, fresh.cursor.at, fresh.cursor.type, fresh.cursor.id, fresh.deviceId]);
       pages++;
       total += r.changes.length;
       for (const c of r.changes) {

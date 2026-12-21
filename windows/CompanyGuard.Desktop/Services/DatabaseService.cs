@@ -484,7 +484,7 @@ public sealed class DatabaseService
             using var conn = OpenConnection();
             using var tx = conn.BeginTransaction();
             UpsertDocument(conn, tx, doc);
-            EnqueueOutbox(conn, tx, cid, "DOCUMENT", doc.Id, "CREATE", JsonSerializer.Serialize(new { doc.Title, doc.Sha256Hash, doc.FileType }));
+            EnqueueOutbox(conn, tx, cid, "DOCUMENT", doc.Id, "CREATE", SerializeCanonical(doc));
             InsertAudit(conn, tx, cid, actorName, "DOCUMENTS", $"Import sécurisé ({check.DetectedType})", doc.Title);
             tx.Commit();
             return doc;
@@ -824,6 +824,17 @@ public sealed class DatabaseService
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         UpsertConflict(conn, tx, conflict with { Resolved = true, Resolution = choice });
+        // « Garder serveur » : on abandonne la modification locale en conflit pour que
+        // la prochaine synchronisation ré-applique la version serveur (re-téléchargement immédiat).
+        if (choice == "GARDER_SERVEUR")
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE sync_outbox SET status='SYNCHRONISÉ', lastError='Résolu : garder serveur' WHERE companyId=$c AND entityId=$e AND status='CONFLIT'";
+            cmd.Parameters.AddWithValue("$c", cid);
+            cmd.Parameters.AddWithValue("$e", conflict.EntityId);
+            cmd.ExecuteNonQuery();
+        }
         InsertAudit(conn, tx, cid, actorName, "SYNC", $"Résolution conflit ({choice})", conflict.RecordTitle);
         tx.Commit();
     }
@@ -1206,6 +1217,19 @@ public sealed class DatabaseService
         using var tx = conn.BeginTransaction();
         switch (type)
         {
+            case "COMPANY":
+                UpsertCompany(conn, tx, new CompanyEntity(
+                    entityId,
+                    JStr(p, "name"),
+                    JStr(p, "sector", "Services"),
+                    JStr(p, "taxId"),
+                    JStr(p, "address"),
+                    JStr(p, "phone"),
+                    JStr(p, "email"),
+                    JStr(p, "currency", "DZD"),
+                    JDouble(p, "defaultVatRate", 19),
+                    UpdatedAt: updatedAt));
+                break;
             case "EMPLOYEE":
                 UpsertEmployee(conn, tx, new EmployeeEntity(
                     entityId, localCompanyId, JStr(p, "fullName"), JStr(p, "jobTitle"),

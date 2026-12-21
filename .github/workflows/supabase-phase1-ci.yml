@@ -54,3 +54,89 @@ jobs:
           ls supabase/migrations/*.sql | wc -l
       - name: Validate existing Node server tests still pass
         run: node --test server/tests/api.test.mjs
+
+  deploy-hosted:
+    name: Deploy migrations to hosted Supabase (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install PostgreSQL client (pg_dump)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+          pg_dump --version
+      - name: Install deploy tool dependencies
+        run: npm --prefix supabase/tools install
+      - name: Verify secret is available (value not printed)
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "ERROR: SUPABASE_DB_URL is not set"
+            exit 1
+          fi
+          echo "SUPABASE_DB_URL is set (${#SUPABASE_DB_URL} characters). Value not printed."
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Inspect hosted state before deploy (read-only)
+        run: npm --prefix supabase/tools run verify || true
+      - name: Create backup (pg_dump custom format)
+        run: |
+          set -euo pipefail
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          mkdir -p backups
+          BACKUP_FILE="backups/backup-${TS}.dump"
+          PGSSLMODE=require pg_dump "$SUPABASE_DB_URL" --format=custom --file="${BACKUP_FILE}" --no-owner --no-acl
+          test -s "${BACKUP_FILE}"
+          echo "Backup created: ${BACKUP_FILE}"
+          ls -la backups/
+          # Verify the custom-format backup can be read
+          pg_restore --list "${BACKUP_FILE}" > /tmp/backup_list.txt
+          test -s /tmp/backup_list.txt
+          echo "Backup verified with pg_restore --list ($(wc -l < /tmp/backup_list.txt) entries)."
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Upload verified backup artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-verified
+          path: backups/
+          retention-days: 30
+      - name: Deploy migrations
+        run: |
+          cd supabase/tools
+          set +e
+          node deploy.mjs > /tmp/deploy_output.txt 2>&1
+          DEPLOY_EXIT=$?
+          echo "===== DEPLOY OUTPUT ====="
+          cat /tmp/deploy_output.txt
+          echo "===== END DEPLOY OUTPUT ====="
+          echo "Deploy exit code: $DEPLOY_EXIT"
+          cp /tmp/deploy_output.txt deploy_output.txt || true
+          if [ $DEPLOY_EXIT -ne 0 ]; then
+            echo "DEPLOY FAILED"
+            exit $DEPLOY_EXIT
+          fi
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Upload deploy output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-output
+          path: supabase/tools/deploy_output.txt
+          retention-days: 7
+      - name: Verify hosted schema (after deploy)
+        run: npm --prefix supabase/tools run verify
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Upload backup artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup
+          path: backups/
+          retention-days: 30

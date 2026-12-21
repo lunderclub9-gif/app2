@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">REVÊTEMENT</string>
     <string name="app_tagline">Gestion d\'entreprise hors ligne &amp; sécurisée</string>
-    <string name="cd_app_logo">Logo COMPANY GUARD</string>
+    <string name="cd_app_logo">Logo REVÊTEMENT</string>
     <string name="cd_hero_banner">Bannière Bleu Gardien</string>
     <string name="cd_empty_state">Aucun élément</string>
     <string name="cd_back">Retour</string>
@@ -19,6 +19,6 @@
     <string name="status_offline_pending">Hors ligne • en attente</string>
     <string name="status_synced">Synchronisé</string>
     <string name="status_sync_error">Erreur de sync</string>
-    <string name="notif_channel_name">Rappels COMPANY GUARD</string>
+    <string name="notif_channel_name">Rappels REVÊTEMENT</string>
     <string name="notif_channel_desc">Échéances contrats, maintenance flotte, stock bas et rendez-vous</string>
 </resources>

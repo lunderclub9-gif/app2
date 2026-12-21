@@ -67,9 +67,11 @@ test('un utilisateur authentifié sans entreprise ne voit aucune donnée métier
   const { db, testDb } = await createTestDb();
   try {
     const owner = await testDb.createOwner('owner@alpha.dz', 'Alpha');
+    const ownerDev = await testDb.asUser(owner.user, async (d) => (await d.query('SELECT * FROM public.register_device($1, NULL, $2, $3)', [owner.companyId, 'PC', 'WINDOWS'])).rows[0].device_id);
     await testDb.asUser(owner.user, (d) =>
-      d.query('SELECT public.sync_push($1, null, $2::jsonb)', [
+      d.query('SELECT public.sync_push($1, $2, $3::jsonb)', [
         owner.companyId,
+        ownerDev,
         JSON.stringify([{ id: 'o1', idempotencyKey: 'k1', entityType: 'EMPLOYEE', entityId: 'emp-1', operation: 'CREATE', payload: { fullName: 'Sami', version: 1 } }]),
       ])
     );

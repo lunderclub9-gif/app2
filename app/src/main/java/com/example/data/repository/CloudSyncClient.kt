@@ -294,8 +294,22 @@ class CloudSyncClient(
                 return CloudConnectionOutcome(false, "Espace cloud introuvable après création.")
             }
         }
-        val chosen = workspacesOutcome.items.firstOrNull { it.first == existingLink?.cloudCompanyId }
-            ?: workspacesOutcome.items.first()
+        // Fail closed: never attach a local company to an arbitrary workspace.
+        val chosen = if (existingLink != null) {
+            workspacesOutcome.items.firstOrNull { it.first == existingLink.cloudCompanyId }
+                ?: return CloudConnectionOutcome(
+                    false,
+                    "L'espace cloud déjà associé n'est plus accessible. Aucune réassociation automatique n'a été effectuée. Vérifiez le compte ou demandez une réparation du lien."
+                )
+        } else {
+            if (workspacesOutcome.items.size != 1) {
+                return CloudConnectionOutcome(
+                    false,
+                    "Plusieurs espaces cloud sont disponibles. Sélectionnez explicitement l'entreprise à associer avant de continuer."
+                )
+            }
+            workspacesOutcome.items.single()
+        }
         val deviceId = existingLink?.deviceId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
 
         val reg = rpc(
@@ -441,7 +455,14 @@ class CloudSyncClient(
                         }
                     }
                     "DUPLICATE" -> {
-                        if (normalizeEntityType(op.entityType) == "DOCUMENT") uploadDocument(companyId, link, token, op)
+                        if (normalizeEntityType(op.entityType) == "DOCUMENT") {
+                            val docErr = uploadDocument(companyId, link, token, op)
+                            if (docErr != null) {
+                                db.syncDao().insertOutbox(op.copy(status = "ÉCHEC", attempts = op.attempts + 1, lastError = docErr))
+                                failed++
+                                continue
+                            }
+                        }
                         db.syncDao().insertOutbox(op.copy(status = "SYNCHRONISÉ", attempts = op.attempts + 1, lastError = ""))
                         pushed++
                     }
@@ -488,30 +509,34 @@ class CloudSyncClient(
                     .put("p_since", cursorAt)
                     .put("p_since_type", cursorType)
                     .put("p_since_id", cursorId)
-                    .put("p_limit", 200),
+                    .put("p_limit", 200)
+                    .put("p_device_id", link.deviceId),
                 token
             )
             if (!pullRes.ok) {
                 return CloudSyncOutcome(false, pushed, pulled, conflicts, failed, "Envoi OK ($pushed), mais réception interrompue : ${pullRes.error}")
             }
-            val body = try { JSONObject(pullRes.body) } catch (_: Exception) { break }
+            val body = try { JSONObject(pullRes.body) } catch (e: Exception) { return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Réponse de réception invalide : ${e.message ?: "JSON incorrect"}") }
             val changes = body.optJSONArray("changes") ?: JSONArray()
             var pageSkipped = false
             var lastAppliedAt = cursorAt
             var lastAppliedType = cursorType
             var lastAppliedId = cursorId
             for (i in 0 until changes.length()) {
-                val change = changes.optJSONObject(i) ?: continue
+                val change = changes.optJSONObject(i)
+                    ?: return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Changement cloud invalide : objet manquant.")
                 val entityType = change.optString("entityType")
                 val id = change.optString("id")
-                if (entityType.isBlank() || id.isBlank()) continue
+                if (entityType.isBlank() || id.isBlank())
+                    return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Changement cloud invalide : identifiant ou type manquant.")
                 // Ne jamais écraser une modification locale non résolue : on arrête la page
                 // et on n'avance pas le curseur au-delà de ce changement.
                 if (pendingEntityIds.contains(id)) {
                     pageSkipped = true
                     break
                 }
-                val payload = change.optJSONObject("payload") ?: continue
+                val payload = change.optJSONObject("payload")
+                    ?: return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Changement cloud invalide : contenu manquant pour $entityType/$id.")
                 val version = change.optInt("version", 1)
                 val isDeleted = change.optBoolean("isDeleted", false)
                 val deletedAt = if (change.has("deletedAt") && !change.isNull("deletedAt")) change.optLong("deletedAt") else null
@@ -541,6 +566,7 @@ class CloudSyncClient(
         }
 
         // ----- 3) Documents : téléchargement des pièces manquantes -----
+        var documentFailures = 0
         val docsRes = execute(
             Request.Builder()
                 .url("${CloudConfig.restBase}/documents?select=id,title,file_name,file_type,size_bytes,sha256_hash,storage_path,created_at&company_id=eq.${link.cloudCompanyId}&order=created_at.desc&limit=500")
@@ -563,8 +589,9 @@ class CloudSyncClient(
                     if (storagePath.isBlank()) continue
                     val fileName = d.optString("file_name", "document").ifBlank { "document" }
                     val hash = d.optString("sha256_hash")
-                    val rawBytes = downloadBytes(storagePath, token) ?: continue
-                    if (hash.isNotBlank() && !SecurityManager.sha256Hex(rawBytes).equals(hash, ignoreCase = true)) continue
+                    val rawBytes = downloadBytes(storagePath, token)
+                    if (rawBytes == null) { documentFailures++; continue }
+                    if (hash.isNotBlank() && !SecurityManager.sha256Hex(rawBytes).equals(hash, ignoreCase = true)) { documentFailures++; continue }
                     val safeName = fileName.map { ch -> if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_' }.joinToString("")
                     val dest = File(dir, "${id}_$safeName")
                     if (!dest.canonicalPath.startsWith(dir.canonicalPath + File.separator)) continue
@@ -592,13 +619,17 @@ class CloudSyncClient(
                     )
                 }
             } catch (_: Exception) {
-                // Le téléchargement des pièces jointes sera retenté à la prochaine synchronisation.
+                // Une erreur de pièce jointe ne doit jamais être annoncée comme une synchronisation complète.
+                documentFailures++
             }
+        } else {
+            documentFailures++
         }
+        failed += documentFailures
 
         val now = System.currentTimeMillis()
         logCloudAudit(companyId, "Synchronisation cloud", "Envoyé: $pushed, Reçu: $pulled, Conflits: $conflicts, Échecs: $failed")
-        val msg = "Synchronisation terminée : $pushed envoyé(s), $conflicts conflit(s), $pulled reçu(s)."
+        val msg = "Synchronisation ${if (failed == 0) "terminée" else "partielle"} : $pushed envoyé(s), $conflicts conflit(s), $pulled reçu(s), $failed échec(s) dont $documentFailures téléchargement(s) de document(s)."
         return CloudSyncOutcome(failed == 0, pushed, pulled, conflicts, failed, msg, if (failed == 0) now else null)
     }
 
@@ -732,6 +763,15 @@ class CloudSyncClient(
         updatedAt: Long
     ): Boolean {
         when (normalizeEntityType(entityType)) {
+            "COMPANY" -> db.companyDao().upsert(
+                CompanyEntity(
+                    id = entityId, name = p.str("name"), sector = p.str("sector", "Services"),
+                    taxId = p.str("taxId"), address = p.str("address"), phone = p.str("phone"),
+                    email = p.str("email"), currency = p.str("currency", "DZD"),
+                    defaultVatRate = p.optDouble("defaultVatRate", 19.0),
+                    updatedAt = updatedAt
+                )
+            )
             "EMPLOYEE" -> db.employeeDao().upsert(
                 EmployeeEntity(
                     id = entityId, companyId = companyId,

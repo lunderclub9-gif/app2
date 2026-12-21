@@ -134,8 +134,22 @@ public sealed class CloudSyncService
                 return new CloudConnectionResult(false, "Espace cloud introuvable après création.");
         }
 
-        var chosen = workspaces.Items.FirstOrDefault(w => w.CompanyId == existingLink?.CloudCompanyId);
-        if (string.IsNullOrEmpty(chosen.CompanyId)) chosen = workspaces.Items[0];
+        // Fail closed: never attach a local company to an arbitrary workspace.
+        (string CompanyId, string Name, string Role) chosen;
+        if (existingLink is not null)
+        {
+            chosen = workspaces.Items.FirstOrDefault(w => w.CompanyId == existingLink.CloudCompanyId);
+            if (string.IsNullOrWhiteSpace(chosen.CompanyId))
+                return new CloudConnectionResult(false,
+                    "L'espace cloud déjà associé n'est plus accessible. Aucune réassociation automatique n'a été effectuée. Vérifiez le compte ou demandez une réparation du lien.");
+        }
+        else
+        {
+            if (workspaces.Items.Count != 1)
+                return new CloudConnectionResult(false,
+                    "Plusieurs espaces cloud sont disponibles. Sélectionnez explicitement l'entreprise à associer avant de continuer.");
+            chosen = workspaces.Items[0];
+        }
         var deviceId = string.IsNullOrWhiteSpace(existingLink?.CloudDeviceId)
             ? Guid.NewGuid().ToString()
             : existingLink!.CloudDeviceId;
@@ -289,7 +303,15 @@ public sealed class CloudSyncService
                         break;
                     case "DUPLICATE":
                         if (NormalizeEntityType(op.EntityType) == "DOCUMENT")
-                            await UploadDocumentAsync(db, link, token, op, ct);
+                        {
+                            var (okDoc, errDoc) = await UploadDocumentAsync(db, link, token, op, ct);
+                            if (!okDoc)
+                            {
+                                db.MarkOutboxStatus(op.Id, "ÉCHEC", errDoc);
+                                break;
+                            }
+                            docsUp++;
+                        }
                         db.MarkOutboxStatus(op.Id, "SYNCHRONISÉ");
                         duplicates++;
                         break;
@@ -324,14 +346,17 @@ public sealed class CloudSyncService
                 p_since = cursorAt,
                 p_since_type = cursorType,
                 p_since_id = cursorId,
-                p_limit = 200
+                p_limit = 200,
+                p_device_id = Guid.TryParse(link.CloudDeviceId, out var pullDevGuid) ? pullDevGuid : (Guid?)null
             }, token, ct);
 
             if (!pullRes.Ok)
                 return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
                     $"Envoi OK ({pushed}), mais réception interrompue : {pullRes.Error}");
 
-            if (pullRes.Data is not { ValueKind: JsonValueKind.Object } body) break;
+            if (pullRes.Data is not { ValueKind: JsonValueKind.Object } body)
+                return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                    "Réponse de réception invalide : format JSON inattendu.");
             var changes = body.TryGetProperty("changes", out var chEl) && chEl.ValueKind == JsonValueKind.Array ? chEl : default;
             var pageSkipped = false;
             var lastAppliedAt = cursorAt;
@@ -341,9 +366,14 @@ public sealed class CloudSyncService
             {
                 foreach (var change in changes.EnumerateArray())
                 {
+                    if (change.ValueKind != JsonValueKind.Object)
+                        return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                            "Changement cloud invalide : objet manquant.");
                     var entityType = change.TryGetProperty("entityType", out var et) ? et.GetString() ?? "" : "";
                     var id = change.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
-                    if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id)) continue;
+                    if (string.IsNullOrEmpty(entityType) || string.IsNullOrEmpty(id))
+                        return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                            "Changement cloud invalide : identifiant ou type manquant.");
                     // Ne jamais écraser une modification locale non résolue : on arrête la page
                     // ici et on n'avance pas le curseur au-delà de ce changement.
                     if (db.HasPendingOutboxForEntity(localCompanyId, id))
@@ -352,11 +382,14 @@ public sealed class CloudSyncService
                         break;
                     }
                     var payload = change.TryGetProperty("payload", out var pEl) ? pEl : default;
+                    if (payload.ValueKind != JsonValueKind.Object)
+                        return new CloudSyncSummary(false, pushed, duplicates, conflicts, pulled, docsUp, docsDown,
+                            $"Changement cloud invalide : contenu manquant pour {entityType}/{id}.");
                     var version = change.TryGetProperty("version", out var vEl) && vEl.TryGetInt32(out var v) ? v : 1;
                     var isDeleted = change.TryGetProperty("isDeleted", out var dEl) && dEl.ValueKind == JsonValueKind.True;
                     long? deletedAt = change.TryGetProperty("deletedAt", out var daEl) && daEl.ValueKind == JsonValueKind.Number && daEl.TryGetInt64(out var da) ? da : null;
                     var updatedAt = change.TryGetProperty("updatedAt", out var uEl) && uEl.TryGetInt64(out var u) ? u : Formatters.NowMs();
-                    if (payload.ValueKind == JsonValueKind.Object && db.ApplyRemoteChange(localCompanyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt))
+                    if (db.ApplyRemoteChange(localCompanyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt))
                         pulled++;
                     lastAppliedAt = updatedAt;
                     lastAppliedType = entityType;
@@ -387,6 +420,7 @@ public sealed class CloudSyncService
         }
 
         // ----- 3) Documents : téléchargement des pièces manquantes -----
+        var docsFailed = 0;
         try
         {
             var docsRes = await _gateway.SelectAsync(
@@ -406,9 +440,9 @@ public sealed class CloudSyncService
                     var hash = d.TryGetProperty("sha256_hash", out var hsEl) ? hsEl.GetString() ?? "" : "";
                     if (string.IsNullOrEmpty(storagePath)) continue;
                     var dl = await _gateway.DownloadDocumentAsync(storagePath, token, ct);
-                    if (!dl.Ok || dl.Bytes is null) continue;
+                    if (!dl.Ok || dl.Bytes is null) { docsFailed++; continue; }
                     if (!string.IsNullOrEmpty(hash) && !SecurityService.Sha256Hex(dl.Bytes).Equals(hash, StringComparison.OrdinalIgnoreCase))
-                        continue; // fichier altéré : ignoré
+                    { docsFailed++; continue; } // fichier altéré : ignoré
                     var safeName = new string(fileName.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '_').ToArray());
                     var dir = Path.Combine(db.DocumentsDirectory, localCompanyId);
                     Directory.CreateDirectory(dir);
@@ -425,16 +459,22 @@ public sealed class CloudSyncService
                     docsDown++;
                 }
             }
+            else
+            {
+                docsFailed++;
+            }
         }
         catch
         {
-            // Le téléchargement des pièces jointes sera retenté à la prochaine synchronisation.
+            // Une erreur de pièce jointe ne doit jamais être annoncée comme une synchronisation complète.
+            docsFailed++;
         }
 
         var syncedAt = Formatters.NowMs();
-        var msg = $"Synchronisation terminée : {pushed} envoyé(s), {duplicates} doublon(s), {conflicts} conflit(s), {pulled} reçu(s)" +
-                  (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") + ".";
-        return new CloudSyncSummary(true, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, syncedAt);
+        var msg = $"Synchronisation {(docsFailed == 0 ? "terminée" : "partielle")} : {pushed} envoyé(s), {duplicates} doublon(s), {conflicts} conflit(s), {pulled} reçu(s)" +
+                  (docsDown > 0 ? $", {docsDown} document(s) téléchargé(s)" : "") +
+                  (docsFailed > 0 ? $", {docsFailed} échec(s) de téléchargement" : "") + ".";
+        return new CloudSyncSummary(docsFailed == 0, pushed, duplicates, conflicts, pulled, docsUp, docsDown, msg, docsFailed == 0 ? syncedAt : null);
     }
 
     private async Task<(bool Ok, string Error)> UploadDocumentAsync(

@@ -710,6 +710,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Db.ResolveConflict(_currentCompany.Id, _currentUser.FullName, conflict, choice);
         StatusMessage = $"Conflit résolu ({choice}).";
         RefreshActiveData();
+        // « Garder serveur » : re-télécharger immédiatement la version serveur.
+        if (choice == "GARDER_SERVEUR" && IsAuthenticated)
+            _ = SyncNowAsync();
     }
 
     public void CreateLocalUser(string fullName, string email, string role, string password)
