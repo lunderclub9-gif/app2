@@ -166,6 +166,12 @@ class DatabaseMigrationAndOfflineTest {
             assertEquals(0, queued[0].baseVersion)
             assertEquals(1, queued[1].baseVersion)
 
+            repo2.moveToTrash(company.id, user.fullName, "EMPLOYÉ", employee.id, employee.fullName)
+            repo2.permanentlyDelete(company.id, user.fullName, "EMPLOYÉ", employee.id, employee.fullName)
+            val deleteOps = db2.syncDao().getAllOutboxSnapshot(company.id).filter { it.entityId == employee.id }
+            assertTrue(deleteOps.any { it.operation == "SOFT_DELETE" })
+            assertFalse(deleteOps.any { it.operation == "HARD_DELETE" })
+
             val loggedIn = repo2.login("hakim@persist.dz", "Persist#2026").getOrThrow().first
             assertFalse(SecurityManager.needsPasswordRehash(loggedIn.passwordSalt))
             assertTrue(loggedIn.passwordSalt.startsWith("v2$210000$"))
