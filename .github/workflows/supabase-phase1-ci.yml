@@ -90,25 +90,57 @@ jobs:
           const { Client } = pg;
           const url = process.env.SUPABASE_DB_URL;
           console.log('URL length:', url.length);
-          console.log('URL scheme:', url.split('://')[0]);
-          const client = new Client({ connectionString: url, ssl: url.includes('sslmode=disable') ? false : { rejectUnauthorized: false } });
+          // Parse URL without exposing password
           try {
-            await client.connect();
-            console.log('Connected successfully');
-            const res = await client.query("SELECT count(*) as n FROM information_schema.tables WHERE table_schema='public'");
+            const u = new URL(url);
+            console.log('Protocol:', u.protocol);
+            console.log('Host:', u.hostname);
+            console.log('Port:', u.port || '(default)');
+            console.log('Database:', u.pathname);
+            console.log('Has sslmode param:', u.searchParams.has('sslmode'));
+            console.log('sslmode value:', u.searchParams.get('sslmode') || '(not set)');
+          } catch (e) {
+            console.log('URL parse error:', e.message);
+          }
+          // Try connection with rejectUnauthorized: false
+          console.log('--- Attempt 1: ssl rejectUnauthorized=false ---');
+          const client1 = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+          try {
+            await client1.connect();
+            console.log('Connected successfully (attempt 1)');
+            const res = await client1.query("SELECT count(*) as n FROM information_schema.tables WHERE table_schema='public'");
             console.log('Public tables:', res.rows[0].n);
             try {
-              const res2 = await client.query("SELECT name FROM public.schema_migrations ORDER BY name");
-              console.log('Applied migrations:', res2.rows.map(r => r.name).join(', '));
+              const res2 = await client1.query("SELECT name FROM public.schema_migrations ORDER BY name");
+              console.log('Applied migrations:', res2.rows.map(r => r.name).join(', ') || '(none)');
             } catch (e) {
-              console.log('schema_migrations not found (expected before first deploy):', e.message);
+              console.log('schema_migrations not found:', e.message);
             }
-            await client.end();
+            await client1.end();
+            process.exit(0);
           } catch (e) {
-            console.error('Connection error:', e.message);
+            console.error('Attempt 1 failed:', e.message);
             console.error('Code:', e.code);
-            process.exit(1);
+            await client1.end().catch(() => {});
           }
+          // Try with sslmode=require appended
+          console.log('--- Attempt 2: append sslmode=require ---');
+          const url2 = url.includes('sslmode=') ? url : url + (url.includes('?') ? '&' : '?') + 'sslmode=require';
+          const client2 = new Client({ connectionString: url2, ssl: { rejectUnauthorized: false } });
+          try {
+            await client2.connect();
+            console.log('Connected successfully (attempt 2)');
+            const res = await client2.query("SELECT count(*) as n FROM information_schema.tables WHERE table_schema='public'");
+            console.log('Public tables:', res.rows[0].n);
+            await client2.end();
+            process.exit(0);
+          } catch (e) {
+            console.error('Attempt 2 failed:', e.message);
+            console.error('Code:', e.code);
+            await client2.end().catch(() => {});
+          }
+          console.error('ALL CONNECTION ATTEMPTS FAILED');
+          process.exit(1);
           DIAGEOF
           node /tmp/diag.mjs
         env:
