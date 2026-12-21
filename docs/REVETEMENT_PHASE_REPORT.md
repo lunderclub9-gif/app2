@@ -1,121 +1,96 @@
-# REVÊTEMENT — Rapport d’implémentation et de vérification des phases 1 à 4
+# REVÊTEMENT — Rapport de vérification des phases 1 à 4
 
-Date du rapport : 21 décembre 2026  
+Date : 21 décembre 2026  
 Branche : `feature/revetement-mvp-completion`  
-Base : `origin/feature/revetement-mvp-release-candidate`, puis intégration locale de `origin/main` par le commit de merge `84a5adf`  
 Dépôt : `lunderclub9-gif/app2`
 
-## Résumé honnête
+## Résumé exécutif
 
-La branche unifie les clients Windows et Android autour du contrat Supabase Cloud déjà présent, renforce la documentation vers cette architecture et conserve les bases SQLite/Room uniquement comme cache et file hors ligne. Les tests serveur et les tests Supabase locaux sont passants.
+Les builds CI Windows et Android ainsi que les tests Supabase locaux sont réussis sur le commit de référence précédent. Une vérification en lecture seule du projet Supabase Cloud a maintenant été réalisée directement.
 
-Les quatre phases ne peuvent pas être déclarées complètement terminées dans cet environnement : le projet Supabase hébergé n’est pas accessible sans secret PostgreSQL autorisé, le SDK Android est absent, et aucun environnement Windows réel n’est disponible. Les tests PGlite et les tests Node ne constituent pas une preuve de déploiement cloud ou de synchronisation entre appareils physiques.
+**Les phases 1 à 4 ne sont pas encore toutes clôturables.** Un écart de sécurité hébergé est confirmé : la base contient les cinq migrations initiales, mais pas la migration additive `20261221000600_security_hardening.sql`, déjà présente dans la branche. Le tableau `public.schema_migrations` a RLS désactivée et les utilisateurs `authenticated` disposent actuellement de SELECT/INSERT/UPDATE/DELETE sur ce tableau. La migration 006 corrige précisément ce problème, mais elle n'a pas été appliquée à la production.
 
-## A. Dépôt et changements
+Aucune migration hébergée n'a été appliquée pendant cette vérification. Aucun enregistrement métier n'a été modifié.
 
-### Branche et règles Git
+## 1. État Git et CI
 
-- `main` n’a pas été modifiée.
-- Aucune branche n’a été supprimée.
-- Aucun push, merge de PR ou release n’a été effectué.
 - Branche de travail : `feature/revetement-mvp-completion`.
-- Base fonctionnelle choisie : `feature/revetement-mvp-release-candidate`, car elle contient les derniers correctifs de synchronisation, d’idempotence, de sécurité et de déploiement Supabase non présents dans l’état courant de `main`.
-- `origin/main` a été intégré localement sans écraser l’historique.
+- `main` n'a pas été modifiée.
+- Aucun merge de PR ni release n'a été effectué.
+- Les workflows sur le commit `02d101423c6d6eeb38d194ed455504bcfedf5f24` ont réussi :
+  - Windows : build Release, tests xUnit **7/7**, publish self-contained win-x64, compilation Inno Setup, vérification de l'installateur et upload de l'artefact.
+  - Android : tests unitaires/Robolectric, `lintVitalRelease`, assemblage APK debug, SHA-256 et upload de l'artefact.
+  - Supabase Phase 1 : validation syntaxe/sécurité et tests PostgreSQL PGlite/RLS/Storage/sync réussis.
+  - Database & Supabase Security CI : réussi.
+- L'APK CI est un APK **debug**, pas une preuve de signature de production ni un test sur téléphone réel.
+- L'installateur a été compilé et téléversé par CI; son installation et son lancement sur un PC utilisateur restent à tester.
 
-### Fichiers modifiés dans cette session
+### Avertissements CI à traiter
 
-- `README.md` : architecture Supabase Cloud, rôle non autoritatif de SQLite/Room, commandes de test et liens de vérification.
-- `docs/CLIENT_INSTALLATION.md` : guide Windows/Android aligné sur Supabase Cloud, suppression de la présentation du serveur local comme chemin normal.
-- `docs/REVETEMENT_PHASE_REPORT.md` : présent rapport.
-- `docs/PHASE_FIVE_TEST_GUIDE.md` : guide français de test propriétaire.
+- Windows NuGet signale `NU1903` sur `SQLitePCLRaw.lib.e_sqlite3 2.1.10`, advisory `GHSA-2m69-gcr7-jv3q` / CVE-2025-6965. Le build réussit, mais cette dépendance native doit être corrigée ou remplacée par une chaîne SQLite non vulnérable avant une livraison finale.
+- Android compile avec un avertissement Kotlin : expression `when` non exhaustive dans `CloudSyncClient.kt` autour de la ligne 748. Le build n'échoue pas, mais le cas null/else doit être traité.
+- Windows affiche aussi `NU1510` pour une référence explicite à `System.Security.Cryptography.ProtectedData` qui peut être retirée.
 
-Les commits antérieurs de la branche candidate restent conservés; leur inventaire complet est disponible avec `git log --oneline origin/main..HEAD`.
+## 2. Vérification Supabase Cloud
 
-## B. Statut des phases
+Projet vérifié : `frmgxhcvtnugbbeubmck` (nom affiché `compny`), état `ACTIVE_HEALTHY`, PostgreSQL 17.
 
-| Phase | Statut | Motif vérifiable |
-|---|---|---|
-| 1. Architecture unifiée | **Partiellement complétée** | Les clients contiennent une configuration et un contrat Supabase communs, avec cache local séparé. La documentation a été corrigée. La vérification de toutes les variables de déploiement et de l’absence de chemins obligatoires historiques nécessite encore une revue Windows/Android et le projet hébergé. |
-| 2. Fonctions applicatives | **Implémentée mais non entièrement testée** | Les écrans, repositories, services et tests existent pour les modules principaux. La couverture réelle Windows, les appareils physiques, les états d’erreur complets et chaque parcours UI n’ont pas pu être exécutés ici. |
-| 3. Base, authentification et sécurité | **Bloquée pour la partie hébergée** | Les migrations/RLS/Storage passent dans PGlite, mais aucune preuve actuelle d’application au projet Supabase Cloud ne peut être produite sans accès PostgreSQL autorisé et sauvegarde vérifiable. |
-| 4. Synchronisation inter-appareils | **Partiellement complétée** | Les RPC, outbox, idempotence, conflits, tombstones et scénario local deux appareils sont testés. La synchronisation Windows↔Android sur deux réseaux et avec appareils réels reste à démontrer. |
+Résultats en lecture seule :
 
-## C. Tests effectivement exécutés
-
-| Test | Résultat | Preuve |
-|---|---|---|
-| API Node.js `node --test server/tests/api.test.mjs` | **5/5 PASS** | Authentification, refresh/logout, appairage, sync push/pull, isolation, calcul facture, documents et chiffrement portable. |
-| Supabase local `npm --prefix supabase/tests ci` | **PASS** | Dépendance verrouillée installée; 0 vulnérabilité signalée par npm. |
-| Supabase local `npm --prefix supabase/tests test` | **20/20 PASS** | Migrations idempotentes, schéma, RLS, rôles, Storage, invitations, tombstones, sync, isolation et scénario deux appareils simulé. |
-| Scripts `bash -n supabase/scripts/backup.sh restore.sh` | **PASS** | Syntaxe shell valide. |
-| `git diff --check` | **PASS** | Aucun espace d’erreur détecté. |
-| Android `./gradlew :app:testDebugUnitTest` | **BLOQUÉ** | Le Gradle wrapper est disponible, mais aucun Android SDK n’est installé et aucun `local.properties`/`ANDROID_HOME` n’est configuré. Aucun résultat Android ne doit être déclaré. |
-| Windows build/tests/installer | **BLOQUÉ** | `dotnet`, Inno Setup et environnement WPF Windows absents du sandbox Linux. |
-| Supabase Cloud | **BLOQUÉ** | Aucun secret `SUPABASE_DB_URL` ou accès PostgreSQL autorisé n’est présent dans l’environnement. Aucun déploiement ou changement hébergé n’a été tenté. |
-| Appareils physiques et réseaux différents | **NON EXÉCUTÉ** | Aucun PC Windows, émulateur Android, appareil Android ou réseau de test contrôlé dans cet environnement. |
-
-## D. Matrice fonctionnelle
-
-| Module | Présence dans le code | État de vérification |
-|---|---|---|
-| Authentification/session | Android et Windows + Supabase Auth | **Implémenté, localement testé côté Node/PGlite; cloud et appareils non testés** |
-| Tableau de bord | Android et Windows | **Implémenté, UI réelle non exécutée ici** |
-| Entreprise/paramètres | Android et Windows | **Implémenté, permissions cloud non vérifiées en hébergé** |
-| Employés/utilisateurs/RBAC | Android, Windows, RPC/RLS | **Tests PGlite PASS; parcours UI et cloud réel non testés** |
-| Véhicules/équipements | Android et Windows | **Implémenté, non entièrement testé** |
-| Contrats/rappels | Android et Windows | **Implémenté, non entièrement testé** |
-| Documents/Storage | Clients, RPC et bucket privé | **Tests locaux de politiques PASS; upload/download cloud réel bloqué** |
-| Rendez-vous/tâches | Android et Windows | **Implémenté, non entièrement testé** |
-| Notifications | Rappels et synchronisation présents | **Partiellement vérifié** |
-| Factures HT/TVA/TTC | Clients + recalcul serveur/RPC | **Calcul exact testé localement; UI Windows/Android et cloud non testés** |
-| Stock/inventaire | Android et Windows | **Implémenté, non entièrement testé** |
-| Recherche/filtres | Présents dans les écrans/repositories | **Revue statique; pas de matrice UI complète** |
-| Corbeille/restauration | Tombstones/RPC et écrans | **Tests Supabase locaux PASS; parcours physiques non testés** |
-| Sauvegarde/restauration | Services Windows/Android | **Tests de logique présents; restauration Windows réelle non exécutée** |
-| Synchronisation/conflits | Outbox, pull/push, Worker, service cloud | **Scénario PGlite PASS; inter-appareils réels bloqué** |
-
-## E. Sécurité et base de données
-
-### Vérifié localement
-
-- Migrations appliquées deux fois dans PGlite sans erreur.
-- RLS activée et tests négatifs d’isolation entre entreprises passants.
-- Rôles lecteur, gestionnaire, administrateur et propriétaire testés.
-- Storage privé et contrôle d’appartenance testés.
-- Idempotence du push et détection de conflit testées.
-- Calcul monétaire exact et validation de facture testés.
-- Aucun secret d’administration n’a été imprimé ou ajouté aux fichiers modifiés.
-
-### Non vérifié ou bloqué
-
-- État réel des tables, RPC, index et politiques du projet Supabase hébergé.
-- Création et intégrité d’une sauvegarde PostgreSQL réelle.
-- Restauration dans une instance de staging.
-- Auth réelle avec confirmation e-mail, refresh, révocation et deux entreprises.
-- Storage réel avec deux comptes et téléchargement non autorisé.
-
-Aucune migration hébergée, opération destructive ou modification de données de production n’a été effectuée.
-
-## F. Synchronisation
-
-| Scénario | Résultat |
+| Contrôle | Résultat |
 |---|---|
-| Création Windows → Android | **Simulé et PASS dans le scénario PGlite; réel non démontré** |
-| Création Android → Windows | **Simulé et PASS dans le scénario PGlite; réel non démontré** |
-| Modification dans les deux directions | **Simulé et PASS; réel non démontré** |
-| Factures et documents | **Logique locale testée; cloud réel non exécuté** |
-| Réseaux différents | **Non testé** |
-| Hors ligne, redémarrage, reconnexion | **Logique de file testée localement; appareils réels non testés** |
-| Conflit et résolution | **Détection/idempotence/tombstones testés localement; UX réelle non testée** |
-| Requêtes interrompues/token expiré | **Partiellement couvert par code; test physique non exécuté** |
+| Tables publiques | 13 présentes |
+| Fonctions publiques | 28 présentes |
+| RLS sur les tables métier | Activée sur les 12 tables métier |
+| `public.schema_migrations` | Présente, RLS désactivée |
+| Historique personnalisé | 5 migrations initiales enregistrées |
+| Bucket `company-documents` | Présent, privé, limite 15 MiB |
+| Migrations Supabase CLI (`supabase_migrations`) | Aucune ligne; le dépôt utilise son propre suivi `public.schema_migrations` |
 
-## G. Blocages restants et actions précises
+Les cinq migrations enregistrées sont `20261221000100` à `20261221000500`. La migration `20261221000600_security_hardening.sql` n'est pas encore enregistrée dans la base hébergée.
 
-1. Configurer un Android SDK et exécuter les tests Gradle, lint, APK debug/release et vérification de signature.
-2. Exécuter sur Windows 11 `dotnet restore`, `dotnet build`, `dotnet test`, `dotnet publish` et le build Inno Setup; vérifier le lancement de `CompanyGuard.exe` après installation.
-3. Fournir au job de déploiement un secret PostgreSQL Supabase via le gestionnaire de secrets, créer une sauvegarde vérifiable dans un environnement de staging, puis seulement appliquer les migrations idempotentes.
-4. Exécuter `node supabase/tools/deploy.mjs --verify` avant/après migration et conserver les sorties sans secrets.
-5. Tester deux comptes, deux entreprises, Windows et Android sur des réseaux distincts.
-6. Réaliser les scénarios hors ligne, reconnexion, conflit, document et restauration du guide de phase 5.
+### Problème critique confirmé
 
-Aucun de ces points ne doit être marqué comme réussi sur la seule base d’un test local PGlite ou d’une compilation.
+Les privilèges actuellement présents sur `public.schema_migrations` sont :
+- `anon` : pas de SELECT;
+- `authenticated` : SELECT, INSERT, UPDATE et DELETE autorisés;
+- RLS : désactivée.
+
+Cela permet à un compte authentifié d'accéder à l'historique des migrations et de le modifier. La migration 006 active RLS et révoque les privilèges client; elle épingle également le `search_path` des six fonctions signalées et restreint les EXECUTE des RPC/helpers.
+
+Le linter Supabase signale également :
+- 22 fonctions SECURITY DEFINER exécutables par authenticated. La majorité sont des RPC métier prévues pour les clients; leurs contrôles d'appartenance/rôle et leur allowlist doivent être vérifiés, plutôt que de révoquer aveuglément ces RPC.
+- 6 fonctions dont le `search_path` doit être épinglé; la migration 006 contient les corrections.
+- Le contrôle de protection contre les mots de passe compromis est désactivé.
+- Deux avertissements de performance RLS sur les politiques du profil.
+- Des clés étrangères sans index couvrant et des index non utilisés (informations de performance, pas des blocages de synchronisation).
+
+**La migration 006 n'a pas été appliquée.** Aucun backup complet restaurable n'a pu être créé ou vérifié via les outils disponibles. Pour cette raison, aucune modification du schéma hébergé n'a été effectuée.
+
+## 3. Statut réel des phases
+
+| Phase | Statut actuel | Ce qui est prouvé | Ce qui bloque la clôture |
+|---|---|---|---|
+| 1. Architecture unifiée | **Code/CI validés; clôture opérationnelle en attente** | Windows et Android ciblent le contrat cloud documenté; builds réussis. | Il reste à prouver une connexion réelle des deux clients au même projet et à confirmer l'absence de dépendance opérationnelle à l'ancien serveur. |
+| 2. Fonctions applicatives | **Implémentation/build validés; non clôturée** | Les deux applications compilent; Windows 7/7 tests; tests Android et lint réussis. | Pas encore de test utilisateur exhaustif de chaque écran, bouton, permission, document, facture, notification, sauvegarde et restauration sur appareils réels. |
+| 3. Base, authentification et sécurité | **OUVERTE — blocage critique Cloud** | 13 tables, 28 fonctions, 12 tables métier avec RLS, bucket privé; cinq migrations enregistrées. | Migration 006 absente du Cloud; `schema_migrations` actuellement accessible en écriture aux comptes authenticated; backup/restore réel non vérifié. |
+| 4. Synchronisation multi-appareils | **Logique testée; validation réelle en attente** | Tests PGlite de conflits, idempotence, tombstones, Storage et scénarios deux appareils réussis; les clients arrêtent désormais le pull en cas de payload/attachment invalide. | Pas encore de cycle réel Windows↔Android sur comptes et réseaux distincts, ni de test hors ligne/reconnexion et upload/download de documents sur appareils physiques. |
+
+## 4. Correctifs récents de synchronisation présents dans la branche
+
+- Le client ne choisit plus silencieusement le premier espace de travail lorsqu'un lien existant est invalide ou lorsque plusieurs espaces existent.
+- Un upload de document échoué après une réponse idempotente n'est plus marqué comme synchronisé.
+- Les téléchargements de documents échoués ou dont le hash est invalide font échouer/partiellement échouer le pull; l'horodatage de synchronisation n'est pas avancé comme si tout avait réussi.
+- Les changements distants mal formés ou incomplets arrêtent le pull au lieu d'être ignorés et de faire avancer le curseur.
+- Un test de conflit entre deux appareils couvre la mise à jour concurrente, le rejet d'une version périmée et la propagation d'un tombstone.
+
+## 5. Conditions de clôture
+
+1. Créer et vérifier une sauvegarde complète restaurable du projet Cloud, sans exposer le mot de passe ni les données privées.
+2. Appliquer la migration 006 via le chemin d'administration contrôlé, puis vérifier RLS/grants, le linter Supabase et les RPC client.
+3. Corriger/mitiger la dépendance SQLite vulnérable Windows et l'avertissement Kotlin.
+4. Relancer toute la CI sur le dernier commit.
+5. Exécuter les tests de phase 5 : installation Windows, installation Android, connexion aux comptes de test, synchronisation bidirectionnelle, hors ligne, conflit, Storage, notifications et restauration.
+6. Ne clôturer les phases 1 à 4 qu'après conservation des preuves de ces contrôles.
+
+Aucune donnée métier de production n'a été modifiée et aucune migration hébergée n'a été appliquée pendant cette vérification.
