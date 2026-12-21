@@ -1,0 +1,602 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.CompanyGuardApp
+import com.example.data.local.*
+import com.example.data.repository.DerivedReminder
+import com.example.data.repository.ServerHealthResult
+import com.example.security.SecurityManager
+import com.example.util.Formatters
+import com.example.util.LocalNotificationHelper
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+
+enum class AppRoute {
+    DASHBOARD,
+    MODULES,
+    EMPLOYEES,
+    FLEET_EQUIPMENT,
+    CONTRACTS_DOCS,
+    OPERATIONS,
+    INVENTORY,
+    INVOICES,
+    SEARCH,
+    REMINDERS,
+    TRASH,
+    SETTINGS_SYNC
+}
+
+data class TrashEntry(
+    val id: String,
+    val entityType: String,
+    val title: String,
+    val subtitle: String,
+    val deletedAt: Long
+)
+
+data class SearchResultItem(
+    val id: String,
+    val category: String,
+    val title: String,
+    val subtitle: String,
+    val targetRoute: AppRoute
+)
+
+data class PairingSession(
+    val token: String,
+    val expiresAt: Long,
+    val companyId: String
+)
+
+data class MainUiState(
+    val isBooting: Boolean = true,
+    val hasLocalAccounts: Boolean = false,
+    val currentUser: UserAccountEntity? = null,
+    val currentCompany: CompanyEntity? = null,
+    val darkTheme: Boolean = true,
+    val currentRoute: AppRoute = AppRoute.DASHBOARD,
+    val routeHistory: List<AppRoute> = emptyList(),
+    val authError: String? = null,
+    val authLoading: Boolean = false,
+    val feedbackMessage: String? = null,
+    val isTestingServer: Boolean = false,
+    val serverHealth: ServerHealthResult? = null,
+    val pairingSession: PairingSession? = null,
+    val employees: List<EmployeeEntity> = emptyList(),
+    val vehicles: List<VehicleEntity> = emptyList(),
+    val equipment: List<EquipmentEntity> = emptyList(),
+    val contracts: List<ContractEntity> = emptyList(),
+    val documents: List<DocAttachmentEntity> = emptyList(),
+    val tasks: List<TaskEntity> = emptyList(),
+    val appointments: List<AppointmentEntity> = emptyList(),
+    val stockItems: List<StockItemEntity> = emptyList(),
+    val stockMovements: List<StockMovementEntity> = emptyList(),
+    val invoices: List<InvoiceEntity> = emptyList(),
+    val reminders: List<DerivedReminder> = emptyList(),
+    val trash: List<TrashEntry> = emptyList(),
+    val devices: List<ConnectedDeviceEntity> = emptyList(),
+    val outbox: List<SyncOutboxEntity> = emptyList(),
+    val conflicts: List<SyncConflictEntity> = emptyList(),
+    val auditLogs: List<AuditLogEntity> = emptyList(),
+    val backups: List<BackupRecordEntity> = emptyList()
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val repo = (application as CompanyGuardApp).repository
+    private val prefs = application.getSharedPreferences("cg_ui_prefs", Context.MODE_PRIVATE)
+
+    private val _sessionCompanyId = MutableStateFlow<String?>(null)
+    private val _baseState = MutableStateFlow(
+        MainUiState(darkTheme = prefs.getBoolean("dark_theme", true))
+    )
+
+    val uiState: StateFlow<MainUiState> = _baseState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val hasAccounts = repo.hasAnyLocalAccount()
+            val saved = repo.restoreSavedSession()
+            if (saved != null) {
+                val user = repo.getUserById(saved.first)
+                val company = repo.getCompanyById(saved.second)
+                if (user != null && company != null) {
+                    _baseState.update {
+                        it.copy(
+                            isBooting = false,
+                            hasLocalAccounts = true,
+                            currentUser = user,
+                            currentCompany = company
+                        )
+                    }
+                    _sessionCompanyId.value = company.id
+                } else {
+                    _baseState.update { it.copy(isBooting = false, hasLocalAccounts = hasAccounts) }
+                }
+            } else {
+                _baseState.update { it.copy(isBooting = false, hasLocalAccounts = hasAccounts) }
+            }
+        }
+
+        // Souscriptions réactives Room filtrées par companyId
+        observeWorkspaceStreams()
+    }
+
+    private fun observeWorkspaceStreams() {
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeEmployees(cid) }
+                .collect { list -> _baseState.update { it.copy(employees = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeVehicles(cid) }
+                .collect { list -> _baseState.update { it.copy(vehicles = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeEquipment(cid) }
+                .collect { list -> _baseState.update { it.copy(equipment = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeContracts(cid) }
+                .collect { list -> _baseState.update { it.copy(contracts = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeDocuments(cid) }
+                .collect { list -> _baseState.update { it.copy(documents = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeTasks(cid) }
+                .collect { list -> _baseState.update { it.copy(tasks = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeAppointments(cid) }
+                .collect { list -> _baseState.update { it.copy(appointments = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeStock(cid) }
+                .collect { list -> _baseState.update { it.copy(stockItems = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeStockMovements(cid) }
+                .collect { list -> _baseState.update { it.copy(stockMovements = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeInvoices(cid) }
+                .collect { list -> _baseState.update { it.copy(invoices = list) }; recomputeReminders() }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeDevices(cid) }
+                .collect { list -> _baseState.update { it.copy(devices = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeOutbox(cid) }
+                .collect { list -> _baseState.update { it.copy(outbox = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeConflicts(cid) }
+                .collect { list -> _baseState.update { it.copy(conflicts = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeAudit(cid) }
+                .collect { list -> _baseState.update { it.copy(auditLogs = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeBackups(cid) }
+                .collect { list -> _baseState.update { it.copy(backups = list) } }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid -> repo.observeReminderStates(cid) }
+                .collect { states ->
+                    reminderStatesCache = states.associateBy { it.id }
+                    recomputeReminders()
+                }
+        }
+        viewModelScope.launch {
+            _sessionCompanyId.filterNotNull().flatMapLatest { cid ->
+                combine(
+                    repo.observeDeletedEmployees(cid),
+                    repo.observeDeletedVehicles(cid),
+                    repo.observeDeletedEquipment(cid),
+                    repo.observeDeletedContracts(cid),
+                    repo.observeDeletedDocuments(cid),
+                    repo.observeDeletedTasks(cid),
+                    repo.observeDeletedAppointments(cid),
+                    repo.observeDeletedStock(cid),
+                    repo.observeDeletedInvoices(cid)
+                ) { arr ->
+                    val items = mutableListOf<TrashEntry>()
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[0] as List<EmployeeEntity>).forEach { items.add(TrashEntry(it.id, "EMPLOYÉ", it.fullName, it.jobTitle, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[1] as List<VehicleEntity>).forEach { items.add(TrashEntry(it.id, "VÉHICULE", "${it.brand} ${it.model}", it.registrationNumber, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[2] as List<EquipmentEntity>).forEach { items.add(TrashEntry(it.id, "ÉQUIPEMENT", it.name, it.serialNumber, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[3] as List<ContractEntity>).forEach { items.add(TrashEntry(it.id, "CONTRAT", it.title, it.partyName, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[4] as List<DocAttachmentEntity>).forEach { items.add(TrashEntry(it.id, "DOCUMENT", it.title, it.fileName, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[5] as List<TaskEntity>).forEach { items.add(TrashEntry(it.id, "TÂCHE", it.title, it.status, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[6] as List<AppointmentEntity>).forEach { items.add(TrashEntry(it.id, "RENDEZ-VOUS", it.title, it.location, it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[7] as List<StockItemEntity>).forEach { items.add(TrashEntry(it.id, "STOCK", it.name, "${it.quantity} ${it.unit}", it.deletedAt ?: 0L)) }
+                    @Suppress("UNCHECKED_CAST")
+                    (arr[8] as List<InvoiceEntity>).forEach { items.add(TrashEntry(it.id, "FACTURE", it.invoiceNumber, it.customerName, it.deletedAt ?: 0L)) }
+                    items.sortedByDescending { it.deletedAt }
+                }
+            }.collect { trash -> _baseState.update { it.copy(trash = trash) } }
+        }
+    }
+
+    private var reminderStatesCache: Map<String, ReminderStateEntity> = emptyMap()
+
+    private fun recomputeReminders() {
+        val s = _baseState.value
+        val now = System.currentTimeMillis()
+        val list = mutableListOf<DerivedReminder>()
+
+        fun addIfSoon(id: String, title: String, subtitle: String, category: String, dueAt: Long?, urgentDays: Long = 7L, warnDays: Long = 30L) {
+            val days = Formatters.daysUntil(dueAt) ?: return
+            if (days > warnDays) return
+            val state = reminderStatesCache[id]
+            val snoozed = state?.snoozedUntilAt != null && state.snoozedUntilAt > now
+            val sev = when {
+                days <= urgentDays -> "URGENT"
+                else -> "ATTENTION"
+            }
+            list.add(DerivedReminder(id, title, subtitle, category, dueAt, sev, state?.isRead == true, snoozed))
+        }
+
+        s.contracts.forEach { addIfSoon("contract:${it.id}", "Contrat : ${it.title}", it.partyName, "CONTRAT", it.endDateAt) }
+        s.vehicles.forEach {
+            addIfSoon("veh_ins:${it.id}", "Assurance : ${it.brand} ${it.model}", it.registrationNumber, "VÉHICULE", it.insuranceExpiryAt)
+            addIfSoon("veh_ct:${it.id}", "Contrôle technique : ${it.brand} ${it.model}", it.registrationNumber, "VÉHICULE", it.inspectionExpiryAt)
+            addIfSoon("veh_mnt:${it.id}", "Maintenance : ${it.brand} ${it.model}", it.registrationNumber, "VÉHICULE", it.nextMaintenanceAt)
+        }
+        s.equipment.forEach { addIfSoon("eq_mnt:${it.id}", "Révision : ${it.name}", it.location, "ÉQUIPEMENT", it.nextMaintenanceAt) }
+        s.employees.forEach { addIfSoon("emp_doc:${it.id}", "Document employé : ${it.fullName}", it.jobTitle, "EMPLOYÉ", it.documentExpiryAt) }
+        s.tasks.filter { it.status != "TERMINÉE" }.forEach {
+            addIfSoon("task:${it.id}", "Tâche : ${it.title}", "Assignée à ${it.assigneeName.ifBlank { "non assigné" }}", "TÂCHE", it.dueDateAt, urgentDays = 2, warnDays = 10)
+        }
+        s.stockItems.filter { it.quantity <= it.minThreshold }.forEach {
+            val id = "stock:${it.id}"
+            val state = reminderStatesCache[id]
+            val snoozed = state?.snoozedUntilAt != null && state.snoozedUntilAt > now
+            list.add(
+                DerivedReminder(
+                    id = id,
+                    title = "Stock bas : ${it.name}",
+                    subtitle = "${it.quantity} ${it.unit} restant(s) (seuil ${it.minThreshold})",
+                    category = "STOCK",
+                    dueAt = null,
+                    severity = if (it.quantity <= 0) "URGENT" else "ATTENTION",
+                    isRead = state?.isRead == true,
+                    isSnoozed = snoozed
+                )
+            )
+        }
+        val sorted = list.sortedWith(
+            compareBy<DerivedReminder> { it.isSnoozed }
+                .thenBy { it.isRead }
+                .thenBy { if (it.severity == "URGENT") 0 else 1 }
+                .thenBy { it.dueAt ?: 0L }
+        )
+        _baseState.update { it.copy(reminders = sorted) }
+    }
+
+    // Navigation & backstack
+    fun navigateTo(route: AppRoute, pushHistory: Boolean = true) {
+        val current = _baseState.value.currentRoute
+        if (current == route) return
+        val topTabs = setOf(AppRoute.DASHBOARD, AppRoute.MODULES, AppRoute.OPERATIONS, AppRoute.SETTINGS_SYNC)
+        val newHistory = if (!pushHistory || route in topTabs) emptyList() else _baseState.value.routeHistory + current
+        _baseState.update { it.copy(currentRoute = route, routeHistory = newHistory) }
+    }
+
+    fun navigateBack(): Boolean {
+        val hist = _baseState.value.routeHistory
+        return if (hist.isNotEmpty()) {
+            val prev = hist.last()
+            _baseState.update { it.copy(currentRoute = prev, routeHistory = hist.dropLast(1)) }
+            true
+        } else if (_baseState.value.currentRoute != AppRoute.DASHBOARD) {
+            _baseState.update { it.copy(currentRoute = AppRoute.DASHBOARD) }
+            true
+        } else false
+    }
+
+    fun clearFeedback() = _baseState.update { it.copy(feedbackMessage = null) }
+    fun clearAuthError() = _baseState.update { it.copy(authError = null) }
+    private fun notify(msg: String) = _baseState.update { it.copy(feedbackMessage = msg) }
+
+    fun toggleDarkTheme(dark: Boolean) {
+        prefs.edit().putBoolean("dark_theme", dark).apply()
+        _baseState.update { it.copy(darkTheme = dark) }
+    }
+
+    // Auth
+    fun registerWorkspace(
+        companyName: String,
+        sector: String,
+        ownerName: String,
+        email: String,
+        password: String,
+        currency: String,
+        loadStarterData: Boolean
+    ) {
+        viewModelScope.launch {
+            _baseState.update { it.copy(authLoading = true, authError = null) }
+            val result = repo.registerOwnerWorkspace(companyName, sector, ownerName, email, password, currency, loadStarterData)
+            result.onSuccess { (user, company) ->
+                _baseState.update {
+                    it.copy(
+                        authLoading = false,
+                        hasLocalAccounts = true,
+                        currentUser = user,
+                        currentCompany = company,
+                        currentRoute = AppRoute.DASHBOARD,
+                        routeHistory = emptyList(),
+                        feedbackMessage = "Espace « ${company.name} » créé en mode hors ligne."
+                    )
+                }
+                _sessionCompanyId.value = company.id
+            }.onFailure { err ->
+                _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Erreur lors de la création.") }
+            }
+        }
+    }
+
+    fun login(email: String, password: String) {
+        viewModelScope.launch {
+            _baseState.update { it.copy(authLoading = true, authError = null) }
+            val result = repo.login(email, password)
+            result.onSuccess { (user, company) ->
+                _baseState.update {
+                    it.copy(
+                        authLoading = false,
+                        currentUser = user,
+                        currentCompany = company,
+                        currentRoute = AppRoute.DASHBOARD,
+                        routeHistory = emptyList(),
+                        feedbackMessage = "Bienvenue, ${user.fullName}."
+                    )
+                }
+                _sessionCompanyId.value = company.id
+            }.onFailure { err ->
+                _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Échec de connexion.") }
+            }
+        }
+    }
+
+    fun logout() {
+        repo.logout()
+        _sessionCompanyId.value = null
+        _baseState.update {
+            MainUiState(
+                isBooting = false,
+                hasLocalAccounts = true,
+                darkTheme = it.darkTheme
+            )
+        }
+    }
+
+    private fun actorName(): String = _baseState.value.currentUser?.fullName ?: "Système"
+    private fun companyId(): String? = _baseState.value.currentCompany?.id
+
+    // CRUD
+    fun saveEmployee(entity: EmployeeEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveEmployee(entity, actorName(), isNew)
+        notify(if (isNew) "Employé ajouté." else "Employé mis à jour.")
+    }
+
+    fun saveVehicle(entity: VehicleEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveVehicle(entity, actorName(), isNew)
+        notify(if (isNew) "Véhicule enregistré." else "Véhicule mis à jour.")
+    }
+
+    fun saveEquipment(entity: EquipmentEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveEquipment(entity, actorName(), isNew)
+        notify(if (isNew) "Équipement ajouté." else "Équipement mis à jour.")
+    }
+
+    fun saveContract(entity: ContractEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveContract(entity, actorName(), isNew)
+        notify(if (isNew) "Contrat créé." else "Contrat mis à jour.")
+    }
+
+    fun importDocument(title: String, category: String, linkedType: String, linkedName: String, uri: Uri) =
+        viewModelScope.launch {
+            val cid = companyId() ?: return@launch
+            repo.importDocumentFromUri(cid, actorName(), title, category, linkedType, linkedName, uri)
+                .onSuccess { notify("Document importé et vérifié (${it.fileType}).") }
+                .onFailure { notify(it.message ?: "Échec de l'import.") }
+        }
+
+    fun saveTask(entity: TaskEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveTask(entity, actorName(), isNew)
+        notify(if (isNew) "Tâche ajoutée." else "Tâche mise à jour.")
+    }
+
+    fun saveAppointment(entity: AppointmentEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveAppointment(entity, actorName(), isNew)
+        notify(if (isNew) "Rendez-vous planifié." else "Rendez-vous mis à jour.")
+    }
+
+    fun saveStockItem(entity: StockItemEntity, isNew: Boolean) = viewModelScope.launch {
+        repo.saveStockItem(entity, actorName(), isNew)
+        notify(if (isNew) "Article ajouté au stock." else "Article mis à jour.")
+    }
+
+    fun recordStockMovement(itemId: String, type: String, qty: Double, reason: String) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.recordStockMovement(cid, actorName(), itemId, type, qty, reason)
+            .onSuccess { notify("Mouvement $type enregistré (nouveau stock : ${it.quantity} ${it.unit}).") }
+            .onFailure { notify(it.message ?: "Mouvement refusé.") }
+    }
+
+    fun createOrUpdateInvoice(
+        existing: InvoiceEntity?,
+        customerName: String,
+        itemsSummary: String,
+        subtotalHt: Double,
+        discountPercent: Double,
+        vatRate: Double,
+        status: String,
+        dueDateAt: Long?
+    ) = viewModelScope.launch {
+        val company = _baseState.value.currentCompany ?: return@launch
+        val num = existing?.invoiceNumber ?: repo.nextInvoiceNumber(company.id)
+        val totals = Formatters.calculateInvoiceTotals(
+            listOf(java.math.BigDecimal.ONE to java.math.BigDecimal.valueOf(subtotalHt)),
+            java.math.BigDecimal.valueOf(discountPercent),
+            java.math.BigDecimal.valueOf(vatRate)
+        )
+        val entity = InvoiceEntity(
+            id = existing?.id ?: Formatters.newUuid(),
+            companyId = company.id,
+            invoiceNumber = num,
+            customerName = customerName.trim(),
+            itemsSummary = itemsSummary.trim(),
+            subtotalHt = totals.taxableHt.toDouble(),
+            discountPercent = discountPercent,
+            vatRatePercent = vatRate,
+            vatAmount = totals.vatAmount.toDouble(),
+            totalTtc = totals.totalTtc.toDouble(),
+            currency = company.currency,
+            status = status,
+            issueDateAt = existing?.issueDateAt ?: System.currentTimeMillis(),
+            dueDateAt = dueDateAt,
+            paidAt = if (status == "PAYÉE") (existing?.paidAt ?: System.currentTimeMillis()) else null,
+            version = existing?.version ?: 1
+        )
+        repo.saveInvoice(entity, actorName(), existing == null)
+        notify(if (existing == null) "Facture $num créée." else "Facture $num mise à jour.")
+    }
+
+    fun exportInvoicePdf(invoice: InvoiceEntity) = viewModelScope.launch {
+        val company = _baseState.value.currentCompany ?: return@launch
+        repo.exportInvoicePdf(invoice, company)
+            .onSuccess { notify("PDF généré : ${it.name}") }
+            .onFailure { notify("Erreur PDF : ${it.message}") }
+    }
+
+    fun moveToTrash(entityType: String, entityId: String, label: String) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.moveToTrash(cid, actorName(), entityType, entityId, label)
+        notify("Déplacé vers la corbeille.")
+    }
+
+    fun restoreFromTrash(entry: TrashEntry) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.restoreFromTrash(cid, actorName(), entry.entityType, entry.id, entry.title)
+        notify("« ${entry.title} » restauré.")
+    }
+
+    fun permanentlyDelete(entry: TrashEntry) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.permanentlyDelete(cid, actorName(), entry.entityType, entry.id, entry.title)
+        notify("Suppression définitive effectuée.")
+    }
+
+    fun markReminderRead(id: String) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.markReminderRead(cid, id, true)
+    }
+
+    fun snoozeReminder(id: String) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.snoozeReminder(cid, id, 24)
+        notify("Rappel reporté de 24 h.")
+    }
+
+    fun sendLocalNotificationTest(reminder: DerivedReminder) {
+        val ok = LocalNotificationHelper.showReminder(
+            getApplication(),
+            reminder.id.hashCode(),
+            reminder.title,
+            reminder.subtitle
+        )
+        notify(if (ok) "Notification locale envoyée." else "Autorisez les notifications dans les réglages Android.")
+    }
+
+    fun updateCompanyPreferences(currency: String, defaultVat: Double, serverUrl: String) = viewModelScope.launch {
+        val company = _baseState.value.currentCompany ?: return@launch
+        val updated = company.copy(currency = currency, defaultVatRate = defaultVat, serverUrl = serverUrl.trim())
+        repo.updateCompanySettings(updated, actorName())
+        _baseState.update { it.copy(currentCompany = updated, feedbackMessage = "Paramètres enregistrés.") }
+    }
+
+    fun testServerConnection(url: String) = viewModelScope.launch {
+        _baseState.update { it.copy(isTestingServer = true, serverHealth = null) }
+        val res = repo.testServerHealth(url)
+        _baseState.update { it.copy(isTestingServer = false, serverHealth = res) }
+    }
+
+    fun generatePairingSession() {
+        val cid = companyId() ?: return
+        val (token, expiresAt) = SecurityManager.generateOneTimePairingToken()
+        _baseState.update { it.copy(pairingSession = PairingSession(token, expiresAt, cid)) }
+        notify("Jeton d'appairage unique généré (expire dans 5 min).")
+    }
+
+    fun toggleDeviceApproval(deviceId: String, approve: Boolean) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.revokeOrApproveDevice(cid, actorName(), deviceId, approve)
+        notify(if (approve) "Appareil approuvé." else "Appareil révoqué.")
+    }
+
+    fun resolveConflict(conflict: SyncConflictEntity, choice: String) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.resolveConflict(cid, actorName(), conflict, choice)
+        notify("Conflit résolu : $choice.")
+    }
+
+    fun createBackup() = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.createEncryptedBackup(cid, actorName())
+            .onSuccess { notify("Sauvegarde créée (${it.recordCount} élém., SHA-256 vérifié).") }
+            .onFailure { notify("Erreur de sauvegarde : ${it.message}") }
+    }
+
+    fun verifyBackup(record: BackupRecordEntity) = viewModelScope.launch {
+        val valid = repo.verifyBackupIntegrity(record)
+        notify(if (valid) "Intégrité SHA-256 confirmée." else "ALERTE : empreinte SHA-256 invalide !")
+    }
+
+    fun exportCsv() = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        repo.exportSummaryCsv(cid)
+            .onSuccess { notify("Export CSV enregistré : ${it.name}") }
+            .onFailure { notify("Erreur export CSV : ${it.message}") }
+    }
+
+    fun globalSearch(query: String): List<SearchResultItem> {
+        val q = query.trim().lowercase()
+        val s = _baseState.value
+        val results = mutableListOf<SearchResultItem>()
+        if (q.isEmpty()) return results
+
+        s.employees.filter { it.fullName.lowercase().contains(q) || it.jobTitle.lowercase().contains(q) || it.department.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Employés", it.fullName, "${it.jobTitle} • ${it.department}", AppRoute.EMPLOYEES)) }
+        s.vehicles.filter { it.brand.lowercase().contains(q) || it.model.lowercase().contains(q) || it.registrationNumber.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Flotte", "${it.brand} ${it.model}", it.registrationNumber, AppRoute.FLEET_EQUIPMENT)) }
+        s.equipment.filter { it.name.lowercase().contains(q) || it.serialNumber.lowercase().contains(q) || it.category.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Équipements", it.name, "${it.category} • ${it.serialNumber}", AppRoute.FLEET_EQUIPMENT)) }
+        s.contracts.filter { it.title.lowercase().contains(q) || it.partyName.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Contrats", it.title, "${it.contractType} • ${it.partyName}", AppRoute.CONTRACTS_DOCS)) }
+        s.documents.filter { it.title.lowercase().contains(q) || it.fileName.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Documents", it.title, "${it.fileType} • ${it.category}", AppRoute.CONTRACTS_DOCS)) }
+        s.tasks.filter { it.title.lowercase().contains(q) || it.assigneeName.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Tâches", it.title, "${it.priority} • ${it.status}", AppRoute.OPERATIONS)) }
+        s.stockItems.filter { it.name.lowercase().contains(q) || it.sku.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Stock", it.name, "${it.quantity} ${it.unit} • ${it.location}", AppRoute.INVENTORY)) }
+        s.invoices.filter { it.invoiceNumber.lowercase().contains(q) || it.customerName.lowercase().contains(q) }
+            .forEach { results.add(SearchResultItem(it.id, "Factures", it.invoiceNumber, "${it.customerName} • ${Formatters.formatCurrency(it.totalTtc, it.currency)}", AppRoute.INVOICES)) }
+        return results
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "COMPANY GUARD",
+  "description": "Système professionnel de gestion d'entreprise hors ligne — employés, flotte, équipements, contrats, documents, tâches, stock et facturation (DZD).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

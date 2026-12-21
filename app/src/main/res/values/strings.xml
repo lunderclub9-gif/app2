@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">COMPANY GUARD</string>
+    <string name="app_tagline">Gestion d\'entreprise hors ligne &amp; sécurisée</string>
+    <string name="cd_app_logo">Logo COMPANY GUARD</string>
+    <string name="cd_hero_banner">Bannière Bleu Gardien</string>
+    <string name="cd_empty_state">Aucun élément</string>
+    <string name="cd_back">Retour</string>
+    <string name="cd_search">Rechercher</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="cd_add">Ajouter</string>
+    <string name="cd_close">Fermer</string>
+    <string name="cd_sync">Synchroniser</string>
+    <string name="cd_more_options">Plus d\'options</string>
+    <string name="cd_toggle_password">Afficher ou masquer le mot de passe</string>
+    <string name="cd_delete">Mettre à la corbeille</string>
+    <string name="cd_restore">Restaurer</string>
+    <string name="cd_edit">Modifier</string>
+    <string name="status_local_only">Mode local</string>
+    <string name="status_offline_pending">Hors ligne • en attente</string>
+    <string name="status_synced">Synchronisé</string>
+    <string name="status_sync_error">Erreur de sync</string>
+    <string name="notif_channel_name">Rappels COMPANY GUARD</string>
+    <string name="notif_channel_desc">Échéances contrats, maintenance flotte, stock bas et rendez-vous</string>
+</resources>
