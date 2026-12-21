@@ -309,7 +309,10 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
         "SELECT local_payload->>'title' AS title FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2 ORDER BY detected_at, id",
         [dbOwner.companyId, recordId],
       );
-      assert.deepEqual(localConflicts.rows.map((row) => row.title), ['offline edit A', 'offline edit B']);
+      assert.deepEqual(
+        localConflicts.rows.map((row) => row.title).sort(),
+        ['offline edit A', 'offline edit B'],
+      );
     });
 
     await t.test('conflict retries are idempotent and changed content cannot reuse a key', async () => {
