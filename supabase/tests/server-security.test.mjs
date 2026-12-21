@@ -147,6 +147,82 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
     await baseline.close();
   }
 
+  const upgradeCtx = await createTestDb({ migrationLimit: 9 });
+  try {
+    await t.test('migration 010 upgrades populated 001-009 schema without losing records, conflicts or devices', async () => {
+      const dbOwner = await owner(upgradeCtx.testDb, 'ExistingData');
+      const pc = await register(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, 'Existing PC');
+      const phone = await register(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, 'Existing Phone', 'ANDROID');
+      const recordId = uid();
+
+      const created = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
+        operation(recordId, 'CREATE', 0, { title: 'existing record v1' }),
+      ]);
+      assert.equal(created[0].status, 'APPLIED');
+      const updated = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
+        operation(recordId, 'UPDATE', 1, { title: 'existing record v2' }),
+      ]);
+      assert.equal(updated[0].status, 'APPLIED');
+      const conflict = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, phone.device_id, [
+        operation(recordId, 'UPDATE', 1, { title: 'recoverable legacy edit' }),
+      ]);
+      assert.equal(conflict[0].status, 'CONFLICT');
+
+      const before = await upgradeCtx.db.query(
+        'SELECT version, payload_json->>\\'title\\' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3',
+        [dbOwner.companyId, 'TASK', recordId],
+      );
+      assert.equal(Number(before.rows[0].version), 2);
+      assert.equal(before.rows[0].title, 'existing record v2');
+
+      const migration010 = upgradeCtx.migrations.find((migration) =>
+        migration.name === '20261221001000_sync_security_and_conflict_safety.sql'
+      );
+      assert.ok(migration010, 'migration 010 is present');
+      await upgradeCtx.db.exec(migration010.sql);
+
+      const preservedRecord = await upgradeCtx.db.query(
+        'SELECT version, payload_json->>\\'title\\' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3',
+        [dbOwner.companyId, 'TASK', recordId],
+      );
+      assert.equal(Number(preservedRecord.rows[0].version), 2);
+      assert.equal(preservedRecord.rows[0].title, 'existing record v2');
+
+      const preservedDevice = await upgradeCtx.db.query(
+        'SELECT approval_status, is_revoked FROM public.connected_devices WHERE id=$1',
+        [pc.device_id],
+      );
+      assert.equal(preservedDevice.rows[0].approval_status, 'APPROUVÉ');
+      assert.equal(preservedDevice.rows[0].is_revoked, false);
+
+      const preservedConflict = await upgradeCtx.db.query(
+        'SELECT operation, resolved FROM public.sync_conflicts WHERE company_id=$1 AND entity_id=$2',
+        [dbOwner.companyId, recordId],
+      );
+      assert.equal(preservedConflict.rows[0].operation, 'UPDATE');
+      assert.equal(preservedConflict.rows[0].resolved, false);
+
+      const legacyOperations = await upgradeCtx.db.query(
+        "SELECT count(*)::int AS count FROM public.sync_operations WHERE company_id=$1 AND request_hash=''",
+        [dbOwner.companyId],
+      );
+      assert.ok(legacyOperations.rows[0].count >= 3, 'legacy operation rows remain present with the safe empty-hash marker');
+
+      const newWrite = await push(upgradeCtx.testDb, dbOwner.user, dbOwner.companyId, pc.device_id, [
+        operation(recordId, 'UPDATE', 2, { title: 'existing record v3 after upgrade' }),
+      ]);
+      assert.equal(newWrite[0].status, 'APPLIED');
+      const after = await upgradeCtx.db.query(
+        'SELECT version, payload_json->>\\'title\\' AS title FROM public.business_records WHERE company_id=$1 AND entity_type=$2 AND id=$3',
+        [dbOwner.companyId, 'TASK', recordId],
+      );
+      assert.equal(Number(after.rows[0].version), 3);
+      assert.equal(after.rows[0].title, 'existing record v3 after upgrade');
+    });
+  } finally {
+    await upgradeCtx.close();
+  }
+
   const ctx = await createTestDb();
   const { db, testDb, migrations } = ctx;
   try {
