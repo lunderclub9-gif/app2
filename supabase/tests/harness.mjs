@@ -54,8 +54,13 @@ class SqlClient {
     this.onClose = onClose;
     this.closed = false;
   }
-  query(sql, params = []) { return this.client.query(sql, params); }
-  exec(sql) { return this.client.query(sql); }
+  async query(sql, params = []) {
+    const result = await this.client.query(sql, params);
+    // Preserve pg's native rowCount while supporting legacy test assertions
+    // written against the former PGlite adapter's affectedRows property.
+    return { ...result, affectedRows: result.rowCount };
+  }
+  exec(sql) { return this.query(sql); }
   async close() {
     if (this.closed) return;
     this.closed = true;
@@ -97,6 +102,29 @@ class TestDb {
   }
   asAnon(fn) { return this.asRole('anon', {}, fn); }
   asServiceRole(fn) { return this.asRole('service_role', { role: 'service_role' }, fn); }
+  async memberId(companyId, userId) {
+    const result = await this.asServiceRole((db) =>
+      db.query(
+        'SELECT id FROM public.company_members WHERE company_id = $1 AND user_id = $2',
+        [companyId, userId],
+      )
+    );
+    if (!result.rows[0]) {
+      throw new Error('Company membership not found for the requested user.');
+    }
+    return result.rows[0].id;
+  }
+
+  async asSuperuser(work) {
+    const client = new Client({ connectionString: this.connectionString });
+    await client.connect();
+    try {
+      const db = new SqlClient(client);
+      return typeof work === 'function' ? await work(db) : await db.query(work);
+    } finally {
+      await client.end();
+    }
+  }
 
   async createAuthUser(email) {
     const clean = email.trim().toLowerCase();
