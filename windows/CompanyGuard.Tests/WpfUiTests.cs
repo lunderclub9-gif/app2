@@ -121,7 +121,8 @@ public sealed class WpfUiTests
             WpfSuite.Pump();
 
             var grid = Find<DataGrid>(window, "GridEmployees");
-            Assert.Equal(2, grid.Items.Count);
+            Assert.Equal(vm.Employees.Count, grid.Items.Count);
+            Assert.Equal(1, grid.Items.Count); // Bob is seeded in the trash, Alice stays active.
             grid.SelectedIndex = 0;
             Assert.IsType<EmployeeEntity>(grid.SelectedItem);
 
@@ -131,7 +132,7 @@ public sealed class WpfUiTests
             grid.Items.SortDescriptions.Clear();
             grid.Items.SortDescriptions.Add(new System.ComponentModel.SortDescription(column.SortMemberPath, System.ComponentModel.ListSortDirection.Descending));
             WpfSuite.Pump();
-            Assert.Equal(2, grid.Items.Count);
+            Assert.Equal(1, grid.Items.Count);
 
             // Real action: "Terminer" task handler updates the selected task.
             nav.Children.OfType<Button>().First(b => (b.Tag as string) == "TASKS")
@@ -220,7 +221,9 @@ public sealed class WpfUiTests
         {
             using var host = new HostWindow();
             var picker = new DatePicker { Margin = new Thickness(8), SelectedDate = new DateTime(2026, 12, 10) };
+            var other = new TextBox { Margin = new Thickness(8) };
             host.Panel.Children.Add(picker);
+            host.Panel.Children.Add(other);
             host.Show();
             host.UpdateLayout();
             WpfSuite.Pump();
@@ -263,11 +266,10 @@ public sealed class WpfUiTests
             picker.IsDropDownOpen = false;
             picker.ApplyTemplate();
             var input = Assert.IsType<DatePickerTextBox>(picker.Template.FindName("PART_TextBox", picker));
-            var calendarButton = Assert.IsType<Button>(picker.Template.FindName("PART_Button", picker));
             input.Focus();
             WpfSuite.Pump();
             input.Text = "24/12/2026";
-            calendarButton.Focus();
+            other.Focus();
             WpfSuite.Pump();
             Assert.Equal(new DateTime(2026, 12, 24), picker.SelectedDate);
 
@@ -399,12 +401,19 @@ public sealed class WpfUiTests
 
     private static TextBox Field(Window dialog, string labelContains)
     {
-        var box = Descendants<TextBox>(dialog).FirstOrDefault(t =>
-            t.Parent is StackPanel sp && sp.Children.Count > 0 &&
-            sp.Children[0] is TextBlock label &&
-            label.Text.Contains(labelContains, StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(box);
-        return box!;
+        foreach (var box in Descendants<TextBox>(dialog))
+        {
+            if (box.Parent is not StackPanel sp) continue;
+            var index = sp.Children.IndexOf(box);
+            for (var i = Math.Max(0, index - 1); i >= 0; i--)
+            {
+                if (sp.Children[i] is not StackPanel labelRow) continue;
+                var text = string.Concat(labelRow.Children.OfType<TextBlock>().Select(t => t.Text));
+                if (text.Contains(labelContains, StringComparison.OrdinalIgnoreCase)) return box;
+                break;
+            }
+        }
+        throw new Xunit.Sdk.XunitException($"Field not found in dialog: {labelContains}");
     }
 
     private static T RunModal<T>(Window owner, Func<T> opener, Action<Window> onOpen)
