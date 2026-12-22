@@ -27,6 +27,7 @@ public sealed class WpfUiTests
     [Fact]
     public void Registration_ThemeSwitch_ModuleNavigation_AndScreenshots_WorkInBothThemes()
     {
+        Mark("Registration starts");
         WpfSuite.Run(() =>
         {
             using var env = new UiEnvironment();
@@ -74,6 +75,7 @@ public sealed class WpfUiTests
     [Fact]
     public void EveryTableFilter_FiltersRows_AndClearRestoresThem()
     {
+        Mark("Table filter test starts");
         WpfSuite.Run(() =>
         {
             using var env = new UiEnvironment();
@@ -110,6 +112,7 @@ public sealed class WpfUiTests
     [Fact]
     public void TableSelection_Sorting_AndRealRowActions_Work()
     {
+        Mark("Selection test starts");
         WpfSuite.Run(() =>
         {
             using var env = new UiEnvironment();
@@ -161,6 +164,7 @@ public sealed class WpfUiTests
     [Fact]
     public void ComboBox_Dropdown_EditableAndSelection_UseThemeBrushes()
     {
+        Mark("ComboBox test starts");
         WpfSuite.Run(() =>
         {
             using var host = new HostWindow();
@@ -217,6 +221,7 @@ public sealed class WpfUiTests
     [Fact]
     public void DatePicker_PopupParts_CalendarNavigation_Selection_AndKeyboardEntry_WorkInBothThemes()
     {
+        Mark("DatePicker test starts");
         WpfSuite.Run(() =>
         {
             using var host = new HostWindow();
@@ -280,6 +285,7 @@ public sealed class WpfUiTests
     [Fact]
     public void RepresentativeForms_Validate_SaveAndCancel()
     {
+        Mark("Forms test starts");
         WpfSuite.Run(() =>
         {
             using var env = new UiEnvironment();
@@ -287,6 +293,7 @@ public sealed class WpfUiTests
             var vm = env.ViewModel;
 
             // Employee: empty required fields show an inline error, then a valid save closes the form.
+            Mark("Employee dialog");
             var employee = RunModal(window, () => FormDialogs.ShowEmployeeDialog(window, null), dlg =>
             {
                 ClickDefault(dlg);
@@ -300,12 +307,14 @@ public sealed class WpfUiTests
             Assert.Equal("Employé Auto", employee!.FullName);
 
             // Cancelling a clean form returns null.
+            Mark("Employee cancel");
             var cancelled = RunModal(window, () => FormDialogs.ShowEmployeeDialog(window, null), dlg =>
             {
                 ClickCancel(dlg);
             });
             Assert.Null(cancelled);
 
+            Mark("Vehicle dialog");
             var vehicle = RunModal(window, () => FormDialogs.ShowVehicleDialog(window, null, vm.Employees.Select(e => e.FullName)), dlg =>
             {
                 Field(dlg, "Immatriculation").Text = "99887-116-16";
@@ -316,6 +325,7 @@ public sealed class WpfUiTests
             Assert.NotNull(vehicle);
             Assert.Equal("99887-116-16", vehicle!.RegistrationNumber);
 
+            Mark("Equipment dialog");
             var equipment = RunModal(window, () => FormDialogs.ShowEquipmentDialog(window, null, vm.Employees.Select(e => e.FullName)), dlg =>
             {
                 Field(dlg, "Nom de l'équipement").Text = "Perceuse Auto";
@@ -323,6 +333,7 @@ public sealed class WpfUiTests
             });
             Assert.Equal("Perceuse Auto", equipment!.Name);
 
+            Mark("Contract dialog");
             var contract = RunModal(window, () => FormDialogs.ShowContractDialog(window, null), dlg =>
             {
                 Field(dlg, "Intitulé du contrat").Text = "Contrat Auto";
@@ -333,6 +344,7 @@ public sealed class WpfUiTests
             Assert.Equal("Contrat Auto", contract!.Title);
             Assert.Equal(150000, contract.ValueAmount);
 
+            Mark("Task dialog");
             var task = RunModal(window, () => FormDialogs.ShowTaskDialog(window, null, vm.Employees.Select(e => e.FullName)), dlg =>
             {
                 Field(dlg, "Titre de la tâche").Text = "Tâche Auto";
@@ -340,6 +352,7 @@ public sealed class WpfUiTests
             });
             Assert.Equal("Tâche Auto", task!.Title);
 
+            Mark("Appointment dialog");
             var appointment = RunModal(window, () => FormDialogs.ShowAppointmentDialog(window, null, vm.Employees.Select(e => e.FullName), ""), dlg =>
             {
                 Field(dlg, "Objet du rendez-vous").Text = "RDV Auto";
@@ -347,6 +360,7 @@ public sealed class WpfUiTests
             });
             Assert.Equal("RDV Auto", appointment!.Title);
 
+            Mark("Stock dialog");
             var stock = RunModal(window, () => FormDialogs.ShowStockItemDialog(window, null), dlg =>
             {
                 Field(dlg, "Désignation").Text = "Article Auto";
@@ -355,6 +369,7 @@ public sealed class WpfUiTests
             Assert.Equal("Article Auto", stock!.Name);
 
             // Invoice: discount/TVA/total arithmetic is preserved (1000 HT + 19% TVA = 1190 TTC).
+            Mark("Invoice dialog");
             var invoice = RunModal(window, () =>
                 FormDialogs.ShowInvoiceDialog(window, null, 19.0, "DZD", vm.Contracts.Select(c => c.Title)), dlg =>
             {
@@ -367,6 +382,7 @@ public sealed class WpfUiTests
             Assert.True(invoice.TotalTtc > invoice.SubtotalHt);
             Assert.Equal(19, invoice.VatRatePercent);
 
+            Mark("Detail dialog");
             // Detail dialog opens and closes without editing.
             RunModal(window, () =>
             {
@@ -374,6 +390,20 @@ public sealed class WpfUiTests
                 return true;
             }, dlg => ClickCancel(dlg));
         });
+    }
+
+    private static void Mark(string step)
+    {
+        try
+        {
+            var path = Environment.GetEnvironmentVariable("COMPANYGUARD_UI_PROGRESS");
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.AppendAllText(path, step + Environment.NewLine);
+            }
+        }
+        catch { }
     }
 
     private static void SendKey(UIElement target, Key key)
