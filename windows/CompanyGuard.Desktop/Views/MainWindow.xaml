@@ -193,10 +193,17 @@
         </Style>
 
         <Style x:Key="SectionLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontSize" Value="9.5"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Foreground" Value="{DynamicResource SidebarTextMuted}"/>
-            <Setter Property="Margin" Value="16,12,8,4"/>
+            <Setter Property="Opacity" Value="0.7"/>
+            <Setter Property="Margin" Value="18,16,8,4"/>
+        </Style>
+
+        <Style x:Key="SidebarNavBtn" TargetType="Button" BasedOn="{StaticResource NavBtn}">
+            <Setter Property="Margin" Value="10,2"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
 
         <Style TargetType="DataGrid">
@@ -276,33 +283,72 @@
     <Grid>
         <!-- ===== ÉCRAN AUTHENTIFICATION ===== -->
         <Grid x:Name="AuthPanel" Visibility="Visible" Background="{DynamicResource BgPrimary}">
-            <Border Style="{StaticResource CardBorder}" Width="450" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">
-                <StackPanel>
-                    <Border Background="{DynamicResource AccentBlueContainer}" CornerRadius="10" Width="48" Height="48" HorizontalAlignment="Center" Margin="0,0,0,12">
-                        <TextBlock Text="REV" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border Style="{StaticResource CardBorder}" Width="840" MaxWidth="96%" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="310"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Panneau identité Ruby Command -->
+                    <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" CornerRadius="14,0,0,14" Padding="30,32,28,28">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Bottom">
+                                <Border Height="1" Background="{DynamicResource SidebarHover}" Margin="0,0,0,16"/>
+                                <TextBlock Text="Stockage local chiffré" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SidebarText}" Margin="0,0,0,6"/>
+                                <TextBlock Text="Travail hors ligne, synchronisation automatique au retour du réseau." FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <TextBlock Text="Multi-appareils" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SidebarText}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Windows et Android partagent le même espace entreprise." FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <Border Background="{DynamicResource AccentBlue}" CornerRadius="10" Width="48" Height="48" HorizontalAlignment="Left" Margin="0,0,0,18">
+                                    <TextBlock Text="REV" FontSize="17" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="REVÊTEMENT" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource SidebarText}"/>
+                                <TextBlock Text="PEINTURE • DÉCORATION • PROTECTION" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SidebarTextMuted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                <Border Height="1" Background="{DynamicResource SidebarHover}" Margin="0,20,0,16"/>
+                                <TextBlock Text="Votre activité, vos équipes et vos échéances dans un seul espace de travail." FontSize="12.5" Foreground="{DynamicResource SidebarTextMuted}" TextWrapping="Wrap" LineHeight="19"/>
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
-                    <TextBlock Text="REVÊTEMENT" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                    <TextBlock Text="PEINTURE • DÉCORATION • PROTECTION" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,22"/>
 
-                    <StackPanel x:Name="RegisterExtraFields">
-                        <TextBlock Text="Nom de l'entreprise" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                        <TextBox x:Name="TxtCompanyName" Style="{StaticResource FieldBox}"/>
-                        <TextBlock Text="Nom complet du propriétaire" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                        <TextBox x:Name="TxtOwnerName" Style="{StaticResource FieldBox}"/>
+                    <!-- Formulaire de connexion -->
+                    <StackPanel Grid.Column="1" Margin="34,30,34,28">
+                        <TextBlock Text="ACCÈS SÉCURISÉ" Style="{StaticResource Eyebrow}"/>
+                        <TextBlock x:Name="TxtAuthHeading" Text="Créer votre espace" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,3"/>
+                        <TextBlock Text="Connexion au compte serveur REVÊTEMENT. La première connexion exige Internet ; l'accès hors ligne reste possible ensuite." Style="{StaticResource PageSubtitle}" Margin="0,0,0,18"/>
+
+                        <StackPanel x:Name="RegisterExtraFields">
+                            <TextBlock Text="NOM DE L'ENTREPRISE" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="TxtCompanyName" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
+                            <TextBlock Text="NOM COMPLET DU PROPRIÉTAIRE" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="TxtOwnerName" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
+                        </StackPanel>
+
+                        <TextBlock Text="ADRESSE E-MAIL" Style="{StaticResource SettingLabel}"/>
+                        <TextBox x:Name="TxtAuthEmail" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
+                        <TextBlock Text="MOT DE PASSE (8 CARACTÈRES MINIMUM)" Style="{StaticResource SettingLabel}"/>
+                        <PasswordBox x:Name="PwdAuth" Margin="0,0,0,12"/>
+
+                        <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                        <Border Background="{DynamicResource AccentDangerContainer}" CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=TxtAuthError}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold"/>
+                        </Border>
+
+                        <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="44" Click="OnAuthSubmit_Click"/>
+                        <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte (local ou cloud)" Style="{StaticResource GhostButton}" Margin="0,12,0,0" Click="OnToggleAuthMode_Click"/>
+                        <Button x:Name="BtnRecoverPassword" Content="Mot de passe oublié ?" Style="{StaticResource GhostButton}" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,0" Command="{Binding RecoverPasswordCommand}"/>
                     </StackPanel>
-
-                    <TextBlock Text="Adresse e-mail" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                    <TextBox x:Name="TxtAuthEmail" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Text="Mot de passe (8 caractères minimum)" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                    <PasswordBox x:Name="PwdAuth" Padding="9,7" Margin="0,2,0,10" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
-
-                    <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12" FontWeight="SemiBold"/>
-
-                    <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="42" Click="OnAuthSubmit_Click"/>
-                    <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte (local ou cloud)" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource AccentBlue}" Margin="0,12,0,0" Cursor="Hand" Click="OnToggleAuthMode_Click"/>
-                    <Button x:Name="BtnRecoverPassword" Content="Mot de passe oublié ?" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" Cursor="Hand" Command="{Binding RecoverPasswordCommand}"/>
-                </StackPanel>
+                </Grid>
             </Border>
         </Grid>
 
@@ -316,59 +362,59 @@
             <!-- Barre latérale REVÊTEMENT -->
             <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Margin="16,18,16,10">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="7" Width="28" Height="28" Margin="0,0,10,0">
-                                <TextBlock Text="REV" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <StackPanel DockPanel.Dock="Top" Margin="18,20,16,12">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="9" Width="34" Height="34" Margin="0,0,11,0">
+                                <TextBlock Text="REV" FontSize="11.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="REVÊTEMENT" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource SidebarText}"/>
-                                <TextBlock Text="{Binding CurrentCompany.Name}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="165"/>
+                                <TextBlock Text="{Binding CurrentCompany.Name}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="150"/>
                             </StackPanel>
                         </StackPanel>
-                        <Border Background="{DynamicResource AccentSuccessContainer}" CornerRadius="6" Padding="8,4" HorizontalAlignment="Left">
-                            <TextBlock Text="{Binding WorkspaceBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                        <Border Background="{DynamicResource AccentBlue}" CornerRadius="6" Padding="9,4" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding WorkspaceBadge}" FontSize="9.5" FontWeight="Bold" Foreground="White"/>
                         </Border>
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Bottom" Margin="12,8,12,14">
-                        <Border Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderFine}" BorderThickness="1" CornerRadius="8" Padding="6" Margin="0,0,0,8">
+                        <Border Background="{DynamicResource SidebarHover}" CornerRadius="10" Padding="8,8,8,6" Margin="0,0,0,10">
                             <StackPanel>
-                                <TextBlock Text="THÈME" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,4"/>
+                                <TextBlock Text="THÈME" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource SidebarTextMuted}" Opacity="0.75" Margin="4,0,0,5"/>
                                 <UniformGrid Columns="3">
-                                    <RadioButton Content="Clair" IsChecked="{Binding IsThemeLight}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
-                                    <RadioButton Content="Sombre" IsChecked="{Binding IsThemeDark}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
-                                    <RadioButton Content="Auto" IsChecked="{Binding IsThemeSystem}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
+                                    <RadioButton Content="Clair" IsChecked="{Binding IsThemeLight}" FontSize="11" Foreground="{DynamicResource SidebarText}" GroupName="SidebarTheme" Margin="2,2"/>
+                                    <RadioButton Content="Sombre" IsChecked="{Binding IsThemeDark}" FontSize="11" Foreground="{DynamicResource SidebarText}" GroupName="SidebarTheme" Margin="2,2"/>
+                                    <RadioButton Content="Auto" IsChecked="{Binding IsThemeSystem}" FontSize="11" Foreground="{DynamicResource SidebarText}" GroupName="SidebarTheme" Margin="2,2"/>
                                 </UniformGrid>
                             </StackPanel>
                         </Border>
-                        <Button Content="Verrouiller / Déconnexion" Style="{StaticResource NavBtn}" Foreground="{DynamicResource AccentDanger}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click" Margin="0"/>
+                        <Button Content="Verrouiller / Déconnexion" Style="{StaticResource SidebarNavBtn}" Foreground="{DynamicResource SidebarTextMuted}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click" Margin="0"/>
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="SidebarNav">
+                        <StackPanel x:Name="SidebarNav" Margin="0,4,0,10">
                             <TextBlock Text="VUE GLOBALE" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Tableau de bord" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="DASHBOARD"/>
-                            <Button Content="Recherche globale" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SEARCH"/>
+                            <Button Content="Tableau de bord" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="DASHBOARD"/>
+                            <Button Content="Recherche globale" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="SEARCH"/>
 
                             <TextBlock Text="RESSOURCES" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Employés" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="EMPLOYEES"/>
-                            <Button Content="Véhicules" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="VEHICLES"/>
-                            <Button Content="Équipements" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="EQUIPMENT"/>
-                            <Button Content="Contrats" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="CONTRACTS"/>
-                            <Button Content="Documents" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="DOCUMENTS"/>
+                            <Button Content="Employés" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="EMPLOYEES"/>
+                            <Button Content="Véhicules" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="VEHICLES"/>
+                            <Button Content="Équipements" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="EQUIPMENT"/>
+                            <Button Content="Contrats" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="CONTRACTS"/>
+                            <Button Content="Documents" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="DOCUMENTS"/>
 
                             <TextBlock Text="OPÉRATIONS &amp; FINANCE" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Tâches" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="TASKS"/>
-                            <Button Content="Agenda / RDV" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="APPOINTMENTS"/>
-                            <Button Content="Rappels" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="REMINDERS"/>
-                            <Button Content="Stock &amp; Mouvements" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="INVENTORY"/>
-                            <Button Content="Factures DZD" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="INVOICES"/>
+                            <Button Content="Tâches" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="TASKS"/>
+                            <Button Content="Agenda / RDV" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="APPOINTMENTS"/>
+                            <Button Content="Rappels" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="REMINDERS"/>
+                            <Button Content="Stock &amp; Mouvements" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="INVENTORY"/>
+                            <Button Content="Factures DZD" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="INVOICES"/>
 
                             <TextBlock Text="SYSTÈME" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Corbeille" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="TRASH"/>
-                            <Button Content="Sauvegardes V3" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="BACKUPS"/>
-                            <Button Content="Paramètres &amp; Sync" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SETTINGS"/>
+                            <Button Content="Corbeille" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="TRASH"/>
+                            <Button Content="Sauvegardes V3" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="BACKUPS"/>
+                            <Button Content="Paramètres &amp; Sync" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="SETTINGS"/>
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
@@ -377,13 +423,15 @@
             <!-- Zone principale -->
             <DockPanel Grid.Column="1">
                 <!-- Barre de statut -->
-                <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,8">
+                <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,9">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <TextBlock Text="{Binding CurrentUser.FullName}" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,0,10,0"/>
-                            <TextBlock Text="{Binding CurrentUser.Role}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CurrentUser.FullName}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="6" Padding="7,2">
+                                <TextBlock Text="{Binding CurrentUser.Role}" FontSize="9.5" FontWeight="Bold" Foreground="White"/>
+                            </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource SidebarTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                 </Border>
 
@@ -498,7 +546,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Employés" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Double-cliquez sur une ligne pour consulter la fiche complète." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Double-cliquez sur une ligne pour consulter la fiche complète." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridEmployees" ItemsSource="{Binding Employees}" MouseDoubleClick="ViewEmployee_Click">
@@ -535,7 +583,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Véhicules" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Suivi du parc automobile, kilométrages et échéances." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Suivi du parc automobile, kilométrages et échéances." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridVehicles" ItemsSource="{Binding Vehicles}" MouseDoubleClick="ViewVehicle_Click">
@@ -573,7 +621,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Équipements &amp; Machines" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Inventaire matériel, état de service et maintenance." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Inventaire matériel, état de service et maintenance." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridEquipment" ItemsSource="{Binding Equipment}" MouseDoubleClick="ViewEquipment_Click">
@@ -606,7 +654,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Contrats" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Contrats clients, fournisseurs et alertes d'échéance." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Contrats clients, fournisseurs et alertes d'échéance." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridContracts" ItemsSource="{Binding Contracts}" MouseDoubleClick="ViewContract_Click">
@@ -640,7 +688,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Documents sécurisés" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Validation par octets magiques et contrôle d'intégrité SHA-256." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Validation par octets magiques et contrôle d'intégrité SHA-256." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridDocuments" ItemsSource="{Binding Documents}" MouseDoubleClick="ViewDoc_Click">
@@ -673,7 +721,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Tâches" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Affectation, priorités et suivi des échéances." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Affectation, priorités et suivi des échéances." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridTasks" ItemsSource="{Binding Tasks}" MouseDoubleClick="ViewTask_Click">
@@ -708,7 +756,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Agenda &amp; Rendez-vous" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Planification avec sélecteur de date, horaire et récurrence." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Planification avec sélecteur de date, horaire et récurrence." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridAppointments" ItemsSource="{Binding Appointments}" MouseDoubleClick="ViewAppointment_Click">
@@ -738,7 +786,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Rappels &amp; Alertes" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Échéances calculées automatiquement depuis vos modules." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Échéances calculées automatiquement depuis vos modules." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridReminders" ItemsSource="{Binding Reminders}">
@@ -765,7 +813,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Stock &amp; Mouvements" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Suivi des quantités, seuils d'alerte et historique transactionnel." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Suivi des quantités, seuils d'alerte et historique transactionnel." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridStock" ItemsSource="{Binding StockItems}" Height="290" DockPanel.Dock="Top" Margin="0,0,0,14" MouseDoubleClick="ViewStock_Click">
@@ -811,7 +859,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Facturation DZD" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Lignes dynamiques avec calcul décimal exact HT / Remise / TVA / TTC." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Lignes dynamiques avec calcul décimal exact HT / Remise / TVA / TTC." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridInvoices" ItemsSource="{Binding Invoices}" MouseDoubleClick="ViewInvoice_Click">
@@ -863,7 +911,7 @@
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Corbeille réversible" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Les éléments supprimés peuvent être restaurés avant purge définitive." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Les éléments supprimés peuvent être restaurés avant purge définitive." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridTrash" ItemsSource="{Binding Trash}">
@@ -879,7 +927,7 @@
                     <!-- SAUVEGARDES V3 -->
                     <DockPanel x:Name="ViewBackups" Visibility="Collapsed">
                         <TextBlock DockPanel.Dock="Top" Text="Sauvegardes portables chiffrées (V3)" Style="{StaticResource PageTitle}" Margin="0,0,0,4"/>
-                        <TextBlock DockPanel.Dock="Top" Text="PBKDF2-HMAC-SHA256 (210 000 itér.) + AES-256-GCM + AAD + contrôle SHA-256 (interopérable Android)." Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,0,0,12"/>
+                        <TextBlock DockPanel.Dock="Top" Text="PBKDF2-HMAC-SHA256 (210 000 itér.) + AES-256-GCM + AAD + contrôle SHA-256 (interopérable Android)." Style="{StaticResource PageSubtitle}" Margin="0,0,0,12"/>
                         <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                             <WrapPanel VerticalAlignment="Center">
                                 <TextBox x:Name="FilterBackups" Style="{StaticResource FilterBox}" ToolTip="Filtrer les archives par nom ou format..."/>

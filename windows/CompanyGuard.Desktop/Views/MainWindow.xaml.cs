@@ -122,6 +122,7 @@ public partial class MainWindow : Window
     {
         RegisterExtraFields.Visibility = _vm.IsRegisterMode ? Visibility.Visible : Visibility.Collapsed;
         BtnAuthSubmit.Content = _vm.IsRegisterMode ? "Créer mon espace" : "Se connecter";
+        TxtAuthHeading.Text = _vm.IsRegisterMode ? "Créer votre espace" : "Accéder à votre espace";
         BtnToggleAuthMode.Content = _vm.IsRegisterMode ? "J'ai déjà un compte local" : "Créer un nouvel espace entreprise";
     }
 
