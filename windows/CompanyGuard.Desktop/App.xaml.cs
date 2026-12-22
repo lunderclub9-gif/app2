@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
+using CompanyGuard.Desktop.Services;
 using Microsoft.Win32;
 
 namespace CompanyGuard.Desktop;
@@ -30,11 +31,7 @@ public partial class App : Application
 
     private Mutex? _singleInstanceMutex;
 
-    private static string PrefsPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "CompanyGuard",
-        "ui_prefs.json"
-    );
+    private static string PrefsPath => Path.Combine(AppPaths.DataRoot, "ui_prefs.json");
 
     private const string StartupRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -158,11 +155,13 @@ public partial class App : Application
         dict.Clear();
         dict.Add(new ResourceDictionary
         {
-            Source = new Uri("Themes/Controls.xaml", UriKind.Relative)
+            Source = new Uri("pack://application:,,,/CompanyGuard;component/Themes/Controls.xaml", UriKind.Absolute)
         });
         dict.Add(new ResourceDictionary
         {
-            Source = new Uri(darkTheme ? "Themes/BleuGardienDark.xaml" : "Themes/BleuGardienLight.xaml", UriKind.Relative)
+            Source = new Uri(darkTheme
+                ? "pack://application:,,,/CompanyGuard;component/Themes/BleuGardienDark.xaml"
+                : "pack://application:,,,/CompanyGuard;component/Themes/BleuGardienLight.xaml", UriKind.Absolute)
         });
     }
 
