@@ -235,14 +235,14 @@ public sealed class WpfUiTests
                 var textBox = Assert.IsType<DatePickerTextBox>(picker.Template.FindName("PART_TextBox", picker));
                 var button = Assert.IsType<Button>(picker.Template.FindName("PART_Button", picker));
                 var popup = Assert.IsType<Popup>(picker.Template.FindName("PART_Popup", picker));
-                var calendar = Assert.IsType<Calendar>(picker.Template.FindName("PART_Calendar", picker));
                 Assert.Same(textBox, popup.PlacementTarget);
 
                 picker.IsDropDownOpen = true;
                 WpfSuite.Pump();
                 Assert.True(popup.IsOpen);
-                var border = Assert.IsType<Border>(popup.Child);
-                Assert.Equal(expected, ((SolidColorBrush)border.Background).Color);
+                // WPF fills PART_Popup.Child with its internal Calendar using CalendarStyle.
+                var calendar = Assert.IsType<Calendar>(popup.Child);
+                Assert.Equal(expected, ((SolidColorBrush)calendar.Background).Color);
 
                 var initialMonth = calendar.DisplayDate.Month;
                 calendar.DisplayDate = calendar.DisplayDate.AddMonths(1);

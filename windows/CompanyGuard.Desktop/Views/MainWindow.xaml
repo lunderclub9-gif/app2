@@ -5,7 +5,7 @@
         Title="REVÊTEMENT — Gestion d'entreprise hors ligne"
         Height="800" Width="1340" MinHeight="660" MinWidth="1060"
         WindowStartupLocation="CenterScreen"
-        Icon="/Assets/CompanyGuard.ico"
+        Icon="pack://application:,,,/CompanyGuard;component/Assets/CompanyGuard.ico"
         Background="{DynamicResource BgPrimary}"
         Foreground="{DynamicResource TextPrimary}">
     <Window.Resources>
