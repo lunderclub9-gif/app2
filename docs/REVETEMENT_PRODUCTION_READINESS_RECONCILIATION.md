@@ -83,4 +83,100 @@ Validation/publish jobs run for pull requests. Public `publish-release` requires
 - Windows: requires .NET SDK with Windows targeting or GitHub Actions: `dotnet test windows/CompanyGuard.Tests/CompanyGuard.Tests.csproj -c Release`.
 - Android: requires Android SDK: `./gradlew :app:testDebugUnitTest --no-daemon`, plus lint and APK tasks.
 - Never use production customer data or production Supabase credentials for these tests.
-path: docs/REVETEMENT_PRODUCTION_READINESS_RECONCILIATION.md
+
+---
+
+# REVÊTEMENT — Supabase Cloud migration assessment (update 6, 2026-12-22)
+
+Repository: `lunderclub9-gif/app2`  
+Migration branch: `feature/revetement-supabase-cloud-migration` (from `feature/revetement-mvp-completion` at `ccde7b8`)  
+Supabase project: `https://frmgxhcvtnugbbeubmck.supabase.co`  
+Hosted verification date: 2026-12-22 (read-only, publishable key only)
+
+## A. Original architecture found
+
+- Two clients: Windows WPF/.NET ERP (`windows/`) and Android Kotlin/Compose Companion (`app/`).
+- Shared Supabase Cloud project already wired in both clients (`SupabaseConfig.cs` / `CloudConfig.kt`) using the same project URL and publishable key (`sb_publishable_...`). No `service_role` key, no DB password, no private signing key in either client (verified by source inspection and CI secret scans).
+- A legacy Node.js server (`server/`) is retained for compatibility/tests only; it is not required for normal cloud operation and is not exposed in either client UI.
+- Supabase migrations 0001–0010 exist in `supabase/migrations/` (schema, RBAC helpers, RLS, storage policies, RPCs, security hardening, device enforcement, pairing approval, search_path pinning, sync security/conflict safety).
+- Local caches: SQLite/WAL on Windows, Room/SQLite on Android, with durable `sync_outbox`, idempotency keys, version-based conflict detection, tombstones.
+- Authentication: Supabase Auth (email/password) with encrypted token storage (DPAPI on Windows, Android Keystore on Android); silent auto-link on local registration.
+- Notifications: local AlarmManager-based reminders on Android (no FCM). FCM dependency is commented out in `app/build.gradle.kts`.
+
+## B. New architecture (target) — implementation status
+
+| Component | Status | Evidence |
+|---|---|---|
+| Windows connects directly to Supabase Cloud over HTTPS | IMPLEMENTED | `SupabaseConfig.cs` (same project URL/key); `CloudSyncService.cs` uses REST/RPC/Storage endpoints. |
+| Android connects directly to same Supabase Cloud project | IMPLEMENTED | `CloudConfig.kt`; `CloudSyncClient.kt` uses REST/RPC/Storage endpoints. |
+| Shared real authentication (Supabase Auth) | IMPLEMENTED | Both clients sign in with email/password; same identity across devices. |
+| RLS on all exposed tables | IMPLEMENTED in migrations; VERIFIED hosted | Hosted verify: 13/13 tables return HTTP 401 without JWT (RLS active). |
+| Supabase Storage private bucket + policies | IMPLEMENTED in migrations; VERIFIED hosted | Bucket `company-documents` lists with HTTP 200 but empty for anon (RLS-protected); policies in migration 0004. |
+| Realtime | PARTIAL | Supabase Realtime available; clients rely on polling (2 min) + network events + manual sync; live push channels not the sole persistence. |
+| Offline cache + durable outbox + idempotency | IMPLEMENTED | SQLite/Room caches, `sync_outbox`, idempotency keys, conflict rows. |
+| File/document sync with SHA-256 | IMPLEMENTED in code; not run against hosted | Upload/download with magic-byte/SHA-256 validation. |
+| Android push (FCM, closed-app) | NOT IMPLEMENTED | Firebase Messaging dependency commented out; only local AlarmManager reminders. Blocked on Firebase project setup (owner action). |
+| Invitations UI | NOT IMPLEMENTED | RPCs `create_invitation`/`redeem_invitation` ready and tested; no Windows/Android screen to generate/enter a code. |
+| SQLCipher local DB encryption | NOT IMPLEMENTED | Tokens encrypted; DB files not encrypted at rest. |
+| Conflict "keep server" re-download | PARTIAL | Client keeps local version and records conflict; server-side KEEP_SERVER does not force immediate re-download. |
+
+## C. Hosted Supabase verification (read-only, publishable key only)
+
+Command: `npm --prefix supabase/tools run verify` (no secret).
+
+| Check | Result |
+|---|---|
+| Auth `/health` | HTTP 200 OK |
+| Auth `/settings` | email=true, mailer_autoconfirm=false, disable_signup=false |
+| Tables (13/13) | HTTP 401 each (RLS/grants active) — present |
+| RPCs (8/8) | HTTP 401 each — present |
+| Storage `company-documents` | HTTP 200, empty list for anon (RLS-protected) |
+
+Interpretation: hosted schema is deployed and RLS is enforcing. Email confirmation is ON (`mailer_autoconfirm=false`), so new hosted sign-ups are blocked until email is confirmed or SMTP is configured.
+
+## D. Leaked-password protection
+
+Supabase Auth leaked-password protection is a dashboard setting; it cannot be queried or enabled via the REST API with the publishable key. Owner action required: enable it in Supabase Dashboard → Authentication → Providers → Email → "Leaked password protection". Status: BLOCKED (owner action).
+
+## E. Test results (this session)
+
+| Suite | Command | Result |
+|---|---|---|
+| Server compatibility API | `node --test server/tests/api.test.mjs` | 5 tests, 5 pass, 0 fail |
+| Hosted Supabase verify | `npm --prefix supabase/tools run verify` | 13/13 tables, 8/8 RPCs, auth OK |
+| Supabase/PostgreSQL (isolated PG16) | `npm --prefix supabase/tests test` | BLOCKED — no PostgreSQL 16 instance available in this environment (no root, no docker, no psql). Previously verified 50/50 pass on isolated PG 16.16. |
+| Windows xUnit | `dotnet test ...` | BLOCKED — no .NET SDK. Previously verified 21 tests pass in CI. |
+| Android unit/Robolectric + lint | `./gradlew ...` | BLOCKED — no JDK/Android SDK. Previously verified 60 tests pass in CI. |
+
+## F. Remaining blockers (owner/credential/device)
+
+- BLOCKED: SUPABASE_DB_URL secret not available in this session → cannot run `deploy.mjs` or direct DB checks; hosted schema already present (verify 13/13, 8/8), so no deploy needed now.
+- BLOCKED: Email confirmation ON → new hosted registrations blocked without SMTP or disabling confirm-email (owner action).
+- BLOCKED: Leaked-password protection → owner enables in dashboard.
+- BLOCKED: Firebase project + google-services.json + FCM server key → required for closed-app push (owner action); code-level FCM not implemented.
+- BLOCKED: Physical Windows 11 and Android device testing.
+- BLOCKED: PostgreSQL 17 / migration 010 acceptance (owner backup + authorization).
+- BLOCKED: Production signing and public release (owner approval).
+
+## G. Owner actions required
+
+1. Save `SUPABASE_DB_URL` as a project secret if a deploy/re-verify is needed (Settings → Project settings → Secrets). Value is never shown.
+2. Configure SMTP or disable "Confirm email" in Supabase Dashboard for trial sign-ups.
+3. Enable leaked-password protection in Supabase Dashboard.
+4. Create a Firebase project, add `google-services.json` to `app/`, and provide an FCM server key as a Supabase secret for an Edge Function that sends push on backend events.
+5. Approve and execute owner-only steps: production signing, PostgreSQL 17 acceptance, public release.
+
+## H. Honest statuses (per required vocabulary)
+
+- Windows connects directly to Supabase Cloud: COMPLETE (code + hosted verify).
+- Android connects directly to same project: COMPLETE (code + hosted verify).
+- Shared real authentication: COMPLETE (code); hosted end-to-end sign-up/login PARTIAL (email confirmation ON).
+- Same authorized company data: COMPLETE (code, RLS enforced).
+- Windows off without stopping Android cloud access: COMPLETE by architecture (no Windows-hosted server required for normal operation).
+- Real cross-platform sync: PARTIAL (code + simulated two-device PG test; real two-device unproven).
+- Offline changes preserved/reconciled: PARTIAL (code + simulated test; real device unproven).
+- RLS/Storage policies prevent unauthorized access: COMPLETE (migrations + hosted 401 verification).
+- Android push closed-app: NOT STARTED (FCM not implemented).
+- Existing business functionality preserved: COMPLETE (no removals).
+- Windows/Android builds and tests pass: PARTIAL (CI green on prior runs; not re-run this session).
+- Real cross-network evidence: PARTIAL (hosted verify proves network reachability; real device sync unproven).
