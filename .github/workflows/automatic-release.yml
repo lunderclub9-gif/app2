@@ -224,6 +224,41 @@ jobs:
       - name: Run Android lint checks
         run: ./gradlew :app:lintDebug :app:lintRelease :app:lintVitalRelease --no-daemon
 
+      - name: Run instrumented Android UI smoke test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 20
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon
+
+      - name: Collect Android emulator UI screenshots
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p android-ui-screenshots
+          adb pull "/sdcard/Android/data/com.aistudio.companyguard.kxmpzq/files/Pictures/ui-screenshots/." android-ui-screenshots/ || true
+
+      - name: Upload Android emulator UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-ui-evidence
+          path: |
+            android-ui-screenshots/*.png
+            app/build/reports/androidTests/connected/debug/**
+            app/build/outputs/androidTest-results/connected/debug/**
+          if-no-files-found: warn
+          retention-days: 30
+
+
       - name: Create ephemeral debug keystore when no local key is present
         shell: bash
         run: |
