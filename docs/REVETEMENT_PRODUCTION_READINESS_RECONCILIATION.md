@@ -1,0 +1,47 @@
+# REVÊTEMENT — Production readiness reconciliation (2026-12-22)
+
+Repository: `lunderclub9-gif/app2`
+Implementation branch: `feature/revetement-production-readiness` (created from latest `origin/main`)
+
+## 1. Branch and PR reconciliation
+
+| Ref | Relationship to `main` (`214650c`) | Decision |
+|---|---|---|
+| `main` | `214650c` (PR #32 merged; #33/#34 already in history) | Base. Never modified directly. |
+| `feature/revetement-final-mvp-integration` | 15 commits ahead, 40 behind `main` | **Not merged.** Its 15 unique commits are the Ruby/Carbon/Ember identity + dashboard work. Preserve as PR #28 evidence. |
+| `feature/revetement-complete-ui-redesign` / PR #28 (`90aada7`) | 11 commits ahead, 130 behind `main` | **Not merged blindly** (PR is a work in progress: dashboard/theme only, not full redesign). Useful commits can be cherry-picked later. |
+| PR #32 `feature/revetement-android-sync-contract`, #33 Windows sync contract, #34 PG17 gate | merged into `main` | Preserved by branching from `main`. |
+| Other feature/fix branches | older, already superseded or merged | Not modified, not deleted. |
+
+Remote state was refreshed with `git fetch --all --prune` and the GitHub REST API (open PR list: only PR #28).
+
+## 2. Existing completed work (preserved)
+
+- Supabase migrations 001–010, RLS, device enforcement, atomic pairing (`claim_pairing_token`), `sync_push`/`sync_pull`, conflict resolution, search-path pinning.
+- Windows cloud-first bootstrap for existing cloud members, per-account isolated sessions (DPAPI), server-created pairing tokens (`create_pairing_token`), base-version tracking, conflict resolution via server RPC, backups.
+- Android durable outbox with idempotency keys, base-version ledger, conflict snapshots, portable V3 backups, local notifications helper.
+- CI workflows: Android tests/lint/APK, Windows build/tests/installer, database security CI.
+
+## 3. Confirmed defects on `main` before this branch
+
+| ID | Defect | Status in this branch |
+|---|---|---|
+| C1 | Android `CompanyGuardRepository.runBackgroundSync()` was empty while WorkManager called it every 15 min | **Fixed (code + CI build/tests requested)** |
+| C2 | Android pairing UI created a local-only token; no `claim_pairing_token` call; technical text shown | **Fixed** — Android now submits the admin token to `claim_pairing_token`; local fake-token UI removed |
+| C4 | Android login was local-only on first device use; registration created a local account even when Supabase signup failed | **Fixed** — first login requires Supabase authentication + workspace bootstrap; explicit registration requires server account creation before local data; server credential check when online with offline fallback for previously authenticated devices |
+| C5 | Android logout kept the cloud session | **Fixed** — cloud session cleared on logout; reminders unscheduled |
+| C7 | Android reminders were only posted manually; no alarm scheduling, no reboot restore, no sound severity channels | **Fixed** — AlarmManager scheduling per category lead days, BootReceiver, overdue-on-start, severity channels (normal/important/urgent/silent), sound/quiet-hours/mute/dedupe preferences |
+| — | Windows had no system notifications for reminders, no password recovery UI, device approval not server-validated | **Implemented** — tray balloon notifications with system sound + quiet hours toggles, password reset via Supabase `/recover`, server `set_device_approval` call before local device change |
+
+## 4. Still partial / not implemented
+
+- Full Windows UI/UX redesign of every screen (PR #28 remains incomplete; main still uses legacy DataGrid layout).
+- PostgreSQL 17 isolated restore gate (needs owner-provided verified production backup; production was NOT touched).
+- Android/iOS physical device acceptance, signed release APK with owner production key, Windows installer test on Windows 11, real sound verification on physical devices.
+- Windows notifications only while the app process (tray icon) is running; no background autostart task.
+- Android remote device list/approval UI is still local (server RPC available in `CloudSyncClient.setDeviceApproval`).
+
+## 5. Safety boundary
+
+- `main` untouched; no force-push; no branch deleted; no production Supabase access or migration applied; no release published.
+- Database tests run against PostgreSQL 16 in CI only; migration 010 remains gated on the PostgreSQL 17 restore evidence document.

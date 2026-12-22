@@ -15,6 +15,7 @@ import com.example.security.SecurityManager
 import com.example.ui.theme.AppThemeMode
 import com.example.util.Formatters
 import com.example.util.LocalNotificationHelper
+import com.example.util.ReminderAlarmScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.delay
@@ -341,6 +342,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .thenBy { it.dueAt ?: 0L }
         )
         _baseState.update { it.copy(reminders = sorted) }
+        // Planification locale des alertes (son, sévérité, rappel J-X, dépassement).
+        try {
+            ReminderAlarmScheduler.syncSchedule(getApplication(), sorted)
+        } catch (_: Exception) {
+        }
     }
 
     // Navigation & backstack
@@ -400,7 +406,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             _baseState.update { it.copy(authLoading = true, authError = null) }
-            val result = repo.registerOwnerWorkspace(companyName, sector, ownerName, email, password, currency)
+            val result = repo.registerOwnerWorkspaceOnline(companyName, sector, ownerName, email, password, currency)
             result.onSuccess { (user, company) ->
                 _baseState.update {
                     it.copy(
@@ -414,7 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 _sessionCompanyId.value = company.id
-                launchCloudConnect(email, password, true)
+                launchCloudConnect(email, null, false)
             }.onFailure { err ->
                 _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Erreur lors de la création.") }
             }
@@ -424,7 +430,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun login(email: String, password: String) {
         viewModelScope.launch {
             _baseState.update { it.copy(authLoading = true, authError = null) }
-            val result = repo.login(email, password)
+            val result = repo.loginVerified(email, password)
             result.onSuccess { (user, company) ->
                 _baseState.update {
                     it.copy(
@@ -437,7 +443,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 _sessionCompanyId.value = company.id
-                launchCloudConnect(email, password, false)
+                launchCloudConnect(email, null, false)
             }.onFailure { err ->
                 _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Échec de connexion.") }
             }
@@ -446,6 +452,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logout() {
         repo.logout()
+        repo.cloud.forgetSession()
+        ReminderAlarmScheduler.syncSchedule(getApplication(), emptyList())
         _sessionCompanyId.value = null
         _baseState.update {
             MainUiState(
@@ -718,35 +726,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (res.success) recomputeReminders()
     }
 
-    fun generatePairingSession() {
-        val role = _baseState.value.currentUser?.role ?: "LECTEUR"
-        if (!SecurityManager.RolePermissions.canManageDevices(role)) {
-            notify("Permission refusée : rôle administrateur requis.")
-            return
+    /**
+     * Appairage serveur : le jeton créé par un administrateur (Windows) est validé
+     * atomiquement par claim_pairing_token (expiration, usage unique, société, approbation).
+     */
+    fun claimPairingToken(token: String) = viewModelScope.launch {
+        val cid = companyId() ?: return@launch
+        val company = _baseState.value.currentCompany ?: return@launch
+        if (token.trim().length < 16) {
+            notify("Jeton d'appairage invalide.")
+            return@launch
         }
-        val cid = companyId() ?: return
-        val (token, expiresAt) = SecurityManager.generateOneTimePairingToken()
-        _baseState.update {
-            it.copy(pairingSession = SecurityManager.PairingTokenState(token, expiresAt, cid))
+        if (!repo.cloud.hasStoredSession()) {
+            notify("Connectez-vous avec votre compte serveur (en ligne) avant d'appairer cet appareil.")
+            return@launch
         }
-        notify("Jeton d'appairage unique généré (expire dans 5 min).")
-    }
-
-    fun revokePairingSession() {
-        _baseState.update {
-            it.copy(pairingSession = it.pairingSession?.copy(revoked = true))
-        }
-        notify("Jeton d'appairage révoqué.")
-    }
-
-    fun consumePairingTokenPreview(candidate: String) {
-        val res = SecurityManager.validatePairingToken(_baseState.value.pairingSession, candidate)
-        res.onSuccess { updated ->
-            _baseState.update { it.copy(pairingSession = updated) }
-            notify("Jeton validé et consommé (usage unique).")
-        }.onFailure { err ->
-            notify(err.message ?: "Jeton invalide ou expiré.")
-        }
+        repo.claimPairingToken(cid, token)
+            .onSuccess { msg ->
+                val updated = company.copy(workspaceMode = "CENTRAL_LINKED")
+                _baseState.update { it.copy(currentCompany = updated, feedbackMessage = msg) }
+                syncWithRemoteServer()
+            }
+            .onFailure { err ->
+                notify(err.message ?: "Appairage refusé par le serveur.")
+            }
     }
 
     fun toggleDeviceApproval(deviceId: String, approve: Boolean) = viewModelScope.launch {

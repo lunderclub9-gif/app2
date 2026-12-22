@@ -12,6 +12,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.repository.CompanyGuardRepository
 import com.example.data.sync.CloudSyncWorker
 import com.example.util.LocalNotificationHelper
+import com.example.util.ReminderAlarmScheduler
 import java.util.concurrent.TimeUnit
 
 class CompanyGuardApp : Application(), Configuration.Provider {
@@ -26,6 +27,7 @@ class CompanyGuardApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         LocalNotificationHelper.ensureChannel(this)
+        ReminderAlarmScheduler.rescheduleAll(this)
         scheduleBackgroundSync()
     }
 

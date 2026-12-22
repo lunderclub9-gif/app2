@@ -208,6 +208,7 @@
 
                     <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="42" Click="OnAuthSubmit_Click"/>
                     <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte (local ou cloud)" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource AccentBlue}" Margin="0,12,0,0" Cursor="Hand" Click="OnToggleAuthMode_Click"/>
+                    <Button x:Name="BtnRecoverPassword" Content="Mot de passe oublié ?" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" Cursor="Hand" Command="{Binding RecoverPasswordCommand}"/>
                 </StackPanel>
             </Border>
         </Grid>
@@ -838,6 +839,16 @@
                                         <Button Content="Révoquer jeton" Style="{StaticResource SecondaryBtn}" Command="{Binding RevokePairingCommand}"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding PairingSession.Token}" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Notifications Windows -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Notifications &amp; alertes" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Alertes système avec son lors des échéances (assurances, contrats, tâches, stock, factures). Hors ligne, les alertes restent calculées localement." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                    <CheckBox Content="Activer les notifications système" IsChecked="{Binding NotificationsEnabled}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <CheckBox Content="Heures calmes sans son (22 h – 7 h)" IsChecked="{Binding QuietHoursEnabled}" Foreground="{DynamicResource TextPrimary}"/>
                                 </StackPanel>
                             </Border>
 

@@ -11,6 +11,8 @@ public sealed class UiPreferences
 {
     public string ThemeMode { get; set; } = App.ThemeDark;
     public Dictionary<string, string> ViewModes { get; set; } = new();
+    public bool NotificationsEnabled { get; set; } = true;
+    public bool QuietHoursEnabled { get; set; } = false;
 }
 
 public partial class App : Application

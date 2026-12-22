@@ -437,7 +437,7 @@ public partial class MainWindow : Window
 
     // ====================== PARAMÈTRES, SERVEUR & SÉCURITÉ ======================
 
-    private void ToggleDevice_Click(object sender, RoutedEventArgs e) { if (GridDevices.SelectedItem is ConnectedDeviceEntity d) _vm.ToggleDeviceApproval(d); }
+    private async void ToggleDevice_Click(object sender, RoutedEventArgs e) { if (GridDevices.SelectedItem is ConnectedDeviceEntity d) await _vm.ToggleDeviceApproval(d); }
     private async void ResolveConflictLocal_Click(object sender, RoutedEventArgs e)
     {
         if (GridConflicts.SelectedItem is SyncConflictEntity conflict)
