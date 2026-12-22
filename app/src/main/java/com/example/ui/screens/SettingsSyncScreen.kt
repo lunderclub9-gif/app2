@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import com.example.util.LocalNotificationHelper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -74,8 +76,7 @@ fun SettingsSyncScreen(
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onSaveCompanyPrefs: (currency: String, vatRate: Double) -> Unit,
     onSyncNow: () -> Unit,
-    onGeneratePairing: () -> Unit,
-    onRevokePairing: () -> Unit,
+    onClaimPairing: (String) -> Unit,
     onToggleDeviceApproval: (deviceId: String, approve: Boolean) -> Unit,
     onResolveConflict: (SyncConflictEntity, String) -> Unit,
     onCreateBackup: (password: String) -> Unit,
@@ -236,6 +237,45 @@ fun SettingsSyncScreen(
                 }
             }
 
+            // Notifications locales (son, silencieux, heures calmes)
+            item {
+                val ctx = LocalContext.current
+                var muted by remember { mutableStateOf(LocalNotificationHelper.isMuted(ctx)) }
+                var soundOn by remember { mutableStateOf(LocalNotificationHelper.isSoundEnabled(ctx)) }
+                var quietOn by remember { mutableStateOf(LocalNotificationHelper.isQuietHoursEnabled(ctx)) }
+                GuardCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Notifications & alertes locales", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Les rappels sont planifiés sur l'appareil et fonctionnent hors ligne, y compris après redémarrage.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Notifications activées", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = !muted, onCheckedChange = { enabled ->
+                                muted = !enabled
+                                LocalNotificationHelper.setMuted(ctx, muted)
+                            })
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Son des notifications", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = soundOn, onCheckedChange = { enabled ->
+                                soundOn = enabled
+                                LocalNotificationHelper.setSoundEnabled(ctx, enabled)
+                            })
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Heures calmes (22 h – 7 h, sans son)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = quietOn, onCheckedChange = { enabled ->
+                                quietOn = enabled
+                                LocalNotificationHelper.setQuietHours(ctx, enabled, 22, 7)
+                            })
+                        }
+                    }
+                }
+            }
+
             // Résolution des conflits
             if (openConflicts.isNotEmpty()) {
                 item {
@@ -268,53 +308,36 @@ fun SettingsSyncScreen(
                             Text("Appareils & Appairage QR (optionnel)", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            "Jeton aléatoire local (24 octets, 5 min, usage unique, révocable). La validation atomique distante sera activée via RPC serveur claim_pairing_token.",
+                            "Demandez à l'administrateur Windows de générer un jeton d'appairage à usage unique (valide 5 minutes). Saisissez-le ci-dessous : le serveur vérifie le compte, l'entreprise et l'appareil.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        var pairingInput by remember { mutableStateOf("") }
+                        OutlinedTextField(
+                            value = pairingInput,
+                            onValueChange = { pairingInput = it },
+                            label = { Text("Jeton d'appairage fourni par l'administrateur") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("pairing_token_input")
+                        )
+                        Button(
+                            enabled = pairingInput.trim().length >= 16,
+                            onClick = { onClaimPairing(pairingInput.trim()); pairingInput = "" },
+                            modifier = Modifier.fillMaxWidth().testTag("claim_pairing_button")
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null)
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("Appairer cet appareil")
+                        }
                         state.devices.forEach { d ->
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("${d.deviceName}${if (d.isCurrentDevice) " (cet appareil)" else ""}", style = MaterialTheme.typography.titleSmall)
-                                    Text("${d.platform} • Code ${d.pairingCode} • ${d.approvalStatus}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${d.platform} • ${d.approvalStatus}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (!d.isCurrentDevice) {
                                     TextButton(onClick = { onToggleDeviceApproval(d.id, d.isRevoked) }) {
                                         Text(if (d.isRevoked) "Approuver" else "Révoquer")
-                                    }
-                                }
-                            }
-                        }
-                        OutlinedButton(onClick = onGeneratePairing, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null)
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Générer un jeton QR unique (5 min)")
-                        }
-                        state.pairingSession?.let { ps ->
-                            val usable = ps.isUsable()
-                            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Jeton unique (aucun secret admin) :", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                        StatusBadge(
-                                            text = when {
-                                                ps.revoked -> "RÉVOQUÉ"
-                                                ps.consumed -> "UTILISÉ"
-                                                ps.isExpired() -> "EXPIRÉ"
-                                                else -> "ACTIF"
-                                            },
-                                            tone = if (usable) BadgeTone.SUCCESS else BadgeTone.ERROR
-                                        )
-                                    }
-                                    Text(ps.token, style = MaterialTheme.typography.labelSmall)
-                                    Text("Condensat serveur SHA-256 : ${ps.tokenHashSha256().take(16)}…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Expire à : ${Formatters.formatDateTime(ps.expiresAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (usable) {
-                                            TextButton(onClick = onRevokePairing) {
-                                                Text("Révoquer", color = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
                                     }
                                 }
                             }

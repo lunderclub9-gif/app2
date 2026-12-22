@@ -17,6 +17,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _syncInFlight;
     private bool _cloudBusy;
     private readonly ReminderBackgroundService _reminderTimer;
+    private readonly DesktopNotificationService _notifications = new();
+    private readonly HashSet<string> _notifiedReminderKeys = new();
     private readonly System.Windows.Threading.DispatcherTimer _idleLockTimer;
     private DateTime _lastActivityUtc = DateTime.UtcNow;
     private static readonly TimeSpan InactivityLockTimeout = TimeSpan.FromMinutes(10);
@@ -151,6 +153,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand GeneratePairingCommand { get; }
     public ICommand RevokePairingCommand { get; }
     public ICommand TestServerCommand { get; }
+    public ICommand RecoverPasswordCommand { get; }
 
     public MainViewModel()
     {
@@ -167,6 +170,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GeneratePairingCommand = new AsyncRelayCommand(GeneratePairingTokenAsync);
         RevokePairingCommand = new AsyncRelayCommand(RevokePairingTokenAsync);
         TestServerCommand = new AsyncRelayCommand(SyncNowAsync);
+        RecoverPasswordCommand = new AsyncRelayCommand(RecoverPasswordAsync);
 
         _reminderTimer = new ReminderBackgroundService(() =>
         {
@@ -458,7 +462,72 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             states.TryGetValue(id, out var st);
             list.Add(new DerivedReminder(id, $"Stock bas : {s.Name}", $"{s.Quantity} {s.Unit} (seuil {s.MinThreshold})", "STOCK", null, s.Quantity <= 0 ? "URGENT" : "ATTENTION", st?.IsRead == true, st?.SnoozedUntilAt > now));
         }
-        Replace(Reminders, list.OrderBy(r => r.IsSnoozed).ThenBy(r => r.IsRead).ThenBy(r => r.Severity == "URGENT" ? 0 : 1));
+        var ordered = list.OrderBy(r => r.IsSnoozed).ThenBy(r => r.IsRead).ThenBy(r => r.Severity == "URGENT" ? 0 : 1).ToList();
+        Replace(Reminders, ordered);
+        NotifyNewReminders(ordered);
+    }
+
+    public bool NotificationsEnabled
+    {
+        get => _uiPrefs.NotificationsEnabled;
+        set
+        {
+            if (_uiPrefs.NotificationsEnabled == value) return;
+            _uiPrefs.NotificationsEnabled = value;
+            App.SaveUiPreferences(_uiPrefs);
+            OnPropertyChanged();
+        }
+    }
+
+    public bool QuietHoursEnabled
+    {
+        get => _uiPrefs.QuietHoursEnabled;
+        set
+        {
+            if (_uiPrefs.QuietHoursEnabled == value) return;
+            _uiPrefs.QuietHoursEnabled = value;
+            App.SaveUiPreferences(_uiPrefs);
+            OnPropertyChanged();
+        }
+    }
+
+    private static bool IsQuietHoursNow()
+    {
+        var hour = DateTime.Now.Hour;
+        return hour >= 22 || hour < 7;
+    }
+
+    private void NotifyNewReminders(IEnumerable<DerivedReminder> reminders)
+    {
+        if (!_uiPrefs.NotificationsEnabled) return;
+        if (_uiPrefs.QuietHoursEnabled && IsQuietHoursNow()) return;
+        foreach (var reminder in reminders.Where(r => !r.IsRead && !r.IsSnoozed))
+        {
+            // Une seule alerte sonore/visuelle par rappel et par niveau de sévérité.
+            var key = $"{reminder.Id}|{reminder.Severity}|{reminder.DueAt ?? 0}";
+            if (!_notifiedReminderKeys.Add(key)) continue;
+            var prefix = reminder.Severity == "URGENT" ? "URGENT — " : "";
+            _notifications.Show(prefix + reminder.Title, reminder.Subtitle);
+        }
+    }
+
+    public async Task RecoverPasswordAsync()
+    {
+        var email = (AuthEmail ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            AuthError = "Saisissez d'abord votre adresse e-mail.";
+            return;
+        }
+        try
+        {
+            var (success, message) = await _cloud.RecoverPasswordAsync(email);
+            AuthError = message;
+        }
+        catch (Exception ex)
+        {
+            AuthError = "Envoi impossible : " + ex.Message;
+        }
     }
 
     public void SaveEmployeeRecord(EmployeeEntity entity, bool isNew)
@@ -767,7 +836,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { StatusMessage = $"Échec import : {ex.Message}"; }
     }
 
-    public void ToggleDeviceApproval(ConnectedDeviceEntity device)
+    public async Task ToggleDeviceApproval(ConnectedDeviceEntity device)
     {
         if (_currentUser is null || _currentCompany is null || !Roles.CanManageDevices(_currentUser.Role))
         {
@@ -775,7 +844,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
         if (device.IsCurrentDevice) { StatusMessage = "Impossible de révoquer l'appareil actif."; return; }
-        Db.ToggleDeviceApproval(_currentCompany.Id, _currentUser.FullName, device.Id, device.IsRevoked);
+        var company = _currentCompany;
+        var user = _currentUser;
+        if (_cloud.IsConfigured && _cloud.GetLink(company.Id, user.Id) is not null)
+        {
+            // Quand l'appareil est lié au cloud, la décision est prise côté serveur
+            // avant toute modification locale (aucun faux succès hors ligne).
+            try
+            {
+                var remote = await _cloud.SetDeviceApprovalAsync(company.Id, user.Id, device.Id, device.IsRevoked);
+                if (!remote.Success)
+                {
+                    StatusMessage = remote.Message;
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = "Approbation serveur impossible : " + ex.Message;
+                return;
+            }
+        }
+        Db.ToggleDeviceApproval(company.Id, user.FullName, device.Id, device.IsRevoked);
         StatusMessage = device.IsRevoked ? $"Appareil « {device.DeviceName} » approuvé." : $"Appareil « {device.DeviceName} » révoqué.";
         RefreshActiveData();
     }
@@ -1073,5 +1163,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _cloudSyncTimer.Stop();
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         _reminderTimer.Dispose();
+        _notifications.Dispose();
     }
 }

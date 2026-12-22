@@ -52,6 +52,13 @@ data class DatabaseDiagnostics(
     val openConflictsCount: Int
 )
 
+sealed class BackgroundSyncOutcome {
+    object Success : BackgroundSyncOutcome()
+    object Skipped : BackgroundSyncOutcome()
+    object Retry : BackgroundSyncOutcome()
+    object Failure : BackgroundSyncOutcome()
+}
+
 data class SyncRunResult(
     val success: Boolean,
     val pushedCount: Int,
@@ -111,10 +118,54 @@ class CompanyGuardRepository(
     // Synchronisation cloud automatique REVÊTEMENT (Supabase)
     val cloud: CloudSyncClient = CloudSyncClient(context, db, httpClient)
 
-    /** Point d'entrée WorkManager. Ne fait rien si aucune session cloud n'est enregistrée. */
-    suspend fun runBackgroundSync() {
-        // La synchronisation complète requiert session + entreprise actives ;
-        // WorkManager sert de déclencheur conservateur, sans promesse de travail continu.
+    /**
+     * Point d'entrée WorkManager : restaure la session protégée, vérifie le lien société,
+     * pousse la file locale, tire les changements distants et persiste le résultat.
+     * Aucune opération en attente n'est supprimée avant acceptation confirmée par le serveur.
+     */
+    suspend fun runBackgroundSync(): BackgroundSyncOutcome = withContext(Dispatchers.IO) {
+        try {
+            val session = SecurityManager.refreshSessionIfValid(context)
+                ?: return@withContext BackgroundSyncOutcome.Skipped
+            val user = db.userAccountDao().getById(session.userId)
+                ?: return@withContext BackgroundSyncOutcome.Skipped
+            val company = db.companyDao().getById(session.companyId)
+                ?: return@withContext BackgroundSyncOutcome.Skipped
+            if (!cloud.hasStoredSession()) return@withContext BackgroundSyncOutcome.Skipped
+            if (cloud.getLink(company.id) == null) {
+                val connection = cloud.connect(company, user, null, false)
+                if (!connection.connected) {
+                    return@withContext when {
+                        connection.pendingApproval -> BackgroundSyncOutcome.Skipped
+                        isTransientSyncMessage(connection.message) -> BackgroundSyncOutcome.Retry
+                        else -> BackgroundSyncOutcome.Failure
+                    }
+                }
+                db.companyDao().upsert(company.copy(workspaceMode = "CENTRAL_LINKED"))
+            }
+            val res = cloud.sync(company.id)
+            if (res.success) {
+                context.getSharedPreferences("cg_ui_prefs", Context.MODE_PRIVATE).edit()
+                    .putLong("last_sync_at", res.syncedAt ?: System.currentTimeMillis())
+                    .apply()
+                BackgroundSyncOutcome.Success
+            } else if (isTransientSyncMessage(res.message)) {
+                BackgroundSyncOutcome.Retry
+            } else {
+                BackgroundSyncOutcome.Failure
+            }
+        } catch (e: Exception) {
+            BackgroundSyncOutcome.Retry
+        }
+    }
+
+    private fun isTransientSyncMessage(message: String): Boolean {
+        val m = message.lowercase()
+        if (m.contains("révoqué") || m.contains("refusé") || m.contains("session expirée") || m.contains("reconnectez")) {
+            return false
+        }
+        return m.contains("connexion perdue") || m.contains("réseau") || m.contains("interrompue") ||
+            m.contains("indisponible") || m.contains("timeout") || m.contains("inaccessible") || m.contains("attente d'approbation")
     }
 
     // Observations réactives
@@ -262,6 +313,164 @@ class CompanyGuardRepository(
                 Result.failure(e)
             }
         }
+
+    /**
+     * Connexion "central compte" : le serveur reste l'autorité dès qu'il est joignable.
+     * - Compte local existant : identifiants vérifiés en ligne ; si le serveur est
+     *   indisponible (statut 0/5xx), l'accès hors ligne protégé reste permis.
+     * - Compte inconnu de cet appareil : authentification serveur obligatoire, puis cache local.
+     */
+    suspend fun loginVerified(email: String, password: String): Result<Pair<UserAccountEntity, CompanyEntity>> =
+        withContext(Dispatchers.IO) {
+            val cleanEmail = email.trim().lowercase()
+            if (cleanEmail.isBlank() || password.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("E-mail et mot de passe requis."))
+            }
+            val existing = db.userAccountDao().getByEmail(cleanEmail)
+            if (existing == null) return@withContext loginFirstTimeCloud(cleanEmail, password)
+            return@withContext when (cloud.checkCredentials(cleanEmail, password)) {
+                CredentialCheck.INVALID -> Result.failure(IllegalArgumentException("Identifiants refusés par le serveur."))
+                CredentialCheck.UNREACHABLE -> login(cleanEmail, password)
+                CredentialCheck.VALID -> {
+                    if (!SecurityManager.verifyPassword(password.toCharArray(), existing.passwordHash, existing.passwordSalt)) {
+                        val upgraded = SecurityManager.hashPassword(password.toCharArray())
+                        db.userAccountDao().upsert(
+                            existing.copy(passwordHash = upgraded.hashBase64, passwordSalt = upgraded.saltBase64)
+                        )
+                    }
+                    login(cleanEmail, password)
+                }
+            }
+        }
+
+    private suspend fun loginFirstTimeCloud(cleanEmail: String, password: String): Result<Pair<UserAccountEntity, CompanyEntity>> =
+        withContext(Dispatchers.IO) {
+            val outcome = cloud.signInAndFetchWorkspaces(cleanEmail, password)
+            if (!outcome.authenticated) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(outcome.message.ifBlank { "Connexion refusée par le serveur." })
+                )
+            }
+            if (outcome.workspaces.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Compte reconnu, mais aucun espace entreprise n'est associé. Demandez une invitation ou un jeton d'appairage.")
+                )
+            }
+            if (outcome.workspaces.size > 1) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Ce compte appartient à plusieurs entreprises. Contactez un administrateur.")
+                )
+            }
+            val ws = outcome.workspaces.single()
+            val now = System.currentTimeMillis()
+            val hashed = SecurityManager.hashPassword(password.toCharArray())
+            val companyId = Formatters.newUuid()
+            val userId = Formatters.newUuid()
+            val company = CompanyEntity(
+                id = companyId,
+                name = ws.second.ifBlank { "Entreprise" },
+                email = cleanEmail,
+                currency = "DZD",
+                workspaceMode = "CENTRAL_LINKED",
+                createdAt = now,
+                updatedAt = now
+            )
+            val user = UserAccountEntity(
+                id = userId,
+                companyId = companyId,
+                fullName = cleanEmail.substringBefore('@'),
+                email = cleanEmail,
+                role = ws.third.ifBlank { "LECTEUR" },
+                passwordHash = hashed.hashBase64,
+                passwordSalt = hashed.saltBase64,
+                isCentralAccount = true,
+                lastLoginAt = now,
+                createdAt = now
+            )
+            val device = ConnectedDeviceEntity(
+                id = Formatters.newUuid(),
+                companyId = companyId,
+                userId = userId,
+                deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                platform = "ANDROID",
+                pairingCode = SecurityManager.generateDeviceCode(),
+                approvalStatus = "EN_ATTENTE",
+                isCurrentDevice = true,
+                lastSeenAt = now
+            )
+            db.withTransaction {
+                db.companyDao().upsert(company)
+                db.userAccountDao().upsert(user)
+                db.deviceDao().upsert(device)
+                logAudit(companyId, user.fullName, "SÉCURITÉ", "Connexion serveur sur nouvel appareil", cleanEmail)
+            }
+            val connection = cloud.connect(company, user, null, false)
+            val status = if (connection.connected) "APPROUVÉ" else "EN_ATTENTE"
+            db.deviceDao().updateStatus(device.id, status, false)
+            SecurityManager.saveSessionSecurely(context, userId, companyId)
+            Result.success(user to company)
+        }
+
+    /**
+     * Inscription explicite : le compte serveur doit être créé ou confirmé avant
+     * toute création d'espace local. Aucun compte local autonome n'est créé sinon.
+     */
+    suspend fun registerOwnerWorkspaceOnline(
+        companyName: String,
+        sector: String,
+        ownerName: String,
+        email: String,
+        password: String,
+        currency: String = "DZD"
+    ): Result<Pair<UserAccountEntity, CompanyEntity>> = withContext(Dispatchers.IO) {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isEmpty() || !cleanEmail.contains("@")) {
+            return@withContext Result.failure(IllegalArgumentException("Adresse e-mail invalide."))
+        }
+        if (password.length < SecurityManager.MIN_ACCOUNT_PASSWORD_LEN) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Le mot de passe doit contenir au moins ${SecurityManager.MIN_ACCOUNT_PASSWORD_LEN} caractères.")
+            )
+        }
+        if (db.userAccountDao().getByEmail(cleanEmail) != null) {
+            return@withContext Result.failure(IllegalArgumentException("Un compte utilise déjà cet e-mail localement."))
+        }
+        val account = cloud.registerCloudAccount(cleanEmail, password, ownerName)
+        if (!account.authenticated) {
+            return@withContext Result.failure(IllegalStateException(account.message.ifBlank { "Création du compte impossible." }))
+        }
+        val created = registerOwnerWorkspace(companyName, sector, ownerName, cleanEmail, password, currency)
+        if (created.isFailure) return@withContext created
+        val (user, company) = created.getOrThrow()
+        val connection = cloud.connect(company, user, null, false)
+        if (!connection.connected && !connection.pendingApproval) {
+            return@withContext Result.failure(
+                IllegalStateException("Compte créé, mais association de l'appareil impossible : ${connection.message}")
+            )
+        }
+        val updated = company.copy(workspaceMode = "CENTRAL_LINKED")
+        db.companyDao().upsert(updated)
+        Result.success(user to updated)
+    }
+
+    /** Appairage réel via le RPC serveur claim_pairing_token (jeton fourni par un admin). */
+    suspend fun claimPairingToken(companyId: String, token: String): Result<String> = withContext(Dispatchers.IO) {
+        val outcome = cloud.claimPairingToken(
+            companyId,
+            token,
+            "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        )
+        if (outcome.connected) {
+            val company = db.companyDao().getById(companyId)
+            if (company != null) db.companyDao().upsert(company.copy(workspaceMode = "CENTRAL_LINKED"))
+            logAudit(companyId, "Système", "APPAREILS", "Appairage serveur réussi", "Appareil Android")
+        }
+        return@withContext if (outcome.connected || outcome.pendingApproval) {
+            Result.success(outcome.message)
+        } else {
+            Result.failure(IllegalStateException(outcome.message))
+        }
+    }
 
     fun restoreSavedSession(): Pair<String, String>? {
         return SecurityManager.refreshSessionIfValid(context)?.let { it.userId to it.companyId }

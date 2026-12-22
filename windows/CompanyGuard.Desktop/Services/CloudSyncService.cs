@@ -379,6 +379,27 @@ public sealed class CloudSyncService
             $"Jeton d'appairage créé sur le serveur (rôle : {role}). Expiration dans 5 minutes.");
     }
 
+    public async Task<(bool Success, string Message)> RecoverPasswordAsync(string email)
+    {
+        if (!IsConfigured) return (false, "Service cloud non configuré sur cette version.");
+        if (string.IsNullOrWhiteSpace(email)) return (false, "Adresse e-mail requise.");
+        return await _gateway.RecoverPasswordAsync(email);
+    }
+
+    public async Task<(bool Success, string Message)> SetDeviceApprovalAsync(
+        string localCompanyId, string localUserId, string deviceId, bool approve, CancellationToken ct = default)
+    {
+        var (session, link, error) = await GetLinkedSessionAsync(localCompanyId, localUserId, ct);
+        if (session is null || link is null) return (false, error);
+        if (!Guid.TryParse(deviceId, out var deviceGuid))
+            return (false, "Identifiant d'appareil serveur invalide : synchronisez les appareils avant de modifier l'approbation.");
+        var result = await _gateway.RpcAsync("set_device_approval",
+            new { p_device_id = deviceGuid, p_approved = approve }, session.AccessToken, ct);
+        if (!result.Ok)
+            return (false, "Le serveur a refusé l'opération : " + result.Error);
+        return (true, approve ? "Appareil approuvé sur le serveur." : "Appareil révoqué sur le serveur. La synchronisation cloud de cet appareil est bloquée.");
+    }
+
     public async Task<(bool Success, string Message)> RevokePairingTokenAsync(
         string localCompanyId, string localUserId, PairingTokenState pairing, CancellationToken ct = default)
     {

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.CompanyGuardApp
+import com.example.data.repository.BackgroundSyncOutcome
 
 /**
  * Tâche périodique WorkManager pour la synchronisation cloud hors application.
@@ -17,10 +18,11 @@ class CloudSyncWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? CompanyGuardApp ?: return Result.failure()
         return try {
-            // La synchronisation réelle est pilotée par le dépôt ; ici on déclenche
-            // uniquement si une session cloud valide est disponible.
-            app.repository.runBackgroundSync()
-            Result.success()
+            when (app.repository.runBackgroundSync()) {
+                BackgroundSyncOutcome.Success, BackgroundSyncOutcome.Skipped -> Result.success()
+                BackgroundSyncOutcome.Retry -> Result.retry()
+                BackgroundSyncOutcome.Failure -> Result.failure()
+            }
         } catch (e: Exception) {
             Result.retry()
         }

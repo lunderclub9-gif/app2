@@ -194,9 +194,9 @@ fun AuthScreen(
                         )
                         Text(
                             text = if (isRegisterMode)
-                                "Créez votre entreprise localement sur cet appareil. Le raccordement au serveur central Supabase reste optionnel et configurable plus tard."
+                                "Créez votre compte et votre espace entreprise sur le serveur sécurisé REVÊTEMENT. La connexion Internet est requise pour l'inscription."
                             else
-                                "Connectez-vous avec votre e-mail et mot de passe enregistrés localement.",
+                                "Connectez-vous avec votre compte REVÊTEMENT. Après une première connexion réussie sur cet appareil, l'accès reste disponible hors ligne.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -352,12 +352,12 @@ fun AuthScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Chiffrement local PBKDF2 + Android Keystore",
+                                text = "Stockage local sécurisé",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Aucun mot de passe en clair. L'appairage QR avec Windows s'active dans Paramètres > Appareils.",
+                                text = "Aucun mot de passe n'est stocké en clair. L'appairage avec Windows se fait dans Paramètres > Appareils.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

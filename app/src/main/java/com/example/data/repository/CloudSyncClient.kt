@@ -32,6 +32,24 @@ data class CloudSyncOutcome(
     val syncedAt: Long? = null
 )
 
+enum class CredentialCheck { VALID, INVALID, UNREACHABLE }
+
+data class CloudAccountOutcome(
+    val authenticated: Boolean,
+    val unreachable: Boolean = false,
+    val pendingEmailConfirmation: Boolean = false,
+    val message: String = "",
+    val workspaces: List<Triple<String, String, String>> = emptyList(),
+    val userId: String = "",
+    val email: String = ""
+)
+
+data class PairingClaimOutcome(
+    val connected: Boolean,
+    val pendingApproval: Boolean,
+    val message: String
+)
+
 data class CloudLink(
     val localCompanyId: String,
     val cloudCompanyId: String,
@@ -1059,5 +1077,213 @@ class CloudSyncClient(
             else -> return false
         }
         return true
+    }
+
+    // ===================== Comptes serveur, appairage et approbation =====================
+
+    fun sessionEmail(): String? = loadSession()?.email?.takeIf { it.isNotBlank() }
+
+    /** Efface la session cloud locale (déconnexion complète sur cet appareil). */
+    fun forgetSession() = clearSession()
+
+    /**
+     * Authentifie réellement le compte auprès de Supabase.
+     * VALID = identifiants acceptés et session sauvegardée ; INVALID = refus explicite ;
+     * UNREACHABLE = serveur/réseau indisponible (seul cas où le mode hors ligne est permis).
+     */
+    suspend fun checkCredentials(rawEmail: String, password: String): CredentialCheck {
+        val email = rawEmail.trim().lowercase()
+        if (email.isBlank() || password.isEmpty()) return CredentialCheck.INVALID
+        val signIn = authPost(
+            "/token?grant_type=password",
+            JSONObject().put("email", email).put("password", password)
+        )
+        if (signIn.ok) {
+            val parsed = try { parseSession(JSONObject(signIn.body)) } catch (_: Exception) { null }
+                ?: return CredentialCheck.INVALID
+            if (parsed.email.isNotBlank() && !parsed.email.trim().equals(email, ignoreCase = true)) {
+                return CredentialCheck.INVALID
+            }
+            saveSession(parsed)
+            return CredentialCheck.VALID
+        }
+        return if (signIn.status == 0 || signIn.status >= 500) CredentialCheck.UNREACHABLE
+        else CredentialCheck.INVALID
+    }
+
+    /** Première connexion sur un nouvel appareil : authentification serveur obligatoire. */
+    suspend fun signInAndFetchWorkspaces(rawEmail: String, password: String): CloudAccountOutcome {
+        val email = rawEmail.trim().lowercase()
+        if (email.isBlank() || password.isEmpty()) {
+            return CloudAccountOutcome(false, message = "E-mail et mot de passe requis.")
+        }
+        val signIn = authPost(
+            "/token?grant_type=password",
+            JSONObject().put("email", email).put("password", password)
+        )
+        if (!signIn.ok) {
+            return when {
+                signIn.status == 0 || signIn.status >= 500 -> CloudAccountOutcome(
+                    false, unreachable = true,
+                    message = "Serveur indisponible. La première connexion exige une authentification en ligne."
+                )
+                signIn.status == 400 || signIn.status == 401 -> CloudAccountOutcome(
+                    false, message = "Identifiants refusés par le serveur."
+                )
+                else -> CloudAccountOutcome(false, message = "Connexion refusée : ${signIn.error}")
+            }
+        }
+        val parsed = try { parseSession(JSONObject(signIn.body)) } catch (_: Exception) { null }
+            ?: return CloudAccountOutcome(false, message = "Réponse d'authentification invalide.")
+        if (parsed.email.isNotBlank() && !parsed.email.trim().equals(email, ignoreCase = true)) {
+            return CloudAccountOutcome(false, message = "Le compte retourné ne correspond pas à l'adresse demandée.")
+        }
+        saveSession(parsed)
+        val ws = fetchWorkspaces(parsed.accessToken)
+        if (!ws.ok) return CloudAccountOutcome(false, unreachable = true, message = ws.error)
+        return CloudAccountOutcome(
+            true, message = "Authentifié sur le serveur.", workspaces = ws.items,
+            userId = parsed.userId, email = parsed.email
+        )
+    }
+
+    /**
+     * Création de compte explicitement demandée depuis l'écran d'inscription.
+     * Ne crée jamais de compte local si le serveur refuse ou est injoignable.
+     */
+    suspend fun registerCloudAccount(rawEmail: String, password: String, fullName: String): CloudAccountOutcome {
+        val email = rawEmail.trim().lowercase()
+        if (email.isBlank() || !email.contains("@")) {
+            return CloudAccountOutcome(false, message = "Adresse e-mail invalide.")
+        }
+        if (password.length < SecurityManager.MIN_ACCOUNT_PASSWORD_LEN) {
+            return CloudAccountOutcome(
+                false,
+                message = "Le mot de passe doit contenir au moins ${SecurityManager.MIN_ACCOUNT_PASSWORD_LEN} caractères."
+            )
+        }
+        val signUp = authPost(
+            "/signup",
+            JSONObject()
+                .put("email", email)
+                .put("password", password)
+                .put("data", JSONObject().put("full_name", fullName))
+        )
+        if (!signUp.ok) {
+            val err = signUp.error
+            return when {
+                signUp.status == 0 || signUp.status >= 500 -> CloudAccountOutcome(
+                    false, unreachable = true,
+                    message = "Serveur indisponible : la création de compte exige une connexion en ligne."
+                )
+                err.contains("already", ignoreCase = true) || err.contains("déjà", ignoreCase = true) ||
+                    err.contains("registered", ignoreCase = true) -> CloudAccountOutcome(
+                    false, message = "Un compte existe déjà pour cet e-mail. Utilisez la connexion."
+                )
+                else -> CloudAccountOutcome(false, message = "Création du compte refusée : $err")
+            }
+        }
+        val parsed = try { parseSession(JSONObject(signUp.body)) } catch (_: Exception) { null }
+        if (parsed == null) {
+            return CloudAccountOutcome(
+                false, pendingEmailConfirmation = true,
+                message = "Compte créé. Confirmez votre adresse e-mail puis connectez-vous pour activer la synchronisation."
+            )
+        }
+        saveSession(parsed)
+        val ws = fetchWorkspaces(parsed.accessToken)
+        if (!ws.ok) return CloudAccountOutcome(false, unreachable = true, message = ws.error)
+        return CloudAccountOutcome(
+            true, message = "Compte cloud créé.", workspaces = ws.items,
+            userId = parsed.userId, email = parsed.email
+        )
+    }
+
+    /**
+     * Appairage réel : le jeton est validé atomiquement côté serveur par claim_pairing_token
+     * (expiration, usage unique, révocation, société, approbation).
+     */
+    suspend fun claimPairingToken(localCompanyId: String, token: String, deviceName: String): PairingClaimOutcome {
+        val cleaned = token.trim()
+        if (cleaned.length < 16) return PairingClaimOutcome(false, false, "Jeton d'appairage invalide.")
+        var session = loadSession()
+            ?: return PairingClaimOutcome(false, false, "Connectez-vous avec votre compte serveur avant d'appairer cet appareil.")
+        if (session.expiresAtMs <= System.currentTimeMillis() + 5000L) {
+            val refreshed = authPost(
+                "/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", session.refreshToken)
+            )
+            val parsed = try { parseSession(JSONObject(refreshed.body)) } catch (_: Exception) { null }
+            if (!refreshed.ok || parsed == null) {
+                return PairingClaimOutcome(false, false, "Session expirée : reconnectez-vous avec votre compte.")
+            }
+            saveSession(parsed)
+            session = parsed
+        }
+        val res = rpc(
+            "claim_pairing_token",
+            JSONObject()
+                .put("p_token", cleaned)
+                .put("p_device_name", deviceName.ifBlank { "Appareil Android" }.take(120))
+                .put("p_platform", "ANDROID"),
+            session.accessToken
+        )
+        if (!res.ok) return PairingClaimOutcome(false, false, "Appairage refusé par le serveur : ${res.error}")
+        val row = try { JSONArray(res.body).optJSONObject(0) } catch (_: Exception) { null }
+            ?: return PairingClaimOutcome(false, false, "Réponse serveur d'appairage invalide.")
+        val cloudCompanyId = row.optString("company_id")
+        val deviceId = row.optString("device_id")
+        val role = row.optString("granted_role").ifBlank { "LECTEUR" }
+        val status = row.optString("approval_status").ifBlank { "APPROUVÉ" }
+        if (cloudCompanyId.isBlank() || deviceId.isBlank()) {
+            return PairingClaimOutcome(false, false, "Réponse serveur d'appairage incomplète.")
+        }
+        val existing = getLink(localCompanyId)
+        saveLink(
+            CloudLink(
+                localCompanyId = localCompanyId,
+                cloudCompanyId = cloudCompanyId,
+                role = role,
+                deviceId = deviceId,
+                cursorAt = existing?.cursorAt ?: 0L,
+                cursorType = existing?.cursorType ?: "",
+                cursorId = existing?.cursorId ?: ""
+            )
+        )
+        if (status == "EN_ATTENTE") {
+            return PairingClaimOutcome(
+                false, true,
+                "Appareil enregistré. Il attend l'approbation d'un administrateur avant la synchronisation."
+            )
+        }
+        return PairingClaimOutcome(true, false, "Appareil appairé à l'espace cloud ($role).")
+    }
+
+    /** Approbation ou révocation d'un appareil côté serveur (admin). */
+    suspend fun setDeviceApproval(localCompanyId: String, remoteDeviceId: String, approve: Boolean): CloudSyncOutcome {
+        val link = getLink(localCompanyId)
+            ?: return CloudSyncOutcome(false, 0, 0, 0, 1, "Espace non associé au cloud.")
+        var session = loadSession()
+            ?: return CloudSyncOutcome(false, 0, 0, 0, 1, "Session cloud expirée. Reconnectez-vous.")
+        if (session.expiresAtMs <= System.currentTimeMillis() + 5000L) {
+            val refreshed = authPost(
+                "/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", session.refreshToken)
+            )
+            val parsed = try { parseSession(JSONObject(refreshed.body)) } catch (_: Exception) { null }
+            if (!refreshed.ok || parsed == null) {
+                return CloudSyncOutcome(false, 0, 0, 0, 1, "Session expirée : action serveur impossible.")
+            }
+            saveSession(parsed)
+            session = parsed
+        }
+        val targetId = remoteDeviceId.ifBlank { link.deviceId }
+        val res = rpc(
+            "set_device_approval",
+            JSONObject().put("p_device_id", targetId).put("p_approved", approve),
+            session.accessToken
+        )
+        if (!res.ok) return CloudSyncOutcome(false, 0, 0, 0, 1, "Le serveur a refusé l'opération : ${res.error}")
+        return CloudSyncOutcome(true, 0, 0, 0, 0, if (approve) "Appareil approuvé sur le serveur." else "Appareil révoqué sur le serveur.")
     }
 }
