@@ -11,10 +11,6 @@ import { createTestDb, expectSqlError } from './harness.mjs';
 
 const uid = () => crypto.randomUUID();
 const execFileAsync = promisify(execFile);
-
-async function pgDumpAvailable() {
-  try { await execFileAsync('pg_dump', ['--version']); return true; } catch { return false; }
-}
 let sequence = 0;
 
 async function owner(testDb, label = 'Alpha') {
@@ -857,7 +853,6 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
 test('isolated recovery: PostgreSQL custom backup restores REVÊTEMENT data and secured RPCs', async () => {
   const ctx = await createTestDb();
   const { db, testDb, connectionString } = ctx;
-  const hasPgDump = await pgDumpAvailable();
   const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
   let targetName;
   let restored;
@@ -878,77 +873,43 @@ test('isolated recovery: PostgreSQL custom backup restores REVÊTEMENT data and 
 
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'revetement-pg16-'));
     const dumpFile = path.join(tempDir, 'revetement-backup.dump');
-    if (hasPgDump) {
-      await execFileAsync('pg_dump', [
-        '--format=custom',
-        '--no-owner',
-        '--no-acl',
-        '--file', dumpFile,
-        connectionString,
-      ]);
-    } else {
-      const runnerUid = typeof process.getuid === 'function' ? process.getuid() : 1000;
-      const runnerGid = typeof process.getgid === 'function' ? process.getgid() : 1000;
-      const dockerPg16 = [
-        'run', '--rm', '--network', 'host',
-        '--user', runnerUid + ':' + runnerGid,
-        '--volume', tempDir + ':/backup',
-        'postgres:16',
-      ];
-      await execFileAsync('docker', [
-        ...dockerPg16,
-        'pg_dump',
-        '--format=custom',
-        '--no-owner',
-        '--no-acl',
-        '--file', '/backup/revetement-backup.dump',
-        connectionString,
-      ]);
-    }
+    const runnerUid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+    const runnerGid = typeof process.getgid === 'function' ? process.getgid() : 1000;
+    const dockerPg16 = [
+      'run', '--rm', '--network', 'host',
+      '--user', runnerUid + ':' + runnerGid,
+      '--volume', tempDir + ':/backup',
+      'postgres:16',
+    ];
+    await execFileAsync('docker', [
+      ...dockerPg16,
+      'pg_dump',
+      '--format=custom',
+      '--no-owner',
+      '--no-acl',
+      '--file', '/backup/revetement-backup.dump',
+      connectionString,
+    ]);
     await fs.access(dumpFile);
-    if (hasPgDump) {
-      await execFileAsync('pg_restore', ['--list', dumpFile]);
-    } else {
-      const runnerUid = typeof process.getuid === 'function' ? process.getuid() : 1000;
-      const runnerGid = typeof process.getgid === 'function' ? process.getgid() : 1000;
-      const dockerPg16 = [
-        'run', '--rm', '--network', 'host',
-        '--user', runnerUid + ':' + runnerGid,
-        '--volume', tempDir + ':/backup',
-        'postgres:16',
-      ];
-      await execFileAsync('docker', [...dockerPg16, 'pg_restore', '--list', '/backup/revetement-backup.dump']);
-    }
+    await execFileAsync('docker', [
+      ...dockerPg16,
+      'pg_restore',
+      '--list',
+      '/backup/revetement-backup.dump',
+    ]);
 
     targetName = 'revetement_restore_' + uid().replaceAll('-', '');
     await admin.query('CREATE DATABASE "' + targetName + '"');
     const targetUrl = new URL(connectionString);
     targetUrl.pathname = '/' + targetName;
-    if (hasPgDump) {
-      await execFileAsync('pg_restore', [
-        '--no-owner',
-        '--no-acl',
-        '--dbname', targetUrl.toString(),
-        dumpFile,
-      ]);
-    } else {
-      const runnerUid = typeof process.getuid === 'function' ? process.getuid() : 1000;
-      const runnerGid = typeof process.getgid === 'function' ? process.getgid() : 1000;
-      const dockerPg16 = [
-        'run', '--rm', '--network', 'host',
-        '--user', runnerUid + ':' + runnerGid,
-        '--volume', tempDir + ':/backup',
-        'postgres:16',
-      ];
-      await execFileAsync('docker', [
-        ...dockerPg16,
-        'pg_restore',
-        '--no-owner',
-        '--no-acl',
-        '--dbname', targetUrl.toString(),
-        '/backup/revetement-backup.dump',
-      ]);
-    }
+    await execFileAsync('docker', [
+      ...dockerPg16,
+      'pg_restore',
+      '--no-owner',
+      '--no-acl',
+      '--dbname', targetUrl.toString(),
+      '/backup/revetement-backup.dump',
+    ]);
 
     restored = new pg.Client({ connectionString: targetUrl.toString() });
     await restored.connect();
