@@ -91,7 +91,7 @@ internal static class FormDialogs
             var cancelBtn = CreateButton(isReadOnly ? "Fermer" : "Annuler", isPrimary: false);
             cancelBtn.IsCancel = true;
             cancelBtn.Margin = new Thickness(0, 0, isReadOnly ? 0 : 10, 0);
-            cancelBtn.Click += (_, _) => Close();
+            cancelBtn.Click += (_, _) => { if (IsVisible) Close(); };
             btnPanel.Children.Add(cancelBtn);
 
             if (!isReadOnly)
