@@ -46,6 +46,11 @@ jobs:
             [xml]$x = Get-Content $f.FullName
             $c = $x.TestRun.ResultSummary.Counters
             Write-Host "WINDOWS_TEST_TOTALS total=$($c.total) executed=$($c.executed) passed=$($c.passed) failed=$($c.failed)"
+            foreach ($r in $x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -ne 'Passed' }) {
+              Write-Host "FAILED_TEST $($r.testName)"
+              Write-Host $r.Output.ErrorInfo.Message
+              if ($r.Output.ErrorInfo.StackTrace) { Write-Host $r.Output.ErrorInfo.StackTrace }
+            }
           }
 
       - name: Publish self-contained win-x64 executable
