@@ -72,7 +72,11 @@ public partial class MainWindow : Window
         RegisterFilter(FilterAppointments, GridAppointments);
         RegisterFilter(FilterReminders, GridReminders);
         RegisterFilter(FilterStock, GridStock);
+        RegisterFilter(FilterStockMovements, GridStockMovements);
         RegisterFilter(FilterInvoices, GridInvoices);
+        RegisterFilter(FilterDevices, GridDevices);
+        RegisterFilter(FilterConflicts, GridConflicts);
+        RegisterFilter(FilterAuditLogs, GridAuditLogs);
         RegisterFilter(FilterTrash, GridTrash);
         RegisterFilter(FilterBackups, GridBackups);
     }
