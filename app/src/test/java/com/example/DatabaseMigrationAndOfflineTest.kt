@@ -179,7 +179,7 @@ class DatabaseMigrationAndOfflineTest {
             assertTrue(persistedConflict.serverPayloadJson.contains("version"))
 
             val employee = db2.employeeDao().getAllSnapshot(company.id).first { it.fullName == "Mourad A." }
-            val firstQueued = db2.syncDao().getLatestOutboxForEntity(company.id, "EMPLOYÉ", employee.id)
+            val firstQueued = db2.syncDao().getLatestOutboxForEntity(company.id, "EMPLOYEE", employee.id)
                 ?: throw AssertionError("Expected initial CREATE outbox operation")
             db2.syncDao().insertOutbox(firstQueued.copy(status = "CONFLIT", remoteConflictId = "remote-conflict-1"))
             db2.syncDao().upsertServerVersion(
