@@ -41,7 +41,14 @@ Remote state was refreshed with `git fetch --all --prune` and the GitHub REST AP
 - Windows notifications only while the app process (tray icon) is running; no background autostart task.
 - Android remote device list/approval UI is still local (server RPC available in `CloudSyncClient.setDeviceApproval`).
 
-## 5. Safety boundary
+## 5. Verification evidence (CI, commit `184357e`)
+
+- Android CI (success): https://github.com/lunderclub9-gif/app2/actions/runs/50954540104 — unit + Robolectric tests, lintVitalRelease, debug APK build, APK signature verification, test report upload.
+- Windows CI (success): https://github.com/lunderclub9-gif/app2/actions/runs/50954540215 — Release build, xUnit tests, self-contained publish, Inno Setup installer build and checksum.
+- New Android tests: `ReminderAndOfflinePolicyTest` (lead days per category, notification preferences, background-sync skip without session, server pairing short-token rejection).
+- Not run in this environment: PostgreSQL 17 isolated restore, physical Android device, physical Windows 11 install/upgrade, release signing with owner key (blocked as documented).
+
+## 6. Safety boundary
 
 - `main` untouched; no force-push; no branch deleted; no production Supabase access or migration applied; no release published.
 - Database tests run against PostgreSQL 16 in CI only; migration 010 remains gated on the PostgreSQL 17 restore evidence document.
