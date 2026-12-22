@@ -1085,6 +1085,17 @@ class CompanyGuardRepository(
         ).use { cursor -> cursor.moveToFirst() && cursor.getInt(0) != 0 }
     }
 
+    private fun normalizeSyncEntityType(raw: String): String = when (raw.trim().uppercase()) {
+        "EMPLOYÉ" -> "EMPLOYEE"
+        "VÉHICULE" -> "VEHICLE"
+        "ÉQUIPEMENT" -> "EQUIPMENT"
+        "CONTRAT" -> "CONTRACT"
+        "TÂCHE" -> "TASK"
+        "RENDEZ-VOUS" -> "APPOINTMENT"
+        "FACTURE" -> "INVOICE"
+        else -> raw.trim().uppercase()
+    }
+
     private suspend fun currentEntityVersion(entityType: String, entityId: String): Int? {
         val table = when (entityType) {
             "EMPLOYÉ", "EMPLOYEE" -> "employees"
@@ -1118,7 +1129,7 @@ class CompanyGuardRepository(
         // captured before their local DAO mutation.
         val payloadVersion = try { JSONObject(payloadJson).optInt("version", 1) } catch (_: Exception) { 1 }
         val previous = db.syncDao().getLatestOutboxForEntity(companyId, entityType, entityId)
-        val authoritativeVersion = db.syncDao().getServerVersion(companyId, entityType, entityId)
+        val authoritativeVersion = db.syncDao().getServerVersion(companyId, normalizeSyncEntityType(entityType), entityId)
         val derivedBase = when {
             operation == "CREATE" -> 0
             baseVersion != null -> baseVersion
