@@ -178,7 +178,7 @@ fun DashboardScreen(
                 Box(
                     modifier = Modifier.background(
                         Brush.horizontalGradient(
-                            if (sem.isDark) listOf(Color(0xFF141E2E), Color(0xFF161C26))
+                            if (sem.isDark) listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceContainerLow)
                             else listOf(Color(0xFFF0F4FC), Color(0xFFFFFFFF))
                         )
                     )
@@ -290,7 +290,7 @@ fun DashboardScreen(
                         label = "Équipements",
                         value = state.equipment.size.toString(),
                         icon = Icons.Default.Build,
-                        accent = Color(0xFF818CF8),
+                        accent = Color(0xFF9165E8),
                         subtitle = "${state.equipment.count { it.conditionStatus == "EN PANNE" }} panne(s)",
                         onClick = { onNavigate(AppRoute.FLEET_EQUIPMENT) },
                         modifier = Modifier.weight(1f)
@@ -394,7 +394,7 @@ fun DashboardScreen(
                         bars = listOf(
                             ChartSegment("Pers.", state.employees.size.toFloat(), MaterialTheme.colorScheme.primary),
                             ChartSegment("Véhic.", state.vehicles.size.toFloat(), sem.info),
-                            ChartSegment("Engins", state.equipment.size.toFloat(), Color(0xFF818CF8)),
+                            ChartSegment("Engins", state.equipment.size.toFloat(), Color(0xFF9165E8)),
                             ChartSegment("Contr.", state.contracts.size.toFloat(), sem.warning),
                             ChartSegment("Stock", state.stockItems.size.toFloat(), sem.success)
                         )

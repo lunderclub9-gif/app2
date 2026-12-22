@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CompanyGuard.Desktop.Views"
         Title="REVÊTEMENT — Gestion d'entreprise hors ligne"
-        Height="800" Width="1340" MinHeight="660" MinWidth="1060"
+        Height="800" Width="1340" MinHeight="620" MinWidth="980"
         WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/CompanyGuard;component/Assets/CompanyGuard.ico"
         Background="{DynamicResource BgPrimary}"
@@ -14,13 +14,14 @@
         <local:AmountToDzdConverter x:Key="DzdConv"/>
         <local:FileSizeConverter x:Key="SizeConv"/>
         <local:BoolToOuiNonConverter x:Key="BoolConv"/>
+        <local:NavigationGlyphConverter x:Key="NavigationGlyphConverter"/>
 
         <Style x:Key="CardBorder" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="14"/>
-            <Setter Property="Padding" Value="20"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="18"/>
         </Style>
 
         <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
@@ -100,22 +101,44 @@
         <Style x:Key="NavBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource SidebarTextMuted}"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="3,0,0,0"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="Padding" Value="10,7"/>
             <Setter Property="Margin" Value="8,2"/>
+            <Setter Property="MinHeight" Value="42"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="28" Height="28" CornerRadius="7"
+                                        Background="{DynamicResource SidebarIconSurface}">
+                                    <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource NavigationGlyphConverter}}"
+                                               FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                               Foreground="{DynamicResource SidebarIconAccent}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ContentPresenter Margin="10,0,0,0"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SidebarHover}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource SidebarText}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -139,9 +162,9 @@
         </Style>
 
         <Style x:Key="SidebarNavBtn" TargetType="Button" BasedOn="{StaticResource NavBtn}">
-            <Setter Property="Margin" Value="10,2"/>
-            <Setter Property="Padding" Value="14,10"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Margin" Value="8,2"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="FontSize" Value="12.5"/>
         </Style>
 
         <Style TargetType="DataGrid">
@@ -326,6 +349,26 @@
                                 </UniformGrid>
                             </StackPanel>
                         </Border>
+                        <Border Background="{DynamicResource SidebarProfileBg}" BorderBrush="{DynamicResource BorderSubtle}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,9" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource AccentBlueContainer}">
+                                    <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                               Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding CurrentUser.FullName}" Foreground="{DynamicResource SidebarText}"
+                                               FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding CurrentUser.Role}" Foreground="{DynamicResource SidebarTextMuted}"
+                                               FontSize="10" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                         <Button Content="Verrouiller / Déconnexion" Style="{StaticResource SidebarNavBtn}" Foreground="{DynamicResource SidebarTextMuted}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click" Margin="0"/>
                     </StackPanel>
 
@@ -362,15 +405,8 @@
             <DockPanel Grid.Column="1">
                 <!-- Barre de statut -->
                 <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,9">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding CurrentUser.FullName}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="6" Padding="7,2">
-                                <TextBlock Text="{Binding CurrentUser.Role}" FontSize="9.5" FontWeight="Bold" Foreground="White"/>
-                            </Border>
-                        </StackPanel>
-                        <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource SidebarTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    </DockPanel>
+                    <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource SidebarTextMuted}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </Border>
 
                 <!-- Contenu dynamique des modules -->
@@ -423,12 +459,13 @@
                                 </Grid>
                             </Border>
 
-                            <DockPanel Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Center">
                                 <TextBlock Text="INDICATEURS OPÉRATIONNELS" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
-                                <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBlueContainer}" CornerRadius="6" Padding="8,3">
+                                <Border Background="{DynamicResource AccentBlueContainer}" CornerRadius="6" Padding="8,3"
+                                        Margin="9,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="DONNÉES LOCALES" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
                                 </Border>
-                            </DockPanel>
+                            </StackPanel>
 
                             <!-- Grille de 8 KPI réels -->
                             <UniformGrid Columns="4" Margin="0,0,0,14">
