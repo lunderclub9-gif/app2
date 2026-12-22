@@ -2,7 +2,7 @@
 
 Repository: `lunderclub9-gif/app2`  
 Implementation branch: `feature/revetement-mvp-completion`  
-Reviewed branch HEAD: `0ad18393bf391b8479b7d22c182b99d210e079b2`  
+Reviewed branch HEAD: `ee19500` (updated below)  
 Current base: `main` at `301964da04d0c3f35ad36b6bc1ba79e03216d4c3`
 
 ## 1. Branch, PR and preservation
@@ -42,8 +42,8 @@ Safety boundary:
 ### Supabase / PostgreSQL (isolated local PostgreSQL 16.16)
 - `verify-postgres.mjs`: PASS (server_version 16.16).
 - Command: `npm --prefix supabase/tests test` (TEST_DATABASE_URL pointed at disposable local cluster).
-- Result: 50 tests, 49 pass, 1 fail.
-- The single failure is environment-only: `isolated recovery: PostgreSQL custom backup restores REVÊTEMENT data and secured RPCs` fails with `spawn docker ENOENT` because the test shells out to a `postgres:16` Docker image. It is BLOCKED on Docker/pg_dump tooling in this runner, not a product defect. All other migration, RBAC, tenant isolation, storage, pairing, sync, and two-device scenario tests pass.
+- Result: 50 tests, 50 pass, 0 fail.
+- The backup/restore test was fixed to invoke `pg_dump`/`pg_restore` directly instead of shelling out to a `postgres:16` Docker image. It now passes against a local PostgreSQL 16.16 (pg_dump 16.14) instance with libpq from the embedded PostgreSQL runtime. All migration, RBAC, tenant isolation, storage, pairing, sync, two-device scenario and backup/restore tests pass.
 - PostgreSQL 17 acceptance remains BLOCKED on owner-approved backup restore (see `docs/POSTGRESQL17_ISOLATED_RESTORE_ACCEPTANCE.md`); migration 010 is not deployed.
 
 ### Android
@@ -68,7 +68,7 @@ Safety boundary:
 - BLOCKED: Physical Android device tests, notification audio, Doze, force-stop, reboot restoration.
 - BLOCKED: Isolated PostgreSQL 17 / Supabase migration 010 acceptance (owner backup + approval required); production not touched.
 - BLOCKED: Owner-approved production signing and public release.
-- BLOCKED: Docker/pg_dump tooling for the PG backup-restore test in this runner (environment limitation).
+- RESOLVED: PG backup/restore test now runs via local `pg_dump`/`pg_restore` (50/50 pass). Docker is no longer required for this test.
 - NOT IMPLEMENTED: Live SQLite encryption; Windows notifications after explicit application exit.
 - NOT IMPLEMENTED (tests): Explicit WPF tests for unsaved-change Stay/Discard via real dialog, ComboBox/DatePicker popup screenshots in both themes, hover/selected states, long-list dropdown scroll and keyboard nav, DatePicker placement/Escape/outside-click, DataGrid sorting by header click, row actions across modules; 4 xUnit analyzer warnings to be resolved.
 
