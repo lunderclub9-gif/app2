@@ -75,3 +75,20 @@ The automatic Windows + Android release workflow runs validation/build jobs for 
 - Production Supabase was not accessed or changed; migration 010 was not deployed.
 - No public release was published.
 - The Windows redesign remains partial until remaining screens, visual inspection and real interactions are accepted.
+
+## 7. Update 4 — Windows UI interaction tests green (2026-12-22)
+
+- Reviewed branch HEAD: `424ce34` (feature/revetement-production-readiness).
+- Normal merge commit `5288bec` integrated `origin/main`; no force-push or history rewrite.
+- PR #37 is now closed/merged in GitHub at old head `2678e64`; the branch has 8 new commits after that merge. A follow-up PR is required for the remaining commits.
+- Windows CI run for HEAD `424ce34`: https://github.com/lunderclub9-gif/app2/actions/runs/51041667758 — status SUCCESS.
+  - Release build, xUnit, self-contained publish, Inno Setup installer, size/SHA-256 and artifact uploads completed.
+  - Windows executed tests: 21 total (15 CoreLogic + 6 WPF UI), 0 failed, 0 skipped from source/test inventory; exact TRX counters were published in CI.
+- Fixes in this update:
+  - `FormDialogs.cs`: cancel button no longer calls `Close()` after `IsCancel` has already closed the dialog.
+  - `WpfUiTests.cs`: French culture in the isolated UI fixture; invoice line price set in the representative invoice form test.
+- Remaining blockers:
+  - Physical Windows 11 visual/keyboard/accessibility/installation checks.
+  - Physical Android device tests, Doze/audio and notification checks.
+  - Isolated PostgreSQL 17 / Supabase migration and RLS acceptance.
+  - Owner-approved production signing/public release.
