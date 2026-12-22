@@ -40,7 +40,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee gradle-test.log
+          if ! ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee gradle-test.log; then
+            echo "First test attempt failed; retrying once to absorb transient Robolectric/CDN download errors."
+            sleep 10
+            ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee -a gradle-test.log
+          fi
 
       - name: Report Android test/compile failures
         if: failure()
