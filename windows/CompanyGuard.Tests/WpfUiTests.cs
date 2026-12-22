@@ -34,7 +34,7 @@ public sealed class WpfUiTests
             var window = env.Window;
             var vm = env.ViewModel;
 
-            Assert.Equal(1, vm.Users.Count);
+            Assert.Single(vm.Users);
             Assert.Contains("REVÊTEMENT", window.Title);
             Assert.Equal(Visibility.Collapsed, Find<Grid>(window, "AuthPanel").Visibility);
             Assert.Equal(Visibility.Visible, Find<Grid>(window, "MainShell").Visibility);
@@ -100,7 +100,7 @@ public sealed class WpfUiTests
 
                 box.Text = "zzz-no-such-row-zzz";
                 WpfSuite.Pump();
-                Assert.Equal(0, grid.Items.Count);
+                Assert.Empty(grid.Items);
 
                 box.Text = "";
                 WpfSuite.Pump();
@@ -125,7 +125,7 @@ public sealed class WpfUiTests
 
             var grid = Find<DataGrid>(window, "GridEmployees");
             Assert.Equal(vm.Employees.Count, grid.Items.Count);
-            Assert.Equal(1, grid.Items.Count); // Bob is seeded in the trash, Alice stays active.
+            Assert.Single(grid.Items); // Bob is seeded in the trash, Alice stays active.
             grid.SelectedIndex = 0;
             Assert.IsType<EmployeeEntity>(grid.SelectedItem);
 
@@ -135,7 +135,7 @@ public sealed class WpfUiTests
             grid.Items.SortDescriptions.Clear();
             grid.Items.SortDescriptions.Add(new System.ComponentModel.SortDescription(column.SortMemberPath, System.ComponentModel.ListSortDirection.Descending));
             WpfSuite.Pump();
-            Assert.Equal(1, grid.Items.Count);
+            Assert.Single(grid.Items);
 
             // Real action: "Terminer" task handler updates the selected task.
             nav.Children.OfType<Button>().First(b => (b.Tag as string) == "TASKS")
