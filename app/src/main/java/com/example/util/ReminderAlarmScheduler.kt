@@ -47,7 +47,7 @@ object ReminderAlarmScheduler {
             val parsed = raw.split(",").mapNotNull { it.trim().toLongOrNull() }
             if (parsed.isNotEmpty()) return parsed
         }
-        val base = defaultThresholds[category.uppercase()] ?: listOf(7, 1, 0)
+        val base: List<Long> = defaultThresholds[category.uppercase()] ?: listOf(7L, 1L, 0L)
         return if (severity.uppercase() == "URGENT") base.filter { it <= 7L }.ifEmpty { listOf(0L) } else base
     }
 
