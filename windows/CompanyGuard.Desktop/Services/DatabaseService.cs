@@ -19,10 +19,7 @@ public sealed class DatabaseService
 
     public DatabaseService(string? customDataDir = null)
     {
-        DataDirectory = customDataDir ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CompanyGuard"
-        );
+        DataDirectory = customDataDir ?? AppPaths.DataRoot;
         Directory.CreateDirectory(DataDirectory);
         DocumentsDirectory = Path.Combine(DataDirectory, "documents");
         BackupsDirectory = Path.Combine(DataDirectory, "backups");
