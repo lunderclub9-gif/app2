@@ -106,7 +106,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public int ContractsCount => Contracts.Count;
     public int ActiveContractsCount => Contracts.Count(c => c.Status == "ACTIF");
     public int OpenTasksCount => Tasks.Count(t => t.Status != "TERMINÉE");
-    public int UpcomingAppointmentsCount => Appointments.Count(a => a.StartsAt >= Formatters.NowMs() - 3600_000L);
+    public int UpcomingAppointmentsCount => Appointments.Count(a => a.StartsAt >= Formatters.NowMs());
     public int UnreadRemindersCount => Reminders.Count(r => !r.IsRead && !r.IsSnoozed);
     public int LowStockCount => StockItems.Count(s => s.Quantity <= s.MinThreshold);
     public int PendingOutboxCount => Outbox.Count(o => o.Status == "EN_ATTENTE");
@@ -122,6 +122,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return (double)Math.Clamp(paid / total * 100m, 0m, 100m);
         }
     }
+
+    // Dashboard priorities (derived from real loaded data)
+    public ObservableCollection<DerivedReminder> OverdueReminders { get; } = [];
+    public ObservableCollection<TaskEntity> AttentionTasks { get; } = [];
+    public ObservableCollection<AppointmentEntity> NextAppointments { get; } = [];
+    public ObservableCollection<AuditLogEntity> RecentActivity { get; } = [];
+    public int OverdueRemindersCount => OverdueReminders.Count;
+    public int AttentionTasksCount => AttentionTasks.Count;
+    public string OverdueRemindersHint => OverdueReminders.Count > 0 ? "" : "Aucune alerte en retard.";
+    public string AttentionTasksHint => AttentionTasks.Count > 0 ? "" : "Aucune tâche en attente.";
+    public string NextAppointmentsHint => NextAppointments.Count > 0 ? "" : "Aucun rendez-vous à venir.";
+    public string RecentActivityHint => RecentActivity.Count > 0 ? "" : "Aucune activité récente.";
 
     // Collections
     public ObservableCollection<EmployeeEntity> Employees { get; } = [];
@@ -319,6 +331,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RebuildTrash(cid);
         RecomputeReminders();
         Diagnostics = Db.GetDiagnostics(cid);
+        RefreshDashboardPriorities();
 
         OnPropertyChanged(nameof(EmployeesCount));
         OnPropertyChanged(nameof(VehiclesCount));
@@ -330,6 +343,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(UnreadRemindersCount));
         OnPropertyChanged(nameof(LowStockCount));
         OnPropertyChanged(nameof(PendingOutboxCount));
+        OnPropertyChanged(nameof(OverdueRemindersCount));
+        OnPropertyChanged(nameof(AttentionTasksCount));
         OnPropertyChanged(nameof(TotalInvoicedLabel));
         OnPropertyChanged(nameof(TotalPaidLabel));
         OnPropertyChanged(nameof(InvoiceCollectionPct));
@@ -383,6 +398,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             list.Add(new DerivedReminder(id, $"Stock bas : {s.Name}", $"{s.Quantity} {s.Unit} (seuil {s.MinThreshold})", "STOCK", null, s.Quantity <= 0 ? "URGENT" : "ATTENTION", st?.IsRead == true, st?.SnoozedUntilAt > now));
         }
         Replace(Reminders, list.OrderBy(r => r.IsSnoozed).ThenBy(r => r.IsRead).ThenBy(r => r.Severity == "URGENT" ? 0 : 1));
+        RefreshDashboardPriorities();
+    }
+
+    private void RefreshDashboardPriorities()
+    {
+        var now = Formatters.NowMs();
+
+        OverdueReminders.Clear();
+        foreach (var r in Reminders)
+        {
+            if (r.DueAt.HasValue && r.DueAt.Value < now && !r.IsSnoozed)
+            {
+                OverdueReminders.Add(r);
+            }
+        }
+
+        AttentionTasks.Clear();
+        foreach (var t in Tasks.Where(t => t.Status != "TERMINÉE"))
+        {
+            var isOverdue = t.DueDateAt.HasValue && t.DueDateAt.Value <= now;
+            if (t.Priority == "URGENT" || isOverdue)
+            {
+                AttentionTasks.Add(t);
+            }
+        }
+
+        NextAppointments.Clear();
+        foreach (var a in Appointments.Where(a => a.StartsAt >= now).OrderBy(a => a.StartsAt).Take(5))
+        {
+            NextAppointments.Add(a);
+        }
+
+        RecentActivity.Clear();
+        foreach (var l in AuditLogs.OrderByDescending(l => l.CreatedAt).Take(8))
+        {
+            RecentActivity.Add(l);
+        }
     }
 
     public void SaveEmployeeRecord(EmployeeEntity entity, bool isNew)

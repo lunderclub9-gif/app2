@@ -332,7 +332,7 @@
                                             <TextBlock Text="Paiements enregistrés" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </Border>
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Padding="8,0">
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                         <DockPanel Margin="0,0,0,8">
                                             <TextBlock DockPanel.Dock="Right" Text="{Binding InvoiceCollectionPct, StringFormat={}{0:0} %}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}"/>
                                             <TextBlock Text="TAUX D'ENCAISSEMENT" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
@@ -341,6 +341,91 @@
                                         <TextBlock Text="Part du chiffre facturé déjà encaissée" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,7,0,0"/>
                                     </StackPanel>
                                 </Grid>
+                            </Border>
+
+                            <!-- PRIORITÉS DU JOUR : alertes dépassées, tâches en attente, prochains rendez-vous -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.15*"/>
+                                        <ColumnDefinition Width="1.15*"/>
+                                        <ColumnDefinition Width="1.7*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderFine}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Rappels en retard" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentDanger}"/>
+                                            <TextBlock Text="{Binding OverdueRemindersCount}" FontSize="12" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                            <TextBlock Text="{Binding OverdueRemindersHint}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                            <ListBox ItemsSource="{Binding OverdueReminders}" Margin="0,6,0,0" BorderThickness="0" Background="Transparent">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="1" Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderFine}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Tâches en attente" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}"/>
+                                            <TextBlock Text="{Binding AttentionTasksCount}" FontSize="12" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                            <TextBlock Text="{Binding AttentionTasksHint}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                            <ListBox ItemsSource="{Binding AttentionTasks}" Margin="0,6,0,0" BorderThickness="0" Background="Transparent">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                                            <TextBlock Text="{Binding AssigneeName}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                                            <TextBlock Text="{Binding DueDateAt, Converter={StaticResource DateConv}}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderFine}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                        <StackPanel>
+                                            <TextBlock Text="Prochains rendez-vous" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                                            <TextBlock Text="{Binding NextAppointmentsHint}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                            <ListBox ItemsSource="{Binding NextAppointments}" Margin="0,6,0,0" BorderThickness="0" Background="Transparent">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                                            <TextBlock Text="{Binding Location}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                                            <TextBlock Text="{Binding StartsAt, Converter={StaticResource DateTimeConv}}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <!-- ACTIVITÉ RÉCENTE -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="ACTIVITÉ RÉCENTE" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                                    <TextBlock Text="Dernières entrées du journal d'audit (8)." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{Binding RecentActivityHint}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding RecentActivity}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Acteur" Binding="{Binding ActorName}" Width="1.2*"/>
+                                            <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="1.5*"/>
+                                            <DataGridTextColumn Header="Cible" Binding="{Binding TargetLabel}" Width="1.2*"/>
+                                            <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateConv}}" Width="1.1*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
                             </Border>
 
                             <DockPanel Margin="0,0,0,10">
