@@ -59,6 +59,18 @@ sealed class BackgroundSyncOutcome {
     object Failure : BackgroundSyncOutcome()
 }
 
+/** Résultat de connexion : soit un espace existe, soit le compte doit appairer son appareil. */
+sealed class LoginOutcome {
+    data class Authenticated(val user: UserAccountEntity, val company: CompanyEntity) : LoginOutcome()
+    data class PairingRequired(val email: String, val message: String) : LoginOutcome()
+    data class Failed(val message: String) : LoginOutcome()
+}
+
+sealed class PairingCompletion {
+    data class Approved(val user: UserAccountEntity, val company: CompanyEntity) : PairingCompletion()
+    data class PendingApproval(val message: String) : PairingCompletion()
+}
+
 data class SyncRunResult(
     val success: Boolean,
     val pushedCount: Int,
@@ -107,16 +119,20 @@ fun composeServerBaseUrl(rawUrl: String, rawPort: String = ""): Result<String> {
 
 class CompanyGuardRepository(
     private val context: Context,
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    httpClientOverride: OkHttpClient? = null,
+    cloudOverride: CloudSyncClient? = null
 ) {
     private val backupManager = BackupManager(context, db)
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = httpClientOverride ?: OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
     // Synchronisation cloud automatique REVÊTEMENT (Supabase)
-    val cloud: CloudSyncClient = CloudSyncClient(context, db, httpClient)
+    val cloud: CloudSyncClient = cloudOverride ?: CloudSyncClient(context, db, httpClient)
+    private val pairingPrefs = context.getSharedPreferences("cg_pairing_pending", Context.MODE_PRIVATE)
+    private fun deviceName() = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Appareil Android" }
 
     /**
      * Point d'entrée WorkManager : restaure la session protégée, vérifie le lien société,
@@ -149,6 +165,9 @@ class CompanyGuardRepository(
                     .putLong("last_sync_at", res.syncedAt ?: System.currentTimeMillis())
                     .apply()
                 BackgroundSyncOutcome.Success
+            } else if (res.nonRetryable) {
+                // Appareil révoqué, jeton refusé ou accès retiré : ne pas réessayer en boucle.
+                BackgroundSyncOutcome.Failure
             } else if (isTransientSyncMessage(res.message)) {
                 BackgroundSyncOutcome.Retry
             } else {
@@ -321,15 +340,25 @@ class CompanyGuardRepository(
      * - Compte inconnu de cet appareil : authentification serveur obligatoire, puis cache local.
      */
     suspend fun loginVerified(email: String, password: String): Result<Pair<UserAccountEntity, CompanyEntity>> =
-        withContext(Dispatchers.IO) {
-            val cleanEmail = email.trim().lowercase()
-            if (cleanEmail.isBlank() || password.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("E-mail et mot de passe requis."))
-            }
-            val existing = db.userAccountDao().getByEmail(cleanEmail)
-            if (existing == null) return@withContext loginFirstTimeCloud(cleanEmail, password)
-            return@withContext when (cloud.checkCredentials(cleanEmail, password)) {
-                CredentialCheck.INVALID -> Result.failure(IllegalArgumentException("Identifiants refusés par le serveur."))
+        when (val outcome = loginOrPair(email, password)) {
+            is LoginOutcome.Authenticated -> Result.success(outcome.user to outcome.company)
+            is LoginOutcome.PairingRequired -> Result.failure(IllegalArgumentException(outcome.message))
+            is LoginOutcome.Failed -> Result.failure(IllegalArgumentException(outcome.message))
+        }
+
+    /**
+     * Connexion complète : restaure l'espace existant, ou demande un appairage contrôlé
+     * si le compte serveur n'a encore aucune adhésion. Aucun compte local autonome n'est créé.
+     */
+    suspend fun loginOrPair(email: String, password: String): LoginOutcome = withContext(Dispatchers.IO) {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || password.isEmpty()) {
+            return@withContext LoginOutcome.Failed("E-mail et mot de passe requis.")
+        }
+        val existing = db.userAccountDao().getByEmail(cleanEmail)
+        if (existing != null) {
+            val local = when (cloud.checkCredentials(cleanEmail, password)) {
+                CredentialCheck.INVALID -> Result.failure<Pair<UserAccountEntity, CompanyEntity>>(IllegalArgumentException("Identifiants refusés par le serveur."))
                 CredentialCheck.UNREACHABLE -> login(cleanEmail, password)
                 CredentialCheck.VALID -> {
                     if (!SecurityManager.verifyPassword(password.toCharArray(), existing.passwordHash, existing.passwordSalt)) {
@@ -341,24 +370,41 @@ class CompanyGuardRepository(
                     login(cleanEmail, password)
                 }
             }
+            return@withContext local.fold(
+                onSuccess = { (u, c) -> LoginOutcome.Authenticated(u, c) },
+                onFailure = { LoginOutcome.Failed(it.message ?: "Échec de connexion.") }
+            )
         }
+        loginFirstTimeCloud(cleanEmail, password)
+    }
 
-    private suspend fun loginFirstTimeCloud(cleanEmail: String, password: String): Result<Pair<UserAccountEntity, CompanyEntity>> =
+    /** E-mail du compte serveur en attente d'appairage, s'il existe. */
+    fun pendingPairingEmail(): String? =
+        pairingPrefs.getString("email", null)?.takeIf { it.isNotBlank() }
+
+    fun clearPendingPairing() {
+        pairingPrefs.edit().remove("email").apply()
+        cloud.forgetSession()
+    }
+
+    private suspend fun loginFirstTimeCloud(cleanEmail: String, password: String): LoginOutcome =
         withContext(Dispatchers.IO) {
             val outcome = cloud.signInAndFetchWorkspaces(cleanEmail, password)
             if (!outcome.authenticated) {
-                return@withContext Result.failure(
-                    IllegalArgumentException(outcome.message.ifBlank { "Connexion refusée par le serveur." })
+                return@withContext LoginOutcome.Failed(
+                    outcome.message.ifBlank { "Connexion refusée par le serveur." }
                 )
             }
             if (outcome.workspaces.isEmpty()) {
-                return@withContext Result.failure(
-                    IllegalArgumentException("Compte reconnu, mais aucun espace entreprise n'est associé. Demandez une invitation ou un jeton d'appairage.")
+                pairingPrefs.edit().putString("email", cleanEmail).apply()
+                return@withContext LoginOutcome.PairingRequired(
+                    cleanEmail,
+                    "Compte reconnu. Saisissez le jeton d'appairage fourni par votre administrateur pour rejoindre votre entreprise."
                 )
             }
             if (outcome.workspaces.size > 1) {
-                return@withContext Result.failure(
-                    IllegalArgumentException("Ce compte appartient à plusieurs entreprises. Contactez un administrateur.")
+                return@withContext LoginOutcome.Failed(
+                    "Ce compte appartient à plusieurs entreprises. Contactez un administrateur."
                 )
             }
             val ws = outcome.workspaces.single()
@@ -391,7 +437,7 @@ class CompanyGuardRepository(
                 id = Formatters.newUuid(),
                 companyId = companyId,
                 userId = userId,
-                deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                deviceName = deviceName(),
                 platform = "ANDROID",
                 pairingCode = SecurityManager.generateDeviceCode(),
                 approvalStatus = "EN_ATTENTE",
@@ -408,8 +454,83 @@ class CompanyGuardRepository(
             val status = if (connection.connected) "APPROUVÉ" else "EN_ATTENTE"
             db.deviceDao().updateStatus(device.id, status, false)
             SecurityManager.saveSessionSecurely(context, userId, companyId)
-            Result.success(user to company)
+            LoginOutcome.Authenticated(user, company)
         }
+
+    /**
+     * Finalise l'appairage d'un compte sans espace. Le RPC claim_pairing_token valide
+     * le jeton (expiration, usage unique, révocation). Le mapping local n'est créé
+     * qu'après un retour serveur valide, avec l'entreprise, le rôle, l'appareil et
+     * le statut d'approbation renvoyés par le serveur.
+     */
+    suspend fun completePairingAfterLogin(token: String): Result<PairingCompletion> = withContext(Dispatchers.IO) {
+        val email = pendingPairingEmail()
+            ?: return@withContext Result.failure(IllegalStateException("Aucune connexion en attente d'appairage."))
+        if (token.trim().length < 16) {
+            return@withContext Result.failure(IllegalArgumentException("Jeton d'appairage invalide."))
+        }
+        if (!cloud.hasStoredSession()) {
+            return@withContext Result.failure(IllegalStateException("Session expirée. Reconnectez-vous pour appairer cet appareil."))
+        }
+        val claim = cloud.claimPairingForNewAccount(token, deviceName())
+        if (!claim.ok) {
+            return@withContext Result.failure(IllegalStateException(claim.message.ifBlank { "Appairage refusé par le serveur." }))
+        }
+        if (db.companyDao().getById(claim.cloudCompanyId) != null) {
+            return@withContext Result.failure(IllegalStateException("Cet espace est déjà présent sur cet appareil."))
+        }
+        val now = System.currentTimeMillis()
+        val workspaceLabel = cloud.workspaceName(claim.cloudCompanyId).ifBlank { "Entreprise" }
+        val company = CompanyEntity(
+            id = claim.cloudCompanyId,
+            name = workspaceLabel,
+            email = email,
+            currency = "DZD",
+            workspaceMode = "CENTRAL_LINKED",
+            createdAt = now,
+            updatedAt = now
+        )
+        val user = UserAccountEntity(
+            id = Formatters.newUuid(),
+            companyId = company.id,
+            fullName = email.substringBefore('@'),
+            email = email,
+            role = claim.role,
+            passwordHash = "",
+            passwordSalt = "",
+            isCentralAccount = true,
+            lastLoginAt = now,
+            createdAt = now
+        )
+        val device = ConnectedDeviceEntity(
+            id = claim.deviceId,
+            companyId = company.id,
+            userId = user.id,
+            deviceName = deviceName(),
+            platform = "ANDROID",
+            pairingCode = SecurityManager.generateDeviceCode(),
+            approvalStatus = claim.approvalStatus,
+            isCurrentDevice = true,
+            lastSeenAt = now
+        )
+        cloud.saveClaimedLink(company.id, claim.cloudCompanyId, claim.role, claim.deviceId)
+        db.withTransaction {
+            db.companyDao().upsert(company)
+            db.userAccountDao().upsert(user)
+            db.deviceDao().upsert(device)
+            logAudit(company.id, user.fullName, "APPAREILS", "Appairage nouvel appareil", claim.approvalStatus)
+        }
+        pairingPrefs.edit().remove("email").apply()
+        if (claim.pendingApproval) {
+            return@withContext Result.success(
+                PairingCompletion.PendingApproval(
+                    "Appareil enregistré. Il attend l'approbation d'un administrateur avant l'accès aux données."
+                )
+            )
+        }
+        SecurityManager.saveSessionSecurely(context, user.id, company.id)
+        Result.success(PairingCompletion.Approved(user, company))
+    }
 
     /**
      * Inscription explicite : le compte serveur doit être créé ou confirmé avant

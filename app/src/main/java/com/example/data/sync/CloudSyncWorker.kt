@@ -18,13 +18,19 @@ class CloudSyncWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? CompanyGuardApp ?: return Result.failure()
         return try {
-            when (app.repository.runBackgroundSync()) {
-                BackgroundSyncOutcome.Success, BackgroundSyncOutcome.Skipped -> Result.success()
-                BackgroundSyncOutcome.Retry -> Result.retry()
-                BackgroundSyncOutcome.Failure -> Result.failure()
-            }
+            toWorkResult(app.repository.runBackgroundSync())
         } catch (e: Exception) {
             Result.retry()
+        }
+    }
+
+    companion object {
+        /** Transient failures ask WorkManager to retry; refused/revoked access does not. */
+        fun toWorkResult(outcome: BackgroundSyncOutcome): Result = when (outcome) {
+            BackgroundSyncOutcome.Success -> Result.success()
+            BackgroundSyncOutcome.Skipped -> Result.success()
+            BackgroundSyncOutcome.Retry -> Result.retry()
+            BackgroundSyncOutcome.Failure -> Result.failure()
         }
     }
 }

@@ -77,8 +77,26 @@ fun AuthScreen(
     errorMessage: String?,
     onClearError: () -> Unit,
     onLogin: (email: String, password: String) -> Unit,
-    onRegister: (companyName: String, sector: String, ownerName: String, email: String, password: String, currency: String) -> Unit
+    onRegister: (companyName: String, sector: String, ownerName: String, email: String, password: String, currency: String) -> Unit,
+    pairingRequiredEmail: String? = null,
+    pairingMessage: String? = null,
+    pairingPendingApproval: Boolean = false,
+    onCompletePairing: (String) -> Unit = {},
+    onCancelPairing: () -> Unit = {}
 ) {
+    if (pairingRequiredEmail != null) {
+        PairingStepScreen(
+            email = pairingRequiredEmail,
+            message = pairingMessage,
+            pendingApproval = pairingPendingApproval,
+            isLoading = isLoading,
+            errorMessage = errorMessage,
+            onClearError = onClearError,
+            onCompletePairing = onCompletePairing,
+            onCancel = onCancelPairing
+        )
+        return
+    }
     var isRegisterMode by remember { mutableStateOf(!hasLocalAccounts) }
     var companyName by remember { mutableStateOf("") }
     var sector by remember { mutableStateOf("Services & Opérations") }
@@ -372,6 +390,105 @@ fun AuthScreen(
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun PairingStepScreen(
+    email: String,
+    message: String?,
+    pendingApproval: Boolean,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onClearError: () -> Unit,
+    onCompletePairing: (String) -> Unit,
+    onCancel: () -> Unit
+) {
+    var token by remember { mutableStateOf("") }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Column(modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+                GuardCard(modifier = Modifier.testTag("pairing_flow_card")) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Appairer cet appareil",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Compte : $email",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (pendingApproval)
+                                "Appareil enregistré. Un administrateur doit approuver cet appareil avant l'accès aux données."
+                            else (message ?: "Saisissez le jeton d'appairage fourni par votre administrateur."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!pendingApproval) {
+                            OutlinedTextField(
+                                value = token,
+                                onValueChange = { token = it; onClearError() },
+                                label = { Text("Jeton d'appairage") },
+                                leadingIcon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("pairing_token_input")
+                            )
+                            Button(
+                                onClick = { onCompletePairing(token.trim()); token = "" },
+                                enabled = !isLoading && token.trim().length >= 16,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pairing_claim_button")
+                            ) {
+                                if (isLoading) CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(22.dp)
+                                ) else Text("Valider le jeton")
+                            }
+                        }
+                        if (!errorMessage.isNullOrBlank()) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Utiliser un autre compte",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .clickable { onCancel() }
+                        .padding(10.dp)
+                        .testTag("pairing_cancel_button")
+                )
+            }
         }
     }
 }
