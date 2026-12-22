@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using CompanyGuard.Desktop.Models;
 using CompanyGuard.Desktop.ViewModels;
@@ -10,11 +11,17 @@ namespace CompanyGuard.Desktop.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm = new();
+    private readonly Dictionary<TextBox, DataGrid> _tableFilters = new();
+    private bool _allowClose;
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = _vm;
+        Loaded += (_, _) => AttachTableFilters();
+        _vm.OpenRemindersRequested += RestoreFromTrayToReminders;
+        _vm.ExitRequested += () => { _allowClose = true; Close(); };
+        Closing += OnClosingWindow;
         _vm.SessionAutoLocked += () => Dispatcher.Invoke(() =>
         {
             MainShell.Visibility = Visibility.Collapsed;
@@ -33,6 +40,78 @@ public partial class MainWindow : Window
         base.OnClosed(e);
     }
 
+    // Fermer la fenêtre la masque : l'icône de notification continue les rappels.
+    // « Quitter REVÊTEMENT » dans le menu de l'icône termine réellement le processus.
+    private void OnClosingWindow(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_allowClose) return;
+        e.Cancel = true;
+        Hide();
+        ShowInTaskbar = false;
+        _vm.StatusMessage = "REVÊTEMENT reste actif dans la zone de notification pour les rappels.";
+    }
+
+    private void RestoreFromTrayToReminders()
+    {
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        ShowModule("REMINDERS");
+    }
+
+    private void AttachTableFilters()
+    {
+        _tableFilters.Clear();
+        RegisterFilter(FilterEmployees, GridEmployees);
+        RegisterFilter(FilterVehicles, GridVehicles);
+        RegisterFilter(FilterEquipment, GridEquipment);
+        RegisterFilter(FilterContracts, GridContracts);
+        RegisterFilter(FilterDocuments, GridDocuments);
+        RegisterFilter(FilterTasks, GridTasks);
+        RegisterFilter(FilterAppointments, GridAppointments);
+        RegisterFilter(FilterReminders, GridReminders);
+        RegisterFilter(FilterStock, GridStock);
+        RegisterFilter(FilterInvoices, GridInvoices);
+        RegisterFilter(FilterTrash, GridTrash);
+        RegisterFilter(FilterBackups, GridBackups);
+    }
+
+    private void RegisterFilter(TextBox box, DataGrid grid)
+    {
+        _tableFilters[box] = grid;
+        box.TextChanged += TableFilter_TextChanged;
+    }
+
+    private void TableFilter_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox box || !_tableFilters.TryGetValue(box, out var grid)) return;
+        if (grid.ItemsSource is null) return;
+
+        var view = CollectionViewSource.GetDefaultView(grid.ItemsSource);
+        var term = box.Text.Trim();
+        if (term.Length == 0)
+        {
+            view.Filter = null;
+            return;
+        }
+        view.Filter = item => MatchesFilter(item, term);
+    }
+
+    private static bool MatchesFilter(object item, string term)
+    {
+        if (item is null) return false;
+        foreach (var prop in item.GetType().GetProperties())
+        {
+            if (prop.GetIndexParameters().Length > 0) continue;
+            var type = prop.PropertyType;
+            if (type != typeof(string) && !type.IsValueType) continue;
+            var value = prop.GetValue(item)?.ToString();
+            if (!string.IsNullOrEmpty(value) && value.Contains(term, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     private IEnumerable<string> EmployeeNames() =>
         _vm.Employees.Select(x => x.FullName).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().OrderBy(n => n);
 
@@ -43,6 +122,7 @@ public partial class MainWindow : Window
     {
         RegisterExtraFields.Visibility = _vm.IsRegisterMode ? Visibility.Visible : Visibility.Collapsed;
         BtnAuthSubmit.Content = _vm.IsRegisterMode ? "Créer mon espace" : "Se connecter";
+        TxtAuthHeading.Text = _vm.IsRegisterMode ? "Créer votre espace" : "Accéder à votre espace";
         BtnToggleAuthMode.Content = _vm.IsRegisterMode ? "J'ai déjà un compte local" : "Créer un nouvel espace entreprise";
     }
 

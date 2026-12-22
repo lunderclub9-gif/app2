@@ -179,7 +179,12 @@ private fun CompanyGuardRoot(state: MainUiState, vm: MainViewModel) {
                 errorMessage = state.authError,
                 onClearError = vm::clearAuthError,
                 onLogin = vm::login,
-                onRegister = vm::registerWorkspace
+                onRegister = vm::registerWorkspace,
+                pairingRequiredEmail = state.pairingRequiredEmail,
+                pairingMessage = state.pairingMessage,
+                pairingPendingApproval = state.pairingPendingApproval,
+                onCompletePairing = vm::completePairingForLogin,
+                onCancelPairing = vm::cancelPairing
             )
         }
 

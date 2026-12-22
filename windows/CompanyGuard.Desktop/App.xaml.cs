@@ -9,10 +9,17 @@ namespace CompanyGuard.Desktop;
 
 public sealed class UiPreferences
 {
-    public string ThemeMode { get; set; } = App.ThemeDark;
+    public string ThemeMode { get; set; } = App.ThemeLight;
     public Dictionary<string, string> ViewModes { get; set; } = new();
     public bool NotificationsEnabled { get; set; } = true;
     public bool QuietHoursEnabled { get; set; } = false;
+    public int QuietStartHour { get; set; } = 22;
+    public int QuietEndHour { get; set; } = 7;
+    public bool StartWithWindows { get; set; } = false;
+    public Dictionary<string, int> ReminderLeadDays { get; set; } = new();
+
+    public int LeadDaysFor(string category, int fallback) =>
+        ReminderLeadDays.TryGetValue(category.ToUpperInvariant(), out var v) && v >= 0 ? v : fallback;
 }
 
 public partial class App : Application
@@ -28,6 +35,32 @@ public partial class App : Application
         "CompanyGuard",
         "ui_prefs.json"
     );
+
+    private const string StartupRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// <summary>Active ou retire le démarrage automatique de l'application (icône de zone de notification).</summary>
+    public static void ApplyStartupPreference(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StartupRunKey, writable: true)
+                ?? Registry.CurrentUser.CreateSubKey(StartupRunKey);
+            if (key is null) return;
+            if (enabled)
+            {
+                var exe = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exe)) key.SetValue("REVETEMENT", $"\"{exe}\"");
+            }
+            else
+            {
+                key.DeleteValue("REVETEMENT", throwOnMissingValue: false);
+            }
+        }
+        catch
+        {
+            // Le registre peut être restreint ; l'application reste utilisable.
+        }
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -46,6 +79,7 @@ public partial class App : Application
         base.OnStartup(e);
         var prefs = LoadUiPreferences();
         ApplyThemeMode(prefs.ThemeMode);
+        if (prefs.StartWithWindows) ApplyStartupPreference(true);
     }
 
     public static UiPreferences LoadUiPreferences()
@@ -59,8 +93,11 @@ public partial class App : Application
                 if (parsed is not null)
                 {
                     if (parsed.ThemeMode is not (ThemeLight or ThemeDark or ThemeSystem))
-                        parsed.ThemeMode = ThemeDark;
+                        parsed.ThemeMode = ThemeLight;
                     parsed.ViewModes ??= new Dictionary<string, string>();
+                    parsed.ReminderLeadDays ??= new Dictionary<string, int>();
+                    parsed.QuietStartHour = Math.Clamp(parsed.QuietStartHour, 0, 23);
+                    parsed.QuietEndHour = Math.Clamp(parsed.QuietEndHour, 0, 23);
                     return parsed;
                 }
             }
@@ -105,9 +142,9 @@ public partial class App : Application
         }
         catch
         {
-            // Fallback sombre si registre indisponible
+            // Fallback clair si le registre est indisponible
         }
-        return true;
+        return false;
     }
 
     public static void ApplyThemeMode(string mode)
@@ -119,6 +156,10 @@ public partial class App : Application
     {
         var dict = Current.Resources.MergedDictionaries;
         dict.Clear();
+        dict.Add(new ResourceDictionary
+        {
+            Source = new Uri("Themes/Controls.xaml", UriKind.Relative)
+        });
         dict.Add(new ResourceDictionary
         {
             Source = new Uri(darkTheme ? "Themes/BleuGardienDark.xaml" : "Themes/BleuGardienLight.xaml", UriKind.Relative)

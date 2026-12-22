@@ -122,7 +122,8 @@ object LocalNotificationHelper {
         body: String,
         severity: String,
         dedupeKey: String? = null,
-        force: Boolean = false
+        force: Boolean = false,
+        reminderId: String? = null
     ): Boolean {
         if (isMuted(context) && !force) return false
         if (dedupeKey != null && !force) {
@@ -169,6 +170,29 @@ object LocalNotificationHelper {
             .setCategory(if (sev == "URGENT") NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
+        if (!reminderId.isNullOrBlank()) {
+            val notifId = reminderId.hashCode()
+            val snoozeIntent = Intent(context, ReminderActionReceiver::class.java).apply {
+                action = ReminderAlarmScheduler.ACTION_SNOOZE
+                putExtra("reminder_id", reminderId)
+                putExtra("notification_id", notifId)
+            }
+            val readIntent = Intent(context, ReminderActionReceiver::class.java).apply {
+                action = ReminderAlarmScheduler.ACTION_MARK_READ
+                putExtra("reminder_id", reminderId)
+                putExtra("notification_id", notifId)
+            }
+            val snoozePi = PendingIntent.getBroadcast(
+                context, notifId xor 0x5A5A, snoozeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val readPi = PendingIntent.getBroadcast(
+                context, notifId xor 0x1A1A, readIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Reporter 24 h", snoozePi)
+            builder.addAction(0, "Marquer comme lu", readPi)
+        }
         if (silent) builder.setSilent(true)
         val notification = builder.build()
         return try {

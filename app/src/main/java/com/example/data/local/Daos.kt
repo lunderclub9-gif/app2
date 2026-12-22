@@ -15,6 +15,9 @@ interface CompanyDao {
     @Query("SELECT * FROM companies WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): CompanyEntity?
 
+    @Query("SELECT COUNT(*) FROM companies")
+    suspend fun countAll(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(company: CompanyEntity)
 }

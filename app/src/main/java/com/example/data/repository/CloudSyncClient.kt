@@ -29,7 +29,8 @@ data class CloudSyncOutcome(
     val conflicts: Int,
     val failed: Int,
     val message: String,
-    val syncedAt: Long? = null
+    val syncedAt: Long? = null,
+    val nonRetryable: Boolean = false
 )
 
 enum class CredentialCheck { VALID, INVALID, UNREACHABLE }
@@ -48,6 +49,17 @@ data class PairingClaimOutcome(
     val connected: Boolean,
     val pendingApproval: Boolean,
     val message: String
+)
+
+/** Résultat serveur complet d'un appairage, avant toute création de mapping local. */
+data class PairingRegistrationOutcome(
+    val ok: Boolean,
+    val pendingApproval: Boolean = false,
+    val cloudCompanyId: String = "",
+    val deviceId: String = "",
+    val role: String = "LECTEUR",
+    val approvalStatus: String = "",
+    val message: String = ""
 )
 
 data class CloudLink(
@@ -94,9 +106,17 @@ class CloudSyncClient(
 
     fun hasStoredSession(): Boolean = loadSession() != null
 
+    private fun isRobolectric(): Boolean =
+        android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+
     private fun loadSession(): CloudSession? {
-        val encrypted = sessionPrefs.getString("session_v1", null) ?: return null
-        val raw = SecurityManager.decryptWithKeystore(encrypted) ?: return null
+        val stored = sessionPrefs.getString("session_v1", null) ?: return null
+        val raw = when {
+            stored.startsWith("PLAIN_TEST:") && isRobolectric() -> try {
+                String(android.util.Base64.decode(stored.removePrefix("PLAIN_TEST:"), android.util.Base64.NO_WRAP), Charsets.UTF_8)
+            } catch (_: Exception) { null }
+            else -> SecurityManager.decryptWithKeystore(stored)
+        } ?: return null
         return try {
             val o = JSONObject(raw)
             val access = o.optString("accessToken")
@@ -117,7 +137,13 @@ class CloudSyncClient(
                 .put("userId", session.userId)
                 .put("email", session.email)
                 .toString()
-            sessionPrefs.edit().putString("session_v1", SecurityManager.encryptWithKeystore(json)).apply()
+            val stored = try {
+                SecurityManager.encryptWithKeystore(json)
+            } catch (e: Exception) {
+                if (isRobolectric()) "PLAIN_TEST:" + android.util.Base64.encodeToString(json.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                else throw e
+            }
+            sessionPrefs.edit().putString("session_v1", stored).apply()
         } catch (_: Exception) {
             // Ne jamais bloquer l'application si l'écriture échoue.
         }
@@ -143,6 +169,30 @@ class CloudSyncClient(
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Enregistre un lien déjà validé par le serveur (appairage d'un nouvel appareil). */
+    fun saveClaimedLink(localCompanyId: String, cloudCompanyId: String, role: String, deviceId: String) {
+        val existing = getLink(localCompanyId)
+        saveLink(
+            CloudLink(
+                localCompanyId = localCompanyId,
+                cloudCompanyId = cloudCompanyId,
+                role = role,
+                deviceId = deviceId,
+                cursorAt = existing?.cursorAt ?: 0L,
+                cursorType = existing?.cursorType ?: "",
+                cursorId = existing?.cursorId ?: ""
+            )
+        )
+    }
+
+    /** Nom d'entreprise lisible pour un espace cloud déjà validé (facultatif). */
+    suspend fun workspaceName(cloudCompanyId: String): String {
+        val session = loadSession() ?: return ""
+        val ws = fetchWorkspaces(session.accessToken)
+        if (!ws.ok) return ""
+        return ws.items.firstOrNull { it.first == cloudCompanyId }?.second.orEmpty()
     }
 
     private fun saveLink(link: CloudLink) {
@@ -449,7 +499,8 @@ class CloudSyncClient(
             if (!pushRes.ok) {
                 return CloudSyncOutcome(
                     false, pushed, pulled, conflicts, failed + pending.size,
-                    "Connexion perdue pendant l'envoi : ${pushRes.error} Vos modifications restent en attente."
+                    "Connexion perdue pendant l'envoi : ${pushRes.error} Vos modifications restent en attente.",
+                    nonRetryable = isAccessDenied(pushRes.status, pushRes.error)
                 )
             }
             val results = try { JSONObject(pushRes.body).optJSONArray("results") ?: JSONArray() } catch (_: Exception) { JSONArray() }
@@ -555,7 +606,11 @@ class CloudSyncClient(
                 token
             )
             if (!pullRes.ok) {
-                return CloudSyncOutcome(false, pushed, pulled, conflicts, failed, "Envoi OK ($pushed), mais réception interrompue : ${pullRes.error}")
+                return CloudSyncOutcome(
+                    false, pushed, pulled, conflicts, failed,
+                    "Envoi OK ($pushed), mais réception interrompue : ${pullRes.error}",
+                    nonRetryable = isAccessDenied(pullRes.status, pullRes.error)
+                )
             }
             val body = try { JSONObject(pullRes.body) } catch (e: Exception) { return CloudSyncOutcome(false, pushed, pulled, conflicts, failed + 1, "Réponse de réception invalide : ${e.message ?: "JSON incorrect"}") }
             val changes = body.optJSONArray("changes") ?: JSONArray()
@@ -1199,15 +1254,22 @@ class CloudSyncClient(
         )
     }
 
+    private fun isAccessDenied(status: Int, error: String): Boolean {
+        if (status == 401 || status == 403) return true
+        val m = error.lowercase()
+        return m.contains("révoqué") || m.contains("refusé") || m.contains("expiré") ||
+            m.contains("approbation") || m.contains("interdit") || m.contains("denied") || m.contains("revoked")
+    }
+
     /**
-     * Appairage réel : le jeton est validé atomiquement côté serveur par claim_pairing_token
-     * (expiration, usage unique, révocation, société, approbation).
+     * Valide un jeton auprès du RPC serveur claim_pairing_token (source de vérité).
+     * Ne crée ni lien local ni société : l'appelant décide après le retour serveur.
      */
-    suspend fun claimPairingToken(localCompanyId: String, token: String, deviceName: String): PairingClaimOutcome {
+    private suspend fun claimPairingOnServer(token: String, deviceName: String): PairingRegistrationOutcome {
         val cleaned = token.trim()
-        if (cleaned.length < 16) return PairingClaimOutcome(false, false, "Jeton d'appairage invalide.")
+        if (cleaned.length < 16) return PairingRegistrationOutcome(false, message = "Jeton d'appairage invalide.")
         var session = loadSession()
-            ?: return PairingClaimOutcome(false, false, "Connectez-vous avec votre compte serveur avant d'appairer cet appareil.")
+            ?: return PairingRegistrationOutcome(false, message = "Connectez-vous avec votre compte serveur avant d'appairer cet appareil.")
         if (session.expiresAtMs <= System.currentTimeMillis() + 5000L) {
             val refreshed = authPost(
                 "/token?grant_type=refresh_token",
@@ -1215,7 +1277,7 @@ class CloudSyncClient(
             )
             val parsed = try { parseSession(JSONObject(refreshed.body)) } catch (_: Exception) { null }
             if (!refreshed.ok || parsed == null) {
-                return PairingClaimOutcome(false, false, "Session expirée : reconnectez-vous avec votre compte.")
+                return PairingRegistrationOutcome(false, message = "Session expirée : reconnectez-vous avec votre compte.")
             }
             saveSession(parsed)
             session = parsed
@@ -1228,36 +1290,44 @@ class CloudSyncClient(
                 .put("p_platform", "ANDROID"),
             session.accessToken
         )
-        if (!res.ok) return PairingClaimOutcome(false, false, "Appairage refusé par le serveur : ${res.error}")
+        if (!res.ok) return PairingRegistrationOutcome(false, message = "Appairage refusé par le serveur : ${res.error}")
         val row = try { JSONArray(res.body).optJSONObject(0) } catch (_: Exception) { null }
-            ?: return PairingClaimOutcome(false, false, "Réponse serveur d'appairage invalide.")
+            ?: return PairingRegistrationOutcome(false, message = "Réponse serveur d'appairage invalide.")
         val cloudCompanyId = row.optString("company_id")
         val deviceId = row.optString("device_id")
         val role = row.optString("granted_role").ifBlank { "LECTEUR" }
         val status = row.optString("approval_status").ifBlank { "APPROUVÉ" }
         if (cloudCompanyId.isBlank() || deviceId.isBlank()) {
-            return PairingClaimOutcome(false, false, "Réponse serveur d'appairage incomplète.")
+            return PairingRegistrationOutcome(false, message = "Réponse serveur d'appairage incomplète.")
         }
-        val existing = getLink(localCompanyId)
-        saveLink(
-            CloudLink(
-                localCompanyId = localCompanyId,
-                cloudCompanyId = cloudCompanyId,
-                role = role,
-                deviceId = deviceId,
-                cursorAt = existing?.cursorAt ?: 0L,
-                cursorType = existing?.cursorType ?: "",
-                cursorId = existing?.cursorId ?: ""
-            )
-        )
-        if (status == "EN_ATTENTE") {
-            return PairingClaimOutcome(
-                false, true,
+        val pending = status == "EN_ATTENTE"
+        return PairingRegistrationOutcome(
+            ok = true,
+            pendingApproval = pending,
+            cloudCompanyId = cloudCompanyId,
+            deviceId = deviceId,
+            role = role,
+            approvalStatus = status,
+            message = if (pending)
                 "Appareil enregistré. Il attend l'approbation d'un administrateur avant la synchronisation."
-            )
-        }
-        return PairingClaimOutcome(true, false, "Appareil appairé à l'espace cloud ($role).")
+            else "Appareil appairé à l'espace cloud ($role)."
+        )
     }
+
+    /** Appairage d'un appareil déjà rattaché à une société locale existante. */
+    suspend fun claimPairingToken(localCompanyId: String, token: String, deviceName: String): PairingClaimOutcome {
+        val outcome = claimPairingOnServer(token, deviceName)
+        if (!outcome.ok) return PairingClaimOutcome(false, false, outcome.message)
+        saveClaimedLink(localCompanyId, outcome.cloudCompanyId, outcome.role, outcome.deviceId)
+        if (outcome.pendingApproval) {
+            return PairingClaimOutcome(false, true, outcome.message)
+        }
+        return PairingClaimOutcome(true, false, outcome.message)
+    }
+
+    /** Appairage d'un nouveau compte sans espace : renvoie uniquement les données validées par le serveur. */
+    suspend fun claimPairingForNewAccount(token: String, deviceName: String): PairingRegistrationOutcome =
+        claimPairingOnServer(token, deviceName)
 
     /** Approbation ou révocation d'un appareil côté serveur (admin). */
     suspend fun setDeviceApproval(localCompanyId: String, remoteDeviceId: String, approve: Boolean): CloudSyncOutcome {

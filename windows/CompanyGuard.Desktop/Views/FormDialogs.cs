@@ -47,7 +47,7 @@ internal static class FormDialogs
         public bool ConfirmedSave { get; private set; }
         public Func<string?>? ValidateAndBuild { get; set; }
 
-        public SmartDialogHost(Window? owner, string title, string subtitle, string saveLabel = "Enregistrer", bool isReadOnly = false, double width = 620)
+        public SmartDialogHost(Window? owner, string title, string subtitle, string saveLabel = "Enregistrer", bool isReadOnly = false, double width = 660)
         {
             Owner = owner;
             Title = $"{title} — REVÊTEMENT";
@@ -68,12 +68,13 @@ internal static class FormDialogs
                 Background = Res("BgSidebar"),
                 BorderBrush = Res("BorderSubtle"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(22, 16, 22, 14)
+                Padding = new Thickness(24, 18, 24, 16)
             };
             var hStack = new StackPanel();
-            hStack.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Res("TextPrimary") });
+            hStack.Children.Add(new TextBlock { Text = isReadOnly ? "FICHE DÉTAIL" : "FORMULAIRE", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Res("SidebarTextMuted"), Margin = new Thickness(0, 0, 0, 4) });
+            hStack.Children.Add(new TextBlock { Text = title, FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Res("TextPrimary"), TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(subtitle))
-                hStack.Children.Add(new TextBlock { Text = subtitle, FontSize = 12, Foreground = Res("TextMuted"), Margin = new Thickness(0, 3, 0, 0) });
+                hStack.Children.Add(new TextBlock { Text = subtitle, FontSize = 12, Foreground = Res("SidebarTextMuted"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
             header.Child = hStack;
             DockPanel.SetDock(header, Dock.Top);
             root.Children.Add(header);
@@ -84,7 +85,7 @@ internal static class FormDialogs
                 Background = Res("BgSidebar"),
                 BorderBrush = Res("BorderSubtle"),
                 BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(22, 12, 22, 12)
+                Padding = new Thickness(24, 14, 24, 14)
             };
             var btnPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             var cancelBtn = CreateButton(isReadOnly ? "Fermer" : "Annuler", isPrimary: false);
@@ -179,18 +180,18 @@ internal static class FormDialogs
                 Background = Res("BgSurface"),
                 BorderBrush = Res("BorderSubtle"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(16, 14, 16, 10),
-                Margin = new Thickness(0, 0, 0, 12)
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(18, 16, 18, 12),
+                Margin = new Thickness(0, 0, 0, 14)
             };
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock
             {
                 Text = title.ToUpperInvariant(),
-                FontSize = 11,
+                FontSize = 10.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = Res("AccentBlue"),
-                Margin = new Thickness(0, 0, 0, 10)
+                Foreground = Res("TextMuted"),
+                Margin = new Thickness(0, 0, 0, 12)
             });
             card.Child = stack;
             Body.Children.Add(card);
@@ -200,19 +201,17 @@ internal static class FormDialogs
         public TextBox AddTextField(Panel parent, string label, string value = "", bool required = false, string helper = "", bool multiline = false)
         {
             AddFieldLabel(parent, label, required);
+            // Couleurs et gabarit viennent du style implicite TextBox de Controls.xaml.
             var box = new TextBox
             {
                 Text = value,
-                Background = Res("BgSurfaceAlt"),
-                Foreground = Res("TextPrimary"),
-                BorderBrush = Res("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(9, 7, 9, 7),
+                Padding = new Thickness(11, 9, 11, 9),
                 Margin = new Thickness(0, 3, 0, string.IsNullOrEmpty(helper) ? 10 : 2),
                 AcceptsReturn = multiline,
                 TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden,
-                MinHeight = multiline ? 72 : 34,
+                VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
+                MinHeight = multiline ? 96 : 38,
                 ToolTip = string.IsNullOrEmpty(helper) ? label : helper
             };
             box.TextChanged += (_, _) => { IsDirty = true; ClearError(); };
@@ -228,12 +227,8 @@ internal static class FormDialogs
             var cb = new ComboBox
             {
                 IsEditable = editable,
-                Background = Res("BgSurfaceAlt"),
-                Foreground = Res("TextPrimary"),
-                BorderBrush = Res("BorderSubtle"),
-                Padding = new Thickness(8, 6, 8, 6),
                 Margin = new Thickness(0, 3, 0, 10),
-                MinHeight = 34
+                MinHeight = 38
             };
             foreach (var opt in options) cb.Items.Add(opt);
             if (editable)
@@ -258,7 +253,7 @@ internal static class FormDialogs
             {
                 SelectedDate = value,
                 Margin = new Thickness(0, 3, 0, string.IsNullOrEmpty(helper) ? 10 : 2),
-                MinHeight = 34
+                MinHeight = 38
             };
             dp.SelectedDateChanged += (_, _) => { IsDirty = true; ClearError(); };
             parent.Children.Add(dp);
@@ -273,7 +268,6 @@ internal static class FormDialogs
             {
                 Content = label,
                 IsChecked = isChecked,
-                Foreground = Res("TextPrimary"),
                 Margin = new Thickness(0, 4, 0, 10)
             };
             chk.Checked += (_, _) => IsDirty = true;
@@ -323,19 +317,12 @@ internal static class FormDialogs
 
         public static Button CreateButton(string text, bool isPrimary)
         {
-            var b = new Button
+            return new Button
             {
                 Content = text,
-                Padding = new Thickness(16, 8, 16, 8),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                FontWeight = isPrimary ? FontWeights.SemiBold : FontWeights.Normal,
-                Background = isPrimary ? Res("AccentBlue") : Res("BgSurfaceAlt"),
-                Foreground = isPrimary ? Brushes.White : Res("TextPrimary"),
-                BorderBrush = isPrimary ? Res("AccentBlue") : Res("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                MinHeight = 34
+                MinWidth = 96,
+                Style = (Style)Application.Current.FindResource(isPrimary ? "PrimaryButton" : "SecondaryButton")
             };
-            return b;
         }
     }
 
@@ -1023,10 +1010,6 @@ internal static class FormDialogs
             {
                 Text = val,
                 ToolTip = tip,
-                Background = Res("BgSurfaceAlt"),
-                Foreground = Res("TextPrimary"),
-                BorderBrush = Res("BorderSubtle"),
-                BorderThickness = new Thickness(1),
                 Padding = new Thickness(7, 5, 7, 5),
                 MinHeight = 30
             };

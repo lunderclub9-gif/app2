@@ -10,6 +10,8 @@ import com.example.data.local.*
 import com.example.data.repository.BackupPreview
 import com.example.data.repository.DatabaseDiagnostics
 import com.example.data.repository.DerivedReminder
+import com.example.data.repository.LoginOutcome
+import com.example.data.repository.PairingCompletion
 import com.example.data.repository.ServerHealthResult
 import com.example.security.SecurityManager
 import com.example.ui.theme.AppThemeMode
@@ -71,6 +73,9 @@ data class MainUiState(
     val routeHistory: List<AppRoute> = emptyList(),
     val authError: String? = null,
     val authLoading: Boolean = false,
+    val pairingRequiredEmail: String? = null,
+    val pairingMessage: String? = null,
+    val pairingPendingApproval: Boolean = false,
     val feedbackMessage: String? = null,
     val isTestingServer: Boolean = false,
     val isSyncing: Boolean = false,
@@ -430,23 +435,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun login(email: String, password: String) {
         viewModelScope.launch {
             _baseState.update { it.copy(authLoading = true, authError = null) }
-            val result = repo.loginVerified(email, password)
-            result.onSuccess { (user, company) ->
-                _baseState.update {
-                    it.copy(
-                        authLoading = false,
-                        currentUser = user,
-                        currentCompany = company,
-                        currentRoute = AppRoute.DASHBOARD,
-                        routeHistory = emptyList(),
-                        feedbackMessage = "Bienvenue, ${user.fullName}."
-                    )
+            when (val outcome = repo.loginOrPair(email, password)) {
+                is LoginOutcome.Authenticated -> {
+                    val (user, company) = outcome
+                    _baseState.update {
+                        it.copy(
+                            authLoading = false,
+                            pairingRequiredEmail = null,
+                            pairingMessage = null,
+                            pairingPendingApproval = false,
+                            currentUser = user,
+                            currentCompany = company,
+                            currentRoute = AppRoute.DASHBOARD,
+                            routeHistory = emptyList(),
+                            feedbackMessage = "Bienvenue, ${user.fullName}."
+                        )
+                    }
+                    _sessionCompanyId.value = company.id
+                    launchCloudConnect(email, null, false)
                 }
-                _sessionCompanyId.value = company.id
-                launchCloudConnect(email, null, false)
-            }.onFailure { err ->
-                _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Échec de connexion.") }
+                is LoginOutcome.PairingRequired -> {
+                    _baseState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = null,
+                            pairingRequiredEmail = outcome.email,
+                            pairingMessage = outcome.message,
+                            pairingPendingApproval = false
+                        )
+                    }
+                }
+                is LoginOutcome.Failed -> {
+                    _baseState.update { it.copy(authLoading = false, authError = outcome.message) }
+                }
             }
+        }
+    }
+
+    /** Étape 2 : valide le jeton d'appairage via le serveur et crée le mapping local seulement alors. */
+    fun completePairingForLogin(token: String) {
+        if (token.trim().length < 16) {
+            _baseState.update { it.copy(authError = "Jeton d'appairage invalide.") }
+            return
+        }
+        viewModelScope.launch {
+            _baseState.update { it.copy(authLoading = true, authError = null) }
+            repo.completePairingAfterLogin(token)
+                .onSuccess { completion ->
+                    when (completion) {
+                        is PairingCompletion.Approved -> {
+                            val (user, company) = completion
+                            _baseState.update {
+                                it.copy(
+                                    authLoading = false,
+                                    pairingRequiredEmail = null,
+                                    pairingMessage = null,
+                                    pairingPendingApproval = false,
+                                    authError = null,
+                                    currentUser = user,
+                                    currentCompany = company,
+                                    currentRoute = AppRoute.DASHBOARD,
+                                    routeHistory = emptyList(),
+                                    feedbackMessage = "Bienvenue, ${user.fullName}."
+                                )
+                            }
+                            _sessionCompanyId.value = company.id
+                            launchCloudConnect(user.email, null, false)
+                        }
+                        is PairingCompletion.PendingApproval -> {
+                            _baseState.update {
+                                it.copy(
+                                    authLoading = false,
+                                    pairingPendingApproval = true,
+                                    pairingMessage = completion.message,
+                                    authError = null
+                                )
+                            }
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _baseState.update { it.copy(authLoading = false, authError = err.message ?: "Appairage refusé par le serveur.") }
+                }
+        }
+    }
+
+    fun cancelPairing() {
+        repo.clearPendingPairing()
+        _baseState.update {
+            it.copy(
+                pairingRequiredEmail = null,
+                pairingMessage = null,
+                pairingPendingApproval = false,
+                authError = null
+            )
         }
     }
 

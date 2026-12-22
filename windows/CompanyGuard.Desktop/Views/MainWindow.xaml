@@ -19,74 +19,83 @@
             <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="18"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="20"/>
         </Style>
 
-        <Style x:Key="KpiCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="16,14"/>
+        <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+            <Setter Property="Margin" Value="0,0,0,14"/>
+            <Setter Property="Padding" Value="20,18"/>
         </Style>
 
-        <Style x:Key="PrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource AccentBlue}"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="15,8"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBlueHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style x:Key="KpiCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+            <Setter Property="Padding" Value="18,16"/>
         </Style>
 
-        <Style x:Key="SecondaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BgSurfaceAlt}"/>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="13,8"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgSurfaceHigh}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
-        <Style x:Key="DangerBtn" TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
-            <Setter Property="Foreground" Value="{DynamicResource AccentDanger}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentDanger}"/>
-            <Setter Property="Background" Value="{DynamicResource AccentDangerContainer}"/>
+        <Style x:Key="PageSubtitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
+
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+        </Style>
+
+        <Style x:Key="CardSubtitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Margin" Value="0,3,0,12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+
+        <Style x:Key="Eyebrow" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+        </Style>
+
+        <Style x:Key="SettingLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+
+        <Style x:Key="FilterBox" TargetType="TextBox" BasedOn="{StaticResource FieldBox}">
+            <Setter Property="Width" Value="190"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="TableCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="1"/>
+        </Style>
+
+        <Style x:Key="StatusPill" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource AccentBlueContainer}"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="9,3"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Alias locaux : les styles de boutons viennent de Themes/Controls.xaml. -->
+        <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource PrimaryButton}"/>
+        <Style x:Key="SecondaryBtn" TargetType="Button" BasedOn="{StaticResource SecondaryButton}"/>
+        <Style x:Key="DangerBtn" TargetType="Button" BasedOn="{StaticResource DangerButton}"/>
 
         <Style x:Key="NavBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
@@ -114,21 +123,25 @@
             </Setter>
         </Style>
 
-        <Style x:Key="FieldBox" TargetType="TextBox">
-            <Setter Property="Background" Value="{DynamicResource BgSurfaceAlt}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+        <!-- Couleurs et gabarit viennent du style implicite TextBox de Controls.xaml. -->
+        <Style x:Key="FieldBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Padding" Value="9,7"/>
             <Setter Property="Margin" Value="0,2,0,8"/>
             <Setter Property="MinHeight" Value="34"/>
         </Style>
 
         <Style x:Key="SectionLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontSize" Value="9.5"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Foreground" Value="{DynamicResource SidebarTextMuted}"/>
-            <Setter Property="Margin" Value="16,12,8,4"/>
+            <Setter Property="Opacity" Value="0.7"/>
+            <Setter Property="Margin" Value="18,16,8,4"/>
+        </Style>
+
+        <Style x:Key="SidebarNavBtn" TargetType="Button" BasedOn="{StaticResource NavBtn}">
+            <Setter Property="Margin" Value="10,2"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
 
         <Style TargetType="DataGrid">
@@ -141,27 +154,52 @@
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
             <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderFine}"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
-            <Setter Property="RowHeight" Value="38"/>
+            <Setter Property="RowHeight" Value="42"/>
+            <Setter Property="ColumnHeaderHeight" Value="40"/>
             <Setter Property="AutoGenerateColumns" Value="False"/>
             <Setter Property="IsReadOnly" Value="True"/>
             <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserSortColumns" Value="True"/>
+            <Setter Property="CanUserResizeColumns" Value="True"/>
             <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="SelectionUnit" Value="FullRow"/>
+            <Setter Property="EnableRowVirtualization" Value="True"/>
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="RowStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource BgSurfaceHigh}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource AccentBlueContainer}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style TargetType="DataGridColumnHeader">
             <Setter Property="Background" Value="{DynamicResource BgSidebar}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SidebarTextMuted}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Padding" Value="14,10"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
         </Style>
 
         <Style TargetType="DataGridCell">
-            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Padding" Value="14,6"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="DataGridCell">
@@ -173,7 +211,7 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource AccentBlueContainer}"/>
+                    <Setter Property="Background" Value="Transparent"/>
                     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                 </Trigger>
             </Style.Triggers>
@@ -183,33 +221,72 @@
     <Grid>
         <!-- ===== ÉCRAN AUTHENTIFICATION ===== -->
         <Grid x:Name="AuthPanel" Visibility="Visible" Background="{DynamicResource BgPrimary}">
-            <Border Style="{StaticResource CardBorder}" Width="450" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">
-                <StackPanel>
-                    <Border Background="{DynamicResource AccentBlueContainer}" CornerRadius="10" Width="48" Height="48" HorizontalAlignment="Center" Margin="0,0,0,12">
-                        <TextBlock Text="REV" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border Style="{StaticResource CardBorder}" Width="840" MaxWidth="96%" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="310"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Panneau identité Ruby Command -->
+                    <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" CornerRadius="14,0,0,14" Padding="30,32,28,28">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Bottom">
+                                <Border Height="1" Background="{DynamicResource SidebarHover}" Margin="0,0,0,16"/>
+                                <TextBlock Text="Stockage local chiffré" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SidebarText}" Margin="0,0,0,6"/>
+                                <TextBlock Text="Travail hors ligne, synchronisation automatique au retour du réseau." FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <TextBlock Text="Multi-appareils" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SidebarText}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Windows et Android partagent le même espace entreprise." FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <Border Background="{DynamicResource AccentBlue}" CornerRadius="10" Width="48" Height="48" HorizontalAlignment="Left" Margin="0,0,0,18">
+                                    <TextBlock Text="REV" FontSize="17" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="REVÊTEMENT" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource SidebarText}"/>
+                                <TextBlock Text="PEINTURE • DÉCORATION • PROTECTION" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SidebarTextMuted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                <Border Height="1" Background="{DynamicResource SidebarHover}" Margin="0,20,0,16"/>
+                                <TextBlock Text="Votre activité, vos équipes et vos échéances dans un seul espace de travail." FontSize="12.5" Foreground="{DynamicResource SidebarTextMuted}" TextWrapping="Wrap" LineHeight="19"/>
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
-                    <TextBlock Text="REVÊTEMENT" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                    <TextBlock Text="PEINTURE • DÉCORATION • PROTECTION" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,22"/>
 
-                    <StackPanel x:Name="RegisterExtraFields">
-                        <TextBlock Text="Nom de l'entreprise" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                        <TextBox x:Name="TxtCompanyName" Style="{StaticResource FieldBox}"/>
-                        <TextBlock Text="Nom complet du propriétaire" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                        <TextBox x:Name="TxtOwnerName" Style="{StaticResource FieldBox}"/>
+                    <!-- Formulaire de connexion -->
+                    <StackPanel Grid.Column="1" Margin="34,30,34,28">
+                        <TextBlock Text="ACCÈS SÉCURISÉ" Style="{StaticResource Eyebrow}"/>
+                        <TextBlock x:Name="TxtAuthHeading" Text="Créer votre espace" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,3"/>
+                        <TextBlock Text="Connexion au compte serveur REVÊTEMENT. La première connexion exige Internet ; l'accès hors ligne reste possible ensuite." Style="{StaticResource PageSubtitle}" Margin="0,0,0,18"/>
+
+                        <StackPanel x:Name="RegisterExtraFields">
+                            <TextBlock Text="NOM DE L'ENTREPRISE" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="TxtCompanyName" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
+                            <TextBlock Text="NOM COMPLET DU PROPRIÉTAIRE" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="TxtOwnerName" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
+                        </StackPanel>
+
+                        <TextBlock Text="ADRESSE E-MAIL" Style="{StaticResource SettingLabel}"/>
+                        <TextBox x:Name="TxtAuthEmail" Style="{StaticResource FieldBox}" Margin="0,0,0,12"/>
+                        <TextBlock Text="MOT DE PASSE (8 CARACTÈRES MINIMUM)" Style="{StaticResource SettingLabel}"/>
+                        <PasswordBox x:Name="PwdAuth" Margin="0,0,0,12"/>
+
+                        <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                        <Border Background="{DynamicResource AccentDangerContainer}" CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=TxtAuthError}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold"/>
+                        </Border>
+
+                        <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="44" Click="OnAuthSubmit_Click"/>
+                        <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte (local ou cloud)" Style="{StaticResource GhostButton}" Margin="0,12,0,0" Click="OnToggleAuthMode_Click"/>
+                        <Button x:Name="BtnRecoverPassword" Content="Mot de passe oublié ?" Style="{StaticResource GhostButton}" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,0" Command="{Binding RecoverPasswordCommand}"/>
                     </StackPanel>
-
-                    <TextBlock Text="Adresse e-mail" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                    <TextBox x:Name="TxtAuthEmail" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Text="Mot de passe (8 caractères minimum)" Foreground="{DynamicResource TextMuted}" FontSize="12" FontWeight="SemiBold"/>
-                    <PasswordBox x:Name="PwdAuth" Padding="9,7" Margin="0,2,0,10" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
-
-                    <TextBlock Text="Tout nouvel espace démarre vierge, sans données de démonstration." Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="TxtAuthError" Foreground="{DynamicResource AccentDanger}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12" FontWeight="SemiBold"/>
-
-                    <Button x:Name="BtnAuthSubmit" Content="Créer mon espace" Style="{StaticResource PrimaryBtn}" Height="42" Click="OnAuthSubmit_Click"/>
-                    <Button x:Name="BtnToggleAuthMode" Content="J'ai déjà un compte (local ou cloud)" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource AccentBlue}" Margin="0,12,0,0" Cursor="Hand" Click="OnToggleAuthMode_Click"/>
-                    <Button x:Name="BtnRecoverPassword" Content="Mot de passe oublié ?" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" Cursor="Hand" Command="{Binding RecoverPasswordCommand}"/>
-                </StackPanel>
+                </Grid>
             </Border>
         </Grid>
 
@@ -223,59 +300,59 @@
             <!-- Barre latérale REVÊTEMENT -->
             <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Margin="16,18,16,10">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="7" Width="28" Height="28" Margin="0,0,10,0">
-                                <TextBlock Text="REV" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <StackPanel DockPanel.Dock="Top" Margin="18,20,16,12">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="9" Width="34" Height="34" Margin="0,0,11,0">
+                                <TextBlock Text="REV" FontSize="11.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="REVÊTEMENT" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource SidebarText}"/>
-                                <TextBlock Text="{Binding CurrentCompany.Name}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="165"/>
+                                <TextBlock Text="{Binding CurrentCompany.Name}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="150"/>
                             </StackPanel>
                         </StackPanel>
-                        <Border Background="{DynamicResource AccentSuccessContainer}" CornerRadius="6" Padding="8,4" HorizontalAlignment="Left">
-                            <TextBlock Text="{Binding WorkspaceBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                        <Border Background="{DynamicResource AccentBlue}" CornerRadius="6" Padding="9,4" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding WorkspaceBadge}" FontSize="9.5" FontWeight="Bold" Foreground="White"/>
                         </Border>
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Bottom" Margin="12,8,12,14">
-                        <Border Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderFine}" BorderThickness="1" CornerRadius="8" Padding="6" Margin="0,0,0,8">
+                        <Border Background="{DynamicResource SidebarHover}" CornerRadius="10" Padding="8,8,8,6" Margin="0,0,0,10">
                             <StackPanel>
-                                <TextBlock Text="THÈME" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,4"/>
+                                <TextBlock Text="THÈME" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource SidebarTextMuted}" Opacity="0.75" Margin="4,0,0,5"/>
                                 <UniformGrid Columns="3">
-                                    <RadioButton Content="Clair" IsChecked="{Binding IsThemeLight}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
-                                    <RadioButton Content="Sombre" IsChecked="{Binding IsThemeDark}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
-                                    <RadioButton Content="Auto" IsChecked="{Binding IsThemeSystem}" FontSize="11" Foreground="{DynamicResource TextPrimary}" GroupName="SidebarTheme" Margin="2"/>
+                                    <RadioButton Content="Clair" IsChecked="{Binding IsThemeLight}" FontSize="11" Foreground="{DynamicResource SidebarText}" GroupName="SidebarTheme" Margin="2,2"/>
+                                    <RadioButton Content="Sombre" IsChecked="{Binding IsThemeDark}" FontSize="11" Foreground="{DynamicResource SidebarText}" GroupName="SidebarTheme" Margin="2,2"/>
+                                    <RadioButton Content="Auto" IsChecked="{Binding IsThemeSystem}" FontSize="11" Foreground="{DynamicResource SidebarText}" GroupName="SidebarTheme" Margin="2,2"/>
                                 </UniformGrid>
                             </StackPanel>
                         </Border>
-                        <Button Content="Verrouiller / Déconnexion" Style="{StaticResource NavBtn}" Foreground="{DynamicResource AccentDanger}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click" Margin="0"/>
+                        <Button Content="Verrouiller / Déconnexion" Style="{StaticResource SidebarNavBtn}" Foreground="{DynamicResource SidebarTextMuted}" Command="{Binding LogoutCommand}" Click="OnAfterLogout_Click" Margin="0"/>
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="SidebarNav">
+                        <StackPanel x:Name="SidebarNav" Margin="0,4,0,10">
                             <TextBlock Text="VUE GLOBALE" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Tableau de bord" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="DASHBOARD"/>
-                            <Button Content="Recherche globale" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SEARCH"/>
+                            <Button Content="Tableau de bord" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="DASHBOARD"/>
+                            <Button Content="Recherche globale" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="SEARCH"/>
 
                             <TextBlock Text="RESSOURCES" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Employés" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="EMPLOYEES"/>
-                            <Button Content="Véhicules" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="VEHICLES"/>
-                            <Button Content="Équipements" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="EQUIPMENT"/>
-                            <Button Content="Contrats" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="CONTRACTS"/>
-                            <Button Content="Documents" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="DOCUMENTS"/>
+                            <Button Content="Employés" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="EMPLOYEES"/>
+                            <Button Content="Véhicules" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="VEHICLES"/>
+                            <Button Content="Équipements" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="EQUIPMENT"/>
+                            <Button Content="Contrats" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="CONTRACTS"/>
+                            <Button Content="Documents" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="DOCUMENTS"/>
 
                             <TextBlock Text="OPÉRATIONS &amp; FINANCE" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Tâches" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="TASKS"/>
-                            <Button Content="Agenda / RDV" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="APPOINTMENTS"/>
-                            <Button Content="Rappels" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="REMINDERS"/>
-                            <Button Content="Stock &amp; Mouvements" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="INVENTORY"/>
-                            <Button Content="Factures DZD" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="INVOICES"/>
+                            <Button Content="Tâches" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="TASKS"/>
+                            <Button Content="Agenda / RDV" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="APPOINTMENTS"/>
+                            <Button Content="Rappels" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="REMINDERS"/>
+                            <Button Content="Stock &amp; Mouvements" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="INVENTORY"/>
+                            <Button Content="Factures DZD" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="INVOICES"/>
 
                             <TextBlock Text="SYSTÈME" Style="{StaticResource SectionLabel}"/>
-                            <Button Content="Corbeille" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="TRASH"/>
-                            <Button Content="Sauvegardes V3" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="BACKUPS"/>
-                            <Button Content="Paramètres &amp; Sync" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="SETTINGS"/>
+                            <Button Content="Corbeille" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="TRASH"/>
+                            <Button Content="Sauvegardes V3" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="BACKUPS"/>
+                            <Button Content="Paramètres &amp; Sync" Style="{StaticResource SidebarNavBtn}" Click="Nav_Click" Tag="SETTINGS"/>
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
@@ -284,13 +361,15 @@
             <!-- Zone principale -->
             <DockPanel Grid.Column="1">
                 <!-- Barre de statut -->
-                <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,8">
+                <Border DockPanel.Dock="Bottom" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,9">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <TextBlock Text="{Binding CurrentUser.FullName}" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,0,10,0"/>
-                            <TextBlock Text="{Binding CurrentUser.Role}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CurrentUser.FullName}" FontSize="11.5" Foreground="{DynamicResource SidebarTextMuted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Border Background="{DynamicResource AccentBlue}" CornerRadius="6" Padding="7,2">
+                                <TextBlock Text="{Binding CurrentUser.Role}" FontSize="9.5" FontWeight="Bold" Foreground="White"/>
+                            </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource SidebarTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                 </Border>
 
@@ -306,36 +385,50 @@
                                     <Button Content="+ Facture" Style="{StaticResource PrimaryBtn}" Click="OpenAddInvoice_Click"/>
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock Text="Tableau de bord" FontSize="25" FontWeight="Bold"/>
-                                    <TextBlock Text="Synthèse temps réel de votre activité hors ligne (SQLite locale)" Foreground="{DynamicResource TextMuted}" FontSize="12.5" Margin="0,2,0,0"/>
+                                    <TextBlock Text="Tableau de bord" Style="{StaticResource PageTitle}"/>
+                                    <TextBlock Text="Synthèse temps réel de votre activité, disponible même hors ligne" Style="{StaticResource PageSubtitle}"/>
                                 </StackPanel>
                             </DockPanel>
 
-                            <!-- Bandeau financier -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,14" Background="{DynamicResource AccentBlueContainer}" BorderBrush="{DynamicResource AccentBlue}">
+                            <!-- Financial command panel: readable totals + collection progress -->
+                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderSubtle}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="1.05*"/>
+                                        <ColumnDefinition Width="1.05*"/>
+                                        <ColumnDefinition Width="1.35*"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="CHIFFRE FACTURÉ TTC" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
-                                        <TextBlock Text="{Binding TotalInvoicedLabel}" FontSize="24" FontWeight="Bold" Margin="0,4,0,0"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1">
-                                        <TextBlock Text="MONTANT ENCAISSÉ" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
-                                        <TextBlock Text="{Binding TotalPaidLabel}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,4,0,0"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <DockPanel Margin="0,0,0,6">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding InvoiceCollectionPct, StringFormat={}{0:0} %}" FontSize="12" FontWeight="Bold"/>
-                                            <TextBlock Text="Taux d'encaissement" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                                    <Border Grid.Column="0" Background="{DynamicResource AccentBlueContainer}" CornerRadius="10" Padding="16" Margin="0,0,12,0">
+                                        <StackPanel>
+                                            <TextBlock Text="CHIFFRE FACTURÉ TTC" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                                            <TextBlock Text="{Binding TotalInvoicedLabel}" FontSize="24" FontWeight="Bold" Margin="0,6,0,0"/>
+                                            <TextBlock Text="Total des factures émises" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="1" Background="{DynamicResource BgSurfaceAlt}" CornerRadius="10" Padding="16" Margin="0,0,12,0">
+                                        <StackPanel>
+                                            <TextBlock Text="MONTANT ENCAISSÉ" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                                            <TextBlock Text="{Binding TotalPaidLabel}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,6,0,0"/>
+                                            <TextBlock Text="Paiements enregistrés" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding InvoiceCollectionPct, StringFormat={}{0:0} %}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource AccentWarning}"/>
+                                            <TextBlock Text="TAUX D'ENCAISSEMENT" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                                         </DockPanel>
-                                        <ProgressBar Value="{Binding InvoiceCollectionPct, Mode=OneWay}" Maximum="100" Height="10" Foreground="{DynamicResource AccentSuccess}" Background="{DynamicResource BgSurface}"/>
+                                        <ProgressBar Value="{Binding InvoiceCollectionPct, Mode=OneWay}" Maximum="100" Height="12" Foreground="{DynamicResource AccentWarning}" Background="{DynamicResource BgSurfaceHigh}"/>
+                                        <TextBlock Text="Part du chiffre facturé déjà encaissée" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,7,0,0"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
+
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock Text="INDICATEURS OPÉRATIONNELS" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
+                                <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBlueContainer}" CornerRadius="6" Padding="8,3">
+                                    <TextBlock Text="DONNÉES LOCALES" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
+                                </Border>
+                            </DockPanel>
 
                             <!-- Grille de 8 KPI réels -->
                             <UniformGrid Columns="4" Margin="0,0,0,14">
@@ -382,15 +475,16 @@
                     <!-- EMPLOYÉS -->
                     <DockPanel x:Name="ViewEmployees" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterEmployees" Style="{StaticResource FilterBox}" ToolTip="Filtrer les employés par nom, poste, département..."/>
                                 <Button Content="+ Nouvel employé" Style="{StaticResource PrimaryBtn}" Click="OpenAddEmployee_Click" Margin="0,0,8,0"/>
                                 <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewEmployee_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditEmployee_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashEmployee_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Employés" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Double-cliquez sur une ligne pour consulter la fiche complète." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Employés" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Double-cliquez sur une ligne pour consulter la fiche complète." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridEmployees" ItemsSource="{Binding Employees}" MouseDoubleClick="ViewEmployee_Click">
@@ -400,7 +494,11 @@
                                 <DataGridTextColumn Header="Département" Binding="{Binding Department}" Width="1*"/>
                                 <DataGridTextColumn Header="Téléphone" Binding="{Binding Phone}" Width="1*"/>
                                 <DataGridTextColumn Header="Contrat" Binding="{Binding ContractType}" Width="0.7*"/>
-                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.8*"/>
+                                <DataGridTemplateColumn Header="Statut" Width="0.8*" SortMemberPath="Status">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate><Border Style="{StaticResource StatusPill}"><TextBlock Text="{Binding Status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}"/></Border></DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Expiration doc." Binding="{Binding DocumentExpiryAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu>
@@ -414,15 +512,16 @@
                     <!-- VÉHICULES -->
                     <DockPanel x:Name="ViewVehicles" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterVehicles" Style="{StaticResource FilterBox}" ToolTip="Filtrer par immatriculation, marque, modèle..."/>
                                 <Button Content="+ Nouveau véhicule" Style="{StaticResource PrimaryBtn}" Click="OpenAddVehicle_Click" Margin="0,0,8,0"/>
                                 <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewVehicle_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditVehicle_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashVehicle_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Véhicules" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Suivi du parc automobile, kilométrages et échéances." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Véhicules" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Suivi du parc automobile, kilométrages et échéances." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridVehicles" ItemsSource="{Binding Vehicles}" MouseDoubleClick="ViewVehicle_Click">
@@ -433,7 +532,11 @@
                                 <DataGridTextColumn Header="Année" Binding="{Binding Year}" Width="0.6*"/>
                                 <DataGridTextColumn Header="Kilométrage" Binding="{Binding MileageKm, StringFormat={}{0:N0} km}" Width="0.9*"/>
                                 <DataGridTextColumn Header="Conducteur" Binding="{Binding AssignedEmployee}" Width="1.1*"/>
-                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.9*"/>
+                                <DataGridTemplateColumn Header="Statut" Width="0.9*" SortMemberPath="Status">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate><Border Style="{StaticResource StatusPill}"><TextBlock Text="{Binding Status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}"/></Border></DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Assurance" Binding="{Binding InsuranceExpiryAt, Converter={StaticResource DateConv}}" Width="0.85*"/>
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu>
@@ -447,15 +550,16 @@
                     <!-- ÉQUIPEMENTS -->
                     <DockPanel x:Name="ViewEquipment" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterEquipment" Style="{StaticResource FilterBox}" ToolTip="Filtrer par nom, catégorie, numéro de série..."/>
                                 <Button Content="+ Nouvel équipement" Style="{StaticResource PrimaryBtn}" Click="OpenAddEquipment_Click" Margin="0,0,8,0"/>
                                 <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewEquipment_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditEquipment_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashEquipment_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Équipements &amp; Machines" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Inventaire matériel, état de service et maintenance." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Équipements &amp; Machines" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Inventaire matériel, état de service et maintenance." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridEquipment" ItemsSource="{Binding Equipment}" MouseDoubleClick="ViewEquipment_Click">
@@ -479,15 +583,16 @@
                     <!-- CONTRATS -->
                     <DockPanel x:Name="ViewContracts" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterContracts" Style="{StaticResource FilterBox}" ToolTip="Filtrer par intitulé, partie, type..."/>
                                 <Button Content="+ Nouveau contrat" Style="{StaticResource PrimaryBtn}" Click="OpenAddContract_Click" Margin="0,0,8,0"/>
                                 <Button Content="Voir fiche" Style="{StaticResource SecondaryBtn}" Click="ViewContract_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditContract_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashContract_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Contrats" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Contrats clients, fournisseurs et alertes d'échéance." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Contrats" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Contrats clients, fournisseurs et alertes d'échéance." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridContracts" ItemsSource="{Binding Contracts}" MouseDoubleClick="ViewContract_Click">
@@ -512,15 +617,16 @@
                     <!-- DOCUMENTS -->
                     <DockPanel x:Name="ViewDocuments" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterDocuments" Style="{StaticResource FilterBox}" ToolTip="Filtrer par titre, fichier, catégorie..."/>
                                 <Button Content="+ Importer document" Style="{StaticResource PrimaryBtn}" Click="ImportDoc_Click" Margin="0,0,8,0"/>
                                 <Button Content="Vérifier SHA-256" Style="{StaticResource SecondaryBtn}" Click="VerifyDoc_Click" Margin="0,0,8,0"/>
                                 <Button Content="Ouvrir" Style="{StaticResource SecondaryBtn}" Click="OpenDoc_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashDoc_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Documents sécurisés" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Validation par octets magiques et contrôle d'intégrité SHA-256." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Documents sécurisés" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Validation par octets magiques et contrôle d'intégrité SHA-256." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridDocuments" ItemsSource="{Binding Documents}" MouseDoubleClick="ViewDoc_Click">
@@ -544,15 +650,16 @@
                     <!-- TÂCHES -->
                     <DockPanel x:Name="ViewTasks" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterTasks" Style="{StaticResource FilterBox}" ToolTip="Filtrer par titre, responsable, statut..."/>
                                 <Button Content="+ Nouvelle tâche" Style="{StaticResource PrimaryBtn}" Click="OpenAddTask_Click" Margin="0,0,8,0"/>
                                 <Button Content="Marquer terminée" Style="{StaticResource SecondaryBtn}" Click="CompleteTask_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditTask_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashTask_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Tâches" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Affectation, priorités et suivi des échéances." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Tâches" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Affectation, priorités et suivi des échéances." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridTasks" ItemsSource="{Binding Tasks}" MouseDoubleClick="ViewTask_Click">
@@ -560,7 +667,11 @@
                                 <DataGridTextColumn Header="Titre" Binding="{Binding Title}" Width="2*"/>
                                 <DataGridTextColumn Header="Assignée à" Binding="{Binding AssigneeName}" Width="1.2*"/>
                                 <DataGridTextColumn Header="Priorité" Binding="{Binding Priority}" Width="0.8*"/>
-                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.9*"/>
+                                <DataGridTemplateColumn Header="Statut" Width="0.9*" SortMemberPath="Status">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate><Border Style="{StaticResource StatusPill}"><TextBlock Text="{Binding Status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}"/></Border></DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Échéance" Binding="{Binding DueDateAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu>
@@ -575,14 +686,15 @@
                     <!-- AGENDA -->
                     <DockPanel x:Name="ViewAppointments" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterAppointments" Style="{StaticResource FilterBox}" ToolTip="Filtrer par objet, lieu, participant..."/>
                                 <Button Content="+ Nouveau RDV" Style="{StaticResource PrimaryBtn}" Click="OpenAddAppointment_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditAppointment_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashAppointment_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Agenda &amp; Rendez-vous" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Planification avec sélecteur de date, horaire et récurrence." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Agenda &amp; Rendez-vous" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Planification avec sélecteur de date, horaire et récurrence." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridAppointments" ItemsSource="{Binding Appointments}" MouseDoubleClick="ViewAppointment_Click">
@@ -605,13 +717,14 @@
                     <!-- RAPPELS -->
                     <DockPanel x:Name="ViewReminders" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterReminders" Style="{StaticResource FilterBox}" ToolTip="Filtrer les rappels par titre, catégorie..."/>
                                 <Button Content="Marquer comme lu" Style="{StaticResource PrimaryBtn}" Click="ReminderRead_Click" Margin="0,0,8,0"/>
                                 <Button Content="Reporter 24 h" Style="{StaticResource SecondaryBtn}" Click="ReminderSnooze_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Rappels &amp; Alertes" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Échéances calculées automatiquement depuis vos modules." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Rappels &amp; Alertes" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Échéances calculées automatiquement depuis vos modules." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridReminders" ItemsSource="{Binding Reminders}">
@@ -629,15 +742,16 @@
                     <!-- STOCK -->
                     <DockPanel x:Name="ViewInventory" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterStock" Style="{StaticResource FilterBox}" ToolTip="Filtrer par article, référence, catégorie..."/>
                                 <Button Content="+ Nouvel article" Style="{StaticResource PrimaryBtn}" Click="OpenAddStock_Click" Margin="0,0,8,0"/>
                                 <Button Content="Mouvement (+/-)" Style="{StaticResource SecondaryBtn}" Click="OpenStockMovement_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditStock_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashStock_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Stock &amp; Mouvements" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Suivi des quantités, seuils d'alerte et historique transactionnel." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Stock &amp; Mouvements" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Suivi des quantités, seuils d'alerte et historique transactionnel." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridStock" ItemsSource="{Binding StockItems}" Height="290" DockPanel.Dock="Top" Margin="0,0,0,14" MouseDoubleClick="ViewStock_Click">
@@ -674,15 +788,16 @@
                     <!-- FACTURES -->
                     <DockPanel x:Name="ViewInvoices" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterInvoices" Style="{StaticResource FilterBox}" ToolTip="Filtrer par numéro, client, statut..."/>
                                 <Button Content="+ Nouvelle facture" Style="{StaticResource PrimaryBtn}" Click="OpenAddInvoice_Click" Margin="0,0,8,0"/>
                                 <Button Content="Modifier" Style="{StaticResource SecondaryBtn}" Click="EditInvoice_Click" Margin="0,0,8,0"/>
                                 <Button Content="Imprimer PDF" Style="{StaticResource SecondaryBtn}" Click="PrintInvoice_Click" Margin="0,0,8,0"/>
                                 <Button Content="Corbeille" Style="{StaticResource DangerBtn}" Click="TrashInvoice_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Facturation DZD" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Lignes dynamiques avec calcul décimal exact HT / Remise / TVA / TTC." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Facturation DZD" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Lignes dynamiques avec calcul décimal exact HT / Remise / TVA / TTC." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridInvoices" ItemsSource="{Binding Invoices}" MouseDoubleClick="ViewInvoice_Click">
@@ -692,7 +807,11 @@
                                 <DataGridTextColumn Header="Base HT" Binding="{Binding SubtotalHt, Converter={StaticResource DzdConv}}" Width="1*"/>
                                 <DataGridTextColumn Header="TVA %" Binding="{Binding VatRatePercent, StringFormat={}{0:0.##} %}" Width="0.65*"/>
                                 <DataGridTextColumn Header="Total TTC" Binding="{Binding TotalTtc, Converter={StaticResource DzdConv}}" Width="1.1*"/>
-                                <DataGridTextColumn Header="Statut" Binding="{Binding Status}" Width="0.9*"/>
+                                <DataGridTemplateColumn Header="Statut" Width="0.9*" SortMemberPath="Status">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate><Border Style="{StaticResource StatusPill}"><TextBlock Text="{Binding Status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}"/></Border></DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Échéance" Binding="{Binding DueDateAt, Converter={StaticResource DateConv}}" Width="0.9*"/>
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu>
@@ -706,7 +825,10 @@
 
                     <!-- RECHERCHE -->
                     <DockPanel x:Name="ViewSearch" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Recherche globale" FontSize="23" FontWeight="Bold" Margin="0,0,0,10"/>
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <TextBlock Text="Recherche globale" Style="{StaticResource PageTitle}"/>
+                            <TextBlock Text="Retrouvez un employé, un contrat, un document, un article ou une facture dans tous les modules." Style="{StaticResource PageSubtitle}"/>
+                        </StackPanel>
                         <TextBox DockPanel.Dock="Top" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldBox}" Margin="0,0,0,12" ToolTip="Rechercher dans tous les modules..."/>
                         <DataGrid ItemsSource="{Binding SearchResults}">
                             <DataGrid.Columns>
@@ -720,13 +842,14 @@
                     <!-- CORBEILLE -->
                     <DockPanel x:Name="ViewTrash" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox x:Name="FilterTrash" Style="{StaticResource FilterBox}" ToolTip="Filtrer la corbeille par type ou titre..."/>
                                 <Button Content="Restaurer" Style="{StaticResource PrimaryBtn}" Click="RestoreTrash_Click" Margin="0,0,8,0"/>
                                 <Button Content="Supprimer définitivement" Style="{StaticResource DangerBtn}" Click="DeleteTrash_Click"/>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="Corbeille réversible" FontSize="23" FontWeight="Bold"/>
-                                <TextBlock Text="Les éléments supprimés peuvent être restaurés avant purge définitive." Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <TextBlock Text="Corbeille réversible" Style="{StaticResource PageTitle}"/>
+                                <TextBlock Text="Les éléments supprimés peuvent être restaurés avant purge définitive." Style="{StaticResource PageSubtitle}"/>
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="GridTrash" ItemsSource="{Binding Trash}">
@@ -741,10 +864,11 @@
 
                     <!-- SAUVEGARDES V3 -->
                     <DockPanel x:Name="ViewBackups" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="Sauvegardes portables chiffrées (V3)" FontSize="23" FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBlock DockPanel.Dock="Top" Text="PBKDF2-HMAC-SHA256 (210 000 itér.) + AES-256-GCM + AAD + contrôle SHA-256 (interopérable Android)." Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,0,0,12"/>
+                        <TextBlock DockPanel.Dock="Top" Text="Sauvegardes portables chiffrées (V3)" Style="{StaticResource PageTitle}" Margin="0,0,0,4"/>
+                        <TextBlock DockPanel.Dock="Top" Text="PBKDF2-HMAC-SHA256 (210 000 itér.) + AES-256-GCM + AAD + contrôle SHA-256 (interopérable Android)." Style="{StaticResource PageSubtitle}" Margin="0,0,0,12"/>
                         <Border DockPanel.Dock="Top" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                             <WrapPanel VerticalAlignment="Center">
+                                <TextBox x:Name="FilterBackups" Style="{StaticResource FilterBox}" ToolTip="Filtrer les archives par nom ou format..."/>
                                 <TextBlock Text="Mot de passe archive :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold"/>
                                 <PasswordBox x:Name="PwdBackup" Width="210" Padding="7,6" Margin="0,0,10,0" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
                                 <Button Content="Créer .cgbak" Style="{StaticResource PrimaryBtn}" Click="CreateBackup_Click" Margin="0,0,8,0"/>
@@ -768,137 +892,204 @@
 
                     <!-- PARAMÈTRES, THÈME, SERVEUR, APPAREILS, DIAGNOSTICS, AUDIT -->
                     <ScrollViewer x:Name="ViewSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
-                            <TextBlock Text="Paramètres, Apparence &amp; Sécurité" FontSize="23" FontWeight="Bold" Margin="0,0,0,14"/>
+                        <StackPanel MaxWidth="1080" HorizontalAlignment="Left" Margin="0,0,8,0">
+                            <StackPanel Margin="0,0,0,18">
+                                <TextBlock Text="PARAMÈTRES" Style="{StaticResource Eyebrow}"/>
+                                <TextBlock Text="Paramètres &amp; sécurité" Style="{StaticResource PageTitle}" Margin="0,2,0,0"/>
+                                <TextBlock Text="Personnalisez l'apparence, la facturation, la synchronisation et les accès à ce poste." Style="{StaticResource PageSubtitle}"/>
+                            </StackPanel>
 
-                            <!-- Thème REVÊTEMENT -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                            <!-- Apparence -->
+                            <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>
-                                    <TextBlock Text="Apparence — Identité « REVÊTEMENT »" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Choisissez votre mode d'affichage. Le choix est sauvegardé automatiquement sur ce poste." Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,0,0,10"/>
+                                    <TextBlock Text="Apparence" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Text="Choisissez le mode d'affichage. Le choix est enregistré automatiquement sur ce poste." Style="{StaticResource CardSubtitle}"/>
                                     <StackPanel Orientation="Horizontal">
-                                        <RadioButton Content="Mode clair" IsChecked="{Binding IsThemeLight}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" Margin="0,0,22,0"/>
-                                        <RadioButton Content="Mode sombre (Carbon-Slate)" IsChecked="{Binding IsThemeDark}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" Margin="0,0,22,0"/>
-                                        <RadioButton Content="Suivre le thème Windows" IsChecked="{Binding IsThemeSystem}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold"/>
+                                        <Border Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="9" Padding="14,10" Margin="0,0,10,0">
+                                            <RadioButton Content="Mode clair" IsChecked="{Binding IsThemeLight}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <Border Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="9" Padding="14,10" Margin="0,0,10,0">
+                                            <RadioButton Content="Mode sombre" IsChecked="{Binding IsThemeDark}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <Border Background="{DynamicResource BgSurfaceAlt}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="9" Padding="14,10">
+                                            <RadioButton Content="Suivre le thème Windows" IsChecked="{Binding IsThemeSystem}" GroupName="SettingsTheme" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold"/>
+                                        </Border>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Synchronisation sécurisée automatique -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                            <!-- Facturation -->
+                            <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>
-                                    <TextBlock Text="Synchronisation sécurisée" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,4"/>
-                                    <TextBlock Text="La connexion et la synchronisation entre vos appareils sont automatiques. Aucune adresse de serveur ni clé n'est à saisir. Hors ligne, l'application continue de fonctionner et envoie les modifications dès le retour d'Internet." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <TextBlock Text="État : " Foreground="{DynamicResource TextMuted}"/>
-                                        <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}" Margin="0,0,18,0"/>
-                                        <TextBlock Text="Dernière sync : " Foreground="{DynamicResource TextMuted}"/>
-                                        <TextBlock Text="{Binding LastSyncLabel}" FontWeight="SemiBold"/>
-                                    </WrapPanel>
-                                    <WrapPanel>
-                                        <TextBlock Text="Devise :" VerticalAlignment="Center" Margin="0,0,6,8" Foreground="{DynamicResource TextMuted}"/>
-                                        <TextBox x:Name="SetCurrency" Width="70" Margin="0,0,10,8" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
-                                        <TextBlock Text="TVA % :" VerticalAlignment="Center" Margin="0,0,6,8" Foreground="{DynamicResource TextMuted}"/>
-                                        <TextBox x:Name="SetVat" Width="60" Margin="0,0,8,8" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
-                                        <Button Content="Enregistrer" Style="{StaticResource SecondaryBtn}" Click="SaveSettings_Click" Margin="0,0,8,8"/>
-                                        <Button Content="Synchroniser maintenant" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click" Margin="0,0,0,8"/>
-                                    </WrapPanel>
-                                    <TextBlock Text="{Binding SyncStatusMessage}" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding ServerHealthMessage}" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Entreprise &amp; facturation" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Text="Devise et taux de TVA utilisés dans les documents et les totaux." Style="{StaticResource CardSubtitle}"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180"/>
+                                            <ColumnDefinition Width="180"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                            <TextBlock Text="DEVISE" Style="{StaticResource SettingLabel}"/>
+                                            <TextBox x:Name="SetCurrency" Style="{StaticResource FieldBox}" Text="DZD" ToolTip="Devise"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                                            <TextBlock Text="TAUX DE TVA (%) " Style="{StaticResource SettingLabel}"/>
+                                            <TextBox x:Name="SetVat" Style="{StaticResource FieldBox}" Text="19" ToolTip="TVA %"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="Enregistrer" Style="{StaticResource PrimaryBtn}" Click="SaveSettings_Click" HorizontalAlignment="Left" VerticalAlignment="Bottom" MinWidth="120"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Comptes locaux -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                            <!-- Synchronisation -->
+                            <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>
-                                    <TextBlock Text="Comptes utilisateurs locaux &amp; Mot de passe" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,8"/>
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <TextBox x:Name="NewUserName" Width="160" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="Nom complet"/>
-                                        <TextBox x:Name="NewUserEmail" Width="190" Margin="0,0,8,0" Style="{StaticResource FieldBox}" ToolTip="E-mail"/>
-                                        <ComboBox x:Name="NewUserRole" Width="140" Margin="0,2,8,8" SelectedIndex="1" MinHeight="34">
-                                            <ComboBoxItem Content="ADMIN"/><ComboBoxItem Content="GESTIONNAIRE"/><ComboBoxItem Content="LECTEUR"/>
-                                        </ComboBox>
-                                        <PasswordBox x:Name="NewUserPwd" Width="150" Padding="7,6" Margin="0,2,8,8" MinHeight="34" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
-                                        <Button Content="Créer utilisateur" Style="{StaticResource PrimaryBtn}" Click="CreateUser_Click" Margin="0,0,0,6"/>
-                                    </WrapPanel>
-                                    <WrapPanel VerticalAlignment="Center">
-                                        <TextBlock Text="Changer mon mot de passe :" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}"/>
-                                        <PasswordBox x:Name="PwdCurrent" Width="140" Padding="7,6" Margin="0,0,8,0" MinHeight="32" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
-                                        <PasswordBox x:Name="PwdNew" Width="140" Padding="7,6" Margin="0,0,8,0" MinHeight="32" Background="{DynamicResource BgSurfaceAlt}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderSubtle}"/>
-                                        <Button Content="Mettre à jour" Style="{StaticResource SecondaryBtn}" Click="ChangePassword_Click"/>
-                                    </WrapPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Appairage QR -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock Text="Appairage QR (5 min, usage unique, révocable)" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Synchronisation &amp; appareils" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Text="La connexion entre vos appareils est automatique. Hors ligne, l'application continue de fonctionner et envoie les modifications dès le retour d'Internet." Style="{StaticResource CardSubtitle}"/>
+                                    <Border Background="{DynamicResource BgSurfaceAlt}" CornerRadius="9" Padding="14,10" Margin="0,0,0,12">
+                                        <WrapPanel>
+                                            <TextBlock Text="État : " Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="SemiBold" Foreground="{DynamicResource AccentSuccess}" Margin="0,0,22,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Dernière synchronisation : " Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding LastSyncLabel}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </WrapPanel>
+                                    </Border>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                        <Button Content="Générer jeton QR" Style="{StaticResource PrimaryBtn}" Command="{Binding GeneratePairingCommand}" Margin="0,0,8,0"/>
-                                        <Button Content="Révoquer jeton" Style="{StaticResource SecondaryBtn}" Command="{Binding RevokePairingCommand}"/>
+                                        <Button Content="Synchroniser maintenant" Style="{StaticResource PrimaryBtn}" Click="SyncNow_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Générer un jeton d'appairage" Style="{StaticResource SecondaryBtn}" Command="{Binding GeneratePairingCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Révoquer le jeton" Style="{StaticResource SecondaryBtn}" Command="{Binding RevokePairingCommand}"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding PairingSession.Token}" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentSuccess}"/>
+                                    <TextBlock Text="{Binding PairingSession.Token}" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding SyncStatusMessage}" Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding ServerHealthMessage}" Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+
+                                    <DockPanel Margin="0,16,0,8">
+                                        <Button DockPanel.Dock="Right" Content="Approuver / Révoquer" Style="{StaticResource SecondaryBtn}" Click="ToggleDevice_Click"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Appareils connectés" Style="{StaticResource CardTitle}" FontSize="13.5"/>
+                                            <TextBlock Text="Sélectionnez un appareil pour changer son autorisation." FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Border Style="{StaticResource TableCard}">
+                                        <DataGrid x:Name="GridDevices" ItemsSource="{Binding Devices}" Height="140" BorderThickness="0">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Appareil" Binding="{Binding DeviceName}" Width="1.5*"/>
+                                                <DataGridTextColumn Header="Plateforme" Binding="{Binding Platform}" Width="0.9*"/>
+                                                <DataGridTemplateColumn Header="Statut" Width="0.9*" SortMemberPath="ApprovalStatus">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate><Border Style="{StaticResource StatusPill}"><TextBlock Text="{Binding ApprovalStatus}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}"/></Border></DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTextColumn Header="Dernière activité" Binding="{Binding LastSeenAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </Border>
+
+                                    <DockPanel Margin="0,16,0,8">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Garder la version locale" Style="{StaticResource SecondaryBtn}" Margin="0,0,6,0" Click="ResolveConflictLocal_Click"/>
+                                            <Button Content="Garder la version serveur" Style="{StaticResource SecondaryBtn}" Click="ResolveConflictServer_Click"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="Conflits de synchronisation" Style="{StaticResource CardTitle}" FontSize="13.5"/>
+                                            <TextBlock Text="Choisissez la version à conserver pour chaque élément en conflit." FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Border Style="{StaticResource TableCard}">
+                                        <DataGrid x:Name="GridConflicts" ItemsSource="{Binding Conflicts}" Height="130" BorderThickness="0">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Type" Binding="{Binding EntityType}" Width="0.9*"/>
+                                                <DataGridTextColumn Header="Enregistrement" Binding="{Binding RecordTitle}" Width="1.4*"/>
+                                                <DataGridTextColumn Header="Local" Binding="{Binding LocalSummary}" Width="1.5*"/>
+                                                <DataGridTextColumn Header="Serveur" Binding="{Binding ServerSummary}" Width="1.5*"/>
+                                                <DataGridTextColumn Header="Résolu" Binding="{Binding Resolved, Converter={StaticResource BoolConv}}" Width="0.6*"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Notifications Windows -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                            <!-- Comptes & sécurité -->
+                            <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>
-                                    <TextBlock Text="Notifications &amp; alertes" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,6"/>
-                                    <TextBlock Text="Alertes système avec son lors des échéances (assurances, contrats, tâches, stock, factures). Hors ligne, les alertes restent calculées localement." Foreground="{DynamicResource TextMuted}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
-                                    <CheckBox Content="Activer les notifications système" IsChecked="{Binding NotificationsEnabled}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                                    <CheckBox Content="Heures calmes sans son (22 h – 7 h)" IsChecked="{Binding QuietHoursEnabled}" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="Comptes &amp; sécurité" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Text="Créez les comptes des utilisateurs de ce poste et changez votre mot de passe." Style="{StaticResource CardSubtitle}"/>
+                                    <TextBlock Text="NOUVEL UTILISATEUR" Style="{StaticResource SettingLabel}"/>
+                                    <WrapPanel Margin="0,0,0,12">
+                                        <StackPanel Width="180" Margin="0,0,8,8">
+                                            <TextBlock Text="Nom complet" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,3,0"/>
+                                            <TextBox x:Name="NewUserName" Style="{StaticResource FieldBox}" ToolTip="Nom complet"/>
+                                        </StackPanel>
+                                        <StackPanel Width="210" Margin="0,0,8,8">
+                                            <TextBlock Text="E-mail" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,3,0"/>
+                                            <TextBox x:Name="NewUserEmail" Style="{StaticResource FieldBox}" ToolTip="E-mail"/>
+                                        </StackPanel>
+                                        <StackPanel Width="140" Margin="0,0,8,8">
+                                            <TextBlock Text="Rôle" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,3,0"/>
+                                            <ComboBox x:Name="NewUserRole" SelectedIndex="1" MinHeight="36">
+                                                <ComboBoxItem Content="ADMIN"/><ComboBoxItem Content="GESTIONNAIRE"/><ComboBoxItem Content="LECTEUR"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Width="150" Margin="0,0,8,8">
+                                            <TextBlock Text="Mot de passe" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,3,0"/>
+                                            <PasswordBox x:Name="NewUserPwd"/>
+                                        </StackPanel>
+                                        <Button Content="Créer l'utilisateur" Style="{StaticResource PrimaryBtn}" Click="CreateUser_Click" VerticalAlignment="Bottom" Margin="0,0,0,8"/>
+                                    </WrapPanel>
+
+                                    <TextBlock Text="MON MOT DE PASSE" Style="{StaticResource SettingLabel}"/>
+                                    <WrapPanel VerticalAlignment="Bottom">
+                                        <StackPanel Width="170" Margin="0,0,8,8">
+                                            <TextBlock Text="Mot de passe actuel" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,3,0"/>
+                                            <PasswordBox x:Name="PwdCurrent"/>
+                                        </StackPanel>
+                                        <StackPanel Width="170" Margin="0,0,8,8">
+                                            <TextBlock Text="Nouveau mot de passe" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,3,0"/>
+                                            <PasswordBox x:Name="PwdNew"/>
+                                        </StackPanel>
+                                        <Button Content="Mettre à jour" Style="{StaticResource SecondaryBtn}" Click="ChangePassword_Click" VerticalAlignment="Bottom" Margin="0,0,0,8"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Notifications -->
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Notifications &amp; alertes" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Text="Alertes système avec son lors des échéances (assurances, contrats, tâches, stock, factures). Hors ligne, les alertes restent calculées localement." Style="{StaticResource CardSubtitle}"/>
+                                    <CheckBox Content="Activer les notifications système" IsChecked="{Binding NotificationsEnabled}" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Heures calmes sans son (22 h – 7 h)" IsChecked="{Binding QuietHoursEnabled}" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Démarrer REVÊTEMENT avec Windows (icône de notification, rappels actifs)" IsChecked="{Binding StartWithWindows}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Les alertes fonctionnent aussi quand la fenêtre est réduite ou fermée : l'application reste dans la zone de notification. Elles s'arrêtent uniquement après « Quitter REVÊTEMENT » ou à l'arrêt de Windows." FontSize="11.5" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
                             <!-- Diagnostics -->
-                            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                            <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>
-                                    <TextBlock Text="Diagnostics locaux" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,6"/>
-                                    <TextBlock Foreground="{DynamicResource TextMuted}"><Run Text="Base SQLite : "/><Run Text="{Binding Diagnostics.DbPath, Mode=OneWay}"/></TextBlock>
-                                    <TextBlock Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"><Run Text="Mémoire : "/><Run Text="{Binding Diagnostics.WorkingSetMb, Mode=OneWay}"/><Run Text=" Mo • Outbox : "/><Run Text="{Binding Diagnostics.PendingOutboxCount, Mode=OneWay}"/><Run Text=" • Conflits : "/><Run Text="{Binding Diagnostics.OpenConflictsCount, Mode=OneWay}"/></TextBlock>
+                                    <TextBlock Text="Diagnostics &amp; journal d'audit" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Text="Informations techniques sur la base locale, la file de synchronisation et les dernières actions." Style="{StaticResource CardSubtitle}"/>
+                                    <Border Background="{DynamicResource BgSurfaceAlt}" CornerRadius="9" Padding="14,10" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="12"><Run Text="Base locale : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.DbPath, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,4,0,0"><Run Text="Mémoire : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.WorkingSetMb, Mode=OneWay}"/><Run Text=" Mo  •  À synchroniser : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.PendingOutboxCount, Mode=OneWay}"/><Run Text="  •  Conflits ouverts : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.OpenConflictsCount, Mode=OneWay}"/></TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="Journal d'audit" Style="{StaticResource CardTitle}" FontSize="13.5" Margin="0,0,0,8"/>
+                                    <Border Style="{StaticResource TableCard}">
+                                        <DataGrid ItemsSource="{Binding AuditLogs}" Height="210" BorderThickness="0">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
+                                                <DataGridTextColumn Header="Utilisateur" Binding="{Binding ActorName}" Width="1*"/>
+                                                <DataGridTextColumn Header="Module" Binding="{Binding Module}" Width="0.9*"/>
+                                                <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="1*"/>
+                                                <DataGridTextColumn Header="Cible" Binding="{Binding TargetLabel}" Width="1.6*"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <TextBlock Text="Conflits de synchronisation" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <Button Content="Garder local" Style="{StaticResource SecondaryBtn}" Margin="0,0,6,0" Click="ResolveConflictLocal_Click"/>
-                                <Button Content="Garder serveur" Style="{StaticResource SecondaryBtn}" Click="ResolveConflictServer_Click"/>
-                            </StackPanel>
-                            <DataGrid x:Name="GridConflicts" ItemsSource="{Binding Conflicts}" Height="120" Margin="0,0,0,14">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Type" Binding="{Binding EntityType}" Width="0.9*"/>
-                                    <DataGridTextColumn Header="Enregistrement" Binding="{Binding RecordTitle}" Width="1.4*"/>
-                                    <DataGridTextColumn Header="Local" Binding="{Binding LocalSummary}" Width="1.5*"/>
-                                    <DataGridTextColumn Header="Serveur" Binding="{Binding ServerSummary}" Width="1.5*"/>
-                                    <DataGridTextColumn Header="Résolu" Binding="{Binding Resolved, Converter={StaticResource BoolConv}}" Width="0.6*"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <TextBlock Text="Appareils connectés" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <Button Content="Approuver / Révoquer" Style="{StaticResource SecondaryBtn}" Click="ToggleDevice_Click"/>
-                            </StackPanel>
-                            <DataGrid x:Name="GridDevices" ItemsSource="{Binding Devices}" Height="130" Margin="0,0,0,14">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Appareil" Binding="{Binding DeviceName}" Width="1.5*"/>
-                                    <DataGridTextColumn Header="Plateforme" Binding="{Binding Platform}" Width="0.9*"/>
-                                    <DataGridTextColumn Header="Statut" Binding="{Binding ApprovalStatus}" Width="0.9*"/>
-                                    <DataGridTextColumn Header="Dernière activité" Binding="{Binding LastSeenAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
-
-                            <TextBlock Text="Journal d'audit" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                            <DataGrid ItemsSource="{Binding AuditLogs}" Height="190">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
-                                    <DataGridTextColumn Header="Utilisateur" Binding="{Binding ActorName}" Width="1*"/>
-                                    <DataGridTextColumn Header="Module" Binding="{Binding Module}" Width="0.9*"/>
-                                    <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="1*"/>
-                                    <DataGridTextColumn Header="Cible" Binding="{Binding TargetLabel}" Width="1.6*"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
