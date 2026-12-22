@@ -60,7 +60,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _themeMode;
         set
         {
-            var normalized = value is App.ThemeLight or App.ThemeDark or App.ThemeSystem ? value : App.ThemeDark;
+            var normalized = value is App.ThemeLight or App.ThemeDark or App.ThemeSystem ? value : App.ThemeLight;
             if (SetProperty(ref _themeMode, normalized))
             {
                 _uiPrefs.ThemeMode = normalized;

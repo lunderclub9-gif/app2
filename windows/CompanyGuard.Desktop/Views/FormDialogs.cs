@@ -201,13 +201,10 @@ internal static class FormDialogs
         public TextBox AddTextField(Panel parent, string label, string value = "", bool required = false, string helper = "", bool multiline = false)
         {
             AddFieldLabel(parent, label, required);
+            // Couleurs et gabarit viennent du style implicite TextBox de Controls.xaml.
             var box = new TextBox
             {
                 Text = value,
-                Background = Res("BgSurfaceAlt"),
-                Foreground = Res("TextPrimary"),
-                BorderBrush = Res("BorderSubtle"),
-                BorderThickness = new Thickness(1),
                 Padding = new Thickness(11, 9, 11, 9),
                 Margin = new Thickness(0, 3, 0, string.IsNullOrEmpty(helper) ? 10 : 2),
                 AcceptsReturn = multiline,
@@ -230,10 +227,6 @@ internal static class FormDialogs
             var cb = new ComboBox
             {
                 IsEditable = editable,
-                Background = Res("BgSurfaceAlt"),
-                Foreground = Res("TextPrimary"),
-                BorderBrush = Res("BorderSubtle"),
-                Padding = new Thickness(9, 7, 9, 7),
                 Margin = new Thickness(0, 3, 0, 10),
                 MinHeight = 38
             };
@@ -275,7 +268,6 @@ internal static class FormDialogs
             {
                 Content = label,
                 IsChecked = isChecked,
-                Foreground = Res("TextPrimary"),
                 Margin = new Thickness(0, 4, 0, 10)
             };
             chk.Checked += (_, _) => IsDirty = true;
@@ -325,21 +317,12 @@ internal static class FormDialogs
 
         public static Button CreateButton(string text, bool isPrimary)
         {
-            var b = new Button
+            return new Button
             {
                 Content = text,
-                Padding = new Thickness(16, 8, 16, 8),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                FontWeight = isPrimary ? FontWeights.SemiBold : FontWeights.Normal,
-                Background = isPrimary ? Res("AccentBlue") : Res("BgSurfaceAlt"),
-                Foreground = isPrimary ? Brushes.White : Res("TextPrimary"),
-                BorderBrush = isPrimary ? Res("AccentBlue") : Res("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                MinHeight = 36,
                 MinWidth = 96,
                 Style = (Style)Application.Current.FindResource(isPrimary ? "PrimaryButton" : "SecondaryButton")
             };
-            return b;
         }
     }
 
@@ -1027,10 +1010,6 @@ internal static class FormDialogs
             {
                 Text = val,
                 ToolTip = tip,
-                Background = Res("BgSurfaceAlt"),
-                Foreground = Res("TextPrimary"),
-                BorderBrush = Res("BorderSubtle"),
-                BorderThickness = new Thickness(1),
                 Padding = new Thickness(7, 5, 7, 5),
                 MinHeight = 30
             };
