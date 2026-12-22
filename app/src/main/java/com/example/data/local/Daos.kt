@@ -306,7 +306,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt DESC LIMIT 120")
     fun observeOutbox(companyId: String): Flow<List<SyncOutboxEntity>>
 
-    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND status = 'EN_ATTENTE' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND status = 'EN_ATTENTE' ORDER BY createdAt ASC, rowid ASC")
     suspend fun getPendingOutbox(companyId: String): List<SyncOutboxEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -315,8 +315,20 @@ interface SyncDao {
     @Update
     suspend fun updateOutbox(entry: SyncOutboxEntity)
 
-    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt ASC")
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId ORDER BY createdAt ASC, rowid ASC")
     suspend fun getAllOutboxSnapshot(companyId: String): List<SyncOutboxEntity>
+
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND entityType = :entityType AND entityId = :entityId ORDER BY createdAt DESC, rowid DESC LIMIT 1")
+    suspend fun getLatestOutboxForEntity(companyId: String, entityType: String, entityId: String): SyncOutboxEntity?
+
+    @Query("SELECT * FROM sync_outbox WHERE companyId = :companyId AND remoteConflictId = :conflictId LIMIT 1")
+    suspend fun getOutboxForRemoteConflict(companyId: String, conflictId: String): SyncOutboxEntity?
+
+    @Query("SELECT serverVersion FROM sync_server_versions WHERE companyId = :companyId AND entityType = :entityType AND entityId = :entityId LIMIT 1")
+    suspend fun getServerVersion(companyId: String, entityType: String, entityId: String): Int?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertServerVersion(version: SyncServerVersionEntity)
 
     @Query("SELECT * FROM sync_conflicts WHERE companyId = :companyId ORDER BY resolved ASC, detectedAt DESC")
     fun observeConflicts(companyId: String): Flow<List<SyncConflictEntity>>

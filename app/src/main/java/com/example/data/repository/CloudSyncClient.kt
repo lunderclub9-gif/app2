@@ -416,6 +416,7 @@ class CloudSyncClient(
                         .put("entityId", op.entityId)
                         .put("operation", op.operation)
                         .put("idempotencyKey", op.idempotencyKey)
+                        .put("baseVersion", op.baseVersion)
                         .put("payload", try { JSONObject(op.payloadJson) } catch (_: Exception) { JSONObject() })
                 )
             }
@@ -440,6 +441,7 @@ class CloudSyncClient(
                 val op = byId[r.optString("id")] ?: continue
                 when (r.optString("status")) {
                     "APPLIED" -> {
+                        rememberServerVersion(companyId, op.entityType, op.entityId, r.optInt("version", op.baseVersion + 1))
                         if (normalizeEntityType(op.entityType) == "DOCUMENT") {
                             val docErr = uploadDocument(companyId, link, token, op)
                             if (docErr == null) {
@@ -455,6 +457,7 @@ class CloudSyncClient(
                         }
                     }
                     "DUPLICATE" -> {
+                        rememberServerVersion(companyId, op.entityType, op.entityId, r.optInt("version", op.baseVersion + 1))
                         if (normalizeEntityType(op.entityType) == "DOCUMENT") {
                             val docErr = uploadDocument(companyId, link, token, op)
                             if (docErr != null) {
@@ -467,19 +470,39 @@ class CloudSyncClient(
                         pushed++
                     }
                     "CONFLICT" -> {
-                        db.syncDao().insertOutbox(op.copy(status = "CONFLIT", attempts = op.attempts + 1, lastError = r.optString("message", "Conflit de version")))
-                        db.syncDao().upsertConflict(
-                            SyncConflictEntity(
-                                id = com.example.util.Formatters.newUuid(),
-                                companyId = companyId,
-                                entityType = r.optString("entityType").ifBlank { op.entityType },
-                                entityId = r.optString("entityId").ifBlank { op.entityId },
-                                recordTitle = "${op.entityType} (${op.entityId.take(8)})",
-                                localSummary = op.payloadJson.take(180),
-                                serverSummary = r.optString("message", "Version serveur plus récente"),
-                                resolved = false
-                            )
+                        // The server conflict row is authoritative. Persist its id and
+                        // full snapshots so the user can resolve it after an app restart.
+                        val remote = fetchRemoteConflict(link, token, op.entityType, op.entityId)
+                        val remoteId = remote?.optString("id").orEmpty()
+                        val localPayload = remote?.optJSONObject("local_payload")?.toString() ?: op.payloadJson
+                        val serverPayload = remote?.optJSONObject("server_payload")?.toString() ?: "{}"
+                        val serverVersion = remote?.optInt("server_version", r.optInt("serverVersion", 0))
+                            ?: r.optInt("serverVersion", 0)
+                        // The push response includes serverVersion even if the follow-up
+                        // conflict snapshot read is temporarily unavailable.
+                        rememberServerVersion(companyId, op.entityType, op.entityId, serverVersion)
+                        val conflict = SyncConflictEntity(
+                            id = remoteId.ifBlank { com.example.util.Formatters.newUuid() },
+                            companyId = companyId,
+                            entityType = r.optString("entityType").ifBlank { op.entityType },
+                            entityId = r.optString("entityId").ifBlank { op.entityId },
+                            recordTitle = "${op.entityType} (${op.entityId.take(8)})",
+                            localSummary = op.payloadJson.take(180),
+                            serverSummary = r.optString("message", "Version serveur plus récente"),
+                            remoteConflictId = remoteId,
+                            operation = remote?.optString("operation").orEmpty().ifBlank { op.operation },
+                            serverVersion = serverVersion,
+                            localPayloadJson = localPayload,
+                            serverPayloadJson = serverPayload,
+                            resolved = false
                         )
+                        db.syncDao().insertOutbox(op.copy(
+                            status = "CONFLIT",
+                            remoteConflictId = remoteId,
+                            attempts = op.attempts + 1,
+                            lastError = r.optString("message", "Conflit de version")
+                        ))
+                        db.syncDao().upsertConflict(conflict)
                         conflicts++
                     }
                     else -> {
@@ -541,7 +564,10 @@ class CloudSyncClient(
                 val isDeleted = change.optBoolean("isDeleted", false)
                 val deletedAt = if (change.has("deletedAt") && !change.isNull("deletedAt")) change.optLong("deletedAt") else null
                 val updatedAt = change.optLong("updatedAt", System.currentTimeMillis())
-                if (applyRemoteChange(companyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt)) pulled++
+                if (applyRemoteChange(companyId, entityType, id, payload, version, isDeleted, deletedAt, updatedAt)) {
+                    rememberServerVersion(companyId, entityType, id, version)
+                    pulled++
+                }
                 lastAppliedAt = updatedAt
                 lastAppliedType = entityType
                 lastAppliedId = id
@@ -662,6 +688,165 @@ class CloudSyncClient(
         } catch (_: Exception) {
             null
         }
+    }
+
+    private suspend fun rememberServerVersion(companyId: String, entityType: String, entityId: String, version: Int) {
+        if (version < 0) return
+        val normalized = normalizeEntityType(entityType)
+        db.syncDao().upsertServerVersion(
+            SyncServerVersionEntity(
+                id = "$companyId:$normalized:$entityId",
+                companyId = companyId,
+                entityType = normalized,
+                entityId = entityId,
+                serverVersion = version
+            )
+        )
+    }
+
+    private fun fetchRemoteConflict(
+        link: CloudLink,
+        token: String,
+        entityType: String,
+        entityId: String,
+        conflictId: String = ""
+    ): JSONObject? {
+        return try {
+            val builder = Uri.parse("${CloudConfig.restBase}/sync_conflicts").buildUpon()
+                .appendQueryParameter("select", "id,company_id,entity_type,entity_id,operation,local_payload,server_payload,server_version,device_id,resolved")
+                .appendQueryParameter("company_id", "eq.${link.cloudCompanyId}")
+                .appendQueryParameter("device_id", "eq.${link.deviceId}")
+                .appendQueryParameter("order", "detected_at.desc")
+                .appendQueryParameter("limit", "1")
+            if (conflictId.isNotBlank()) builder.appendQueryParameter("id", "eq.$conflictId")
+            else {
+                builder.appendQueryParameter("resolved", "eq.false")
+                builder.appendQueryParameter("entity_type", "eq.${normalizeEntityType(entityType)}")
+                builder.appendQueryParameter("entity_id", "eq.$entityId")
+            }
+            val request = Request.Builder()
+                .url(builder.build().toString())
+                .header("apikey", CloudConfig.publishableKey)
+                .header("Authorization", "Bearer $token")
+                .get().build()
+            val response = execute(request)
+            if (!response.ok) null else JSONArray(response.body).optJSONObject(0)
+        } catch (_: Exception) { null }
+    }
+
+    private fun fetchServerRecord(
+        link: CloudLink,
+        token: String,
+        entityType: String,
+        entityId: String
+    ): JSONObject? {
+        return try {
+            val url = Uri.parse("${CloudConfig.restBase}/business_records").buildUpon()
+                .appendQueryParameter("select", "entity_type,id,payload_json,version,is_deleted,deleted_at,updated_at")
+                .appendQueryParameter("company_id", "eq.${link.cloudCompanyId}")
+                .appendQueryParameter("entity_type", "eq.${normalizeEntityType(entityType)}")
+                .appendQueryParameter("id", "eq.$entityId")
+                .appendQueryParameter("limit", "1").build()
+            val request = Request.Builder().url(url.toString())
+                .header("apikey", CloudConfig.publishableKey)
+                .header("Authorization", "Bearer $token").get().build()
+            val response = execute(request)
+            if (!response.ok) null else JSONArray(response.body).optJSONObject(0)
+        } catch (_: Exception) { null }
+    }
+
+    private suspend fun removeLocalEntity(entityType: String, entityId: String) {
+        when (normalizeEntityType(entityType)) {
+            "EMPLOYEE" -> db.employeeDao().hardDelete(entityId)
+            "VEHICLE" -> db.vehicleDao().hardDelete(entityId)
+            "EQUIPMENT" -> db.equipmentDao().hardDelete(entityId)
+            "CONTRACT" -> db.contractDao().hardDelete(entityId)
+            "DOCUMENT" -> db.documentDao().hardDelete(entityId)
+            "TASK" -> db.taskDao().hardDelete(entityId)
+            "APPOINTMENT" -> db.appointmentDao().hardDelete(entityId)
+            "STOCK" -> db.stockDao().hardDelete(entityId)
+            "INVOICE" -> db.invoiceDao().hardDelete(entityId)
+            "COMPANY" -> Unit
+        }
+    }
+
+    suspend fun resolveConflict(
+        companyId: String,
+        conflict: SyncConflictEntity,
+        choice: String
+    ): CloudSyncOutcome {
+        val link = getLink(companyId)
+            ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Espace cloud indisponible : conflit conservé localement.")
+        val session = loadSession()
+            ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Session cloud expirée : conflit conservé localement.")
+        val token = session.accessToken
+        val resolution = when (choice) {
+            "GARDER_LOCAL", "KEEP_LOCAL" -> "KEEP_LOCAL"
+            "GARDER_SERVEUR", "KEEP_SERVER" -> "KEEP_SERVER"
+            else -> return CloudSyncOutcome(false, 0, 0, 1, 1, "Choix de résolution invalide.")
+        }
+        val remote = fetchRemoteConflict(link, token, conflict.entityType, conflict.entityId, conflict.remoteConflictId)
+            ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Conflit serveur introuvable ou inaccessible. Aucune modification locale n'a été supprimée.")
+        val remoteId = remote.optString("id")
+        if (remoteId.isBlank()) return CloudSyncOutcome(false, 0, 0, 1, 1, "Identifiant de conflit serveur manquant.")
+        // Recover the local outbox link when the original conflict fetch was
+        // interrupted before its remote id could be persisted.
+        val localPending = db.syncDao().getAllOutboxSnapshot(companyId)
+            .firstOrNull { it.entityId == conflict.entityId && it.status == "CONFLIT" }
+        if (localPending != null && localPending.remoteConflictId != remoteId) {
+            db.syncDao().insertOutbox(localPending.copy(remoteConflictId = remoteId))
+        }
+        val resolved = rpc(
+            "resolve_sync_conflict",
+            JSONObject().put("p_conflict_id", remoteId)
+                .put("p_device_id", link.deviceId)
+                .put("p_resolution", resolution),
+            token
+        )
+        if (!resolved.ok) {
+            return CloudSyncOutcome(false, 0, 0, 1, 1, "Le serveur a refusé la résolution : ${resolved.error}. Le conflit reste ouvert.")
+        }
+        val record = fetchServerRecord(link, token, conflict.entityType, conflict.entityId)
+        if (record == null && resolution == "KEEP_SERVER") {
+            removeLocalEntity(conflict.entityType, conflict.entityId)
+            val pending = db.syncDao().getOutboxForRemoteConflict(companyId, remoteId)
+            if (pending != null) db.syncDao().insertOutbox(pending.copy(
+                status = "SYNCHRONISÉ", remoteConflictId = "",
+                lastError = "Résolu côté serveur : KEEP_SERVER (record absent)"
+            ))
+            db.syncDao().upsertConflict(conflict.copy(
+                remoteConflictId = remoteId, resolved = true, resolution = resolution,
+                serverVersion = 0, serverPayloadJson = "{}"
+            ))
+            return CloudSyncOutcome(true, 0, 1, 0, 0, "Conflit résolu : version serveur absente conservée.")
+        }
+        if (record == null) return CloudSyncOutcome(false, 0, 0, 1, 1, "Résolution serveur confirmée, mais relecture du record impossible. Le conflit local est conservé pour récupération.")
+        val payload = record.optJSONObject("payload_json")
+            ?: return CloudSyncOutcome(false, 0, 0, 1, 1, "Réponse serveur sans payload valide. Le conflit local est conservé.")
+        val version = record.optInt("version", 0)
+        val deletedAt = if (record.has("deleted_at") && !record.isNull("deleted_at")) record.optLong("deleted_at") else null
+        val applied = applyRemoteChange(
+            companyId, conflict.entityType, conflict.entityId, payload, version,
+            record.optBoolean("is_deleted", false), deletedAt, record.optLong("updated_at", System.currentTimeMillis())
+        )
+        if (!applied) return CloudSyncOutcome(false, 0, 0, 1, 1, "Impossible d'appliquer la version serveur localement. Le conflit reste disponible.")
+        rememberServerVersion(companyId, conflict.entityType, conflict.entityId, version)
+        val outbox = db.syncDao().getOutboxForRemoteConflict(companyId, remoteId)
+        if (outbox != null) {
+            db.syncDao().insertOutbox(outbox.copy(
+                status = "SYNCHRONISÉ",
+                lastError = "Résolu côté serveur : $resolution",
+                remoteConflictId = ""
+            ))
+        }
+        db.syncDao().upsertConflict(conflict.copy(
+            remoteConflictId = remoteId,
+            serverVersion = version,
+            serverPayloadJson = payload.toString(),
+            resolved = true,
+            resolution = resolution
+        ))
+        return CloudSyncOutcome(true, 0, 1, 0, 0, "Conflit résolu : $resolution.")
     }
 
     private suspend fun uploadDocument(companyId: String, link: CloudLink, token: String, op: SyncOutboxEntity): String? {

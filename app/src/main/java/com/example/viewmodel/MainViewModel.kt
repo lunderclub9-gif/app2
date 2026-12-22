@@ -762,10 +762,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resolveConflict(conflict: SyncConflictEntity, choice: String) = viewModelScope.launch {
         val cid = companyId() ?: return@launch
-        repo.resolveConflict(cid, actorName(), conflict, choice)
-        notify("Conflit résolu : $choice.")
-        // « Garder serveur » : re-télécharger immédiatement la version serveur.
-        if (choice == "GARDER_SERVEUR") syncWithRemoteServer()
+        try {
+            repo.resolveConflict(cid, actorName(), conflict, choice)
+            notify("Conflit résolu : $choice.")
+            syncWithRemoteServer()
+        } catch (e: Exception) {
+            notify("Résolution non terminée : ${e.message ?: "conflit conservé"}.")
+        }
     }
 
     fun createBackup(password: String) = viewModelScope.launch {

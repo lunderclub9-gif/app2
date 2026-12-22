@@ -53,6 +53,11 @@ jobs:
           sha256sum "$apk" > "$apk.sha256"
           ls -lh "$apk"
           cat "$apk.sha256"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          "$apksigner" verify --verbose --print-certs "$apk"
 
       - name: Upload installable Android debug APK
         uses: actions/upload-artifact@v4
