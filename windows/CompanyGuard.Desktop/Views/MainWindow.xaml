@@ -459,12 +459,13 @@
                                 </Grid>
                             </Border>
 
-                            <DockPanel Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Center">
                                 <TextBlock Text="INDICATEURS OPÉRATIONNELS" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
-                                <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBlueContainer}" CornerRadius="6" Padding="8,3">
+                                <Border Background="{DynamicResource AccentBlueContainer}" CornerRadius="6" Padding="8,3"
+                                        Margin="9,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="DONNÉES LOCALES" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}"/>
                                 </Border>
-                            </DockPanel>
+                            </StackPanel>
 
                             <!-- Grille de 8 KPI réels -->
                             <UniformGrid Columns="4" Margin="0,0,0,14">
