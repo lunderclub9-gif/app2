@@ -321,7 +321,7 @@
         <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="CalendarDayButtonStyle" Value="{StaticResource ThemedCalendarDayButton}"/>
         <Setter Property="CalendarButtonStyle" Value="{StaticResource ThemedCalendarButton}"/>
     </Style>
@@ -347,6 +347,7 @@
         <Setter Property="MinHeight" Value="36"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="CalendarStyle" Value="{StaticResource ThemedCalendar}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type DatePicker}">
@@ -376,12 +377,10 @@
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
-                        <Popup x:Name="PART_Popup" Grid.Column="0" Placement="Bottom" AllowsTransparency="True" Focusable="False"
-                               IsOpen="{TemplateBinding IsDropDownOpen}" StaysOpen="False" PopupAnimation="None">
-                            <Border Margin="0,4,0,0" Padding="6" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="8">
-                                <Calendar x:Name="PART_Calendar" Style="{StaticResource ThemedCalendar}" BorderThickness="0"/>
-                            </Border>
-                        </Popup>
+                        <Popup x:Name="PART_Popup" Grid.Column="0" Placement="Bottom"
+                               PlacementTarget="{Binding ElementName=PART_TextBox}"
+                               AllowsTransparency="True" Focusable="False"
+                               IsOpen="{TemplateBinding IsDropDownOpen}" StaysOpen="False" PopupAnimation="None"/>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
