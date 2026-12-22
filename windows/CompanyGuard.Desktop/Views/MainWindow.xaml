@@ -772,8 +772,11 @@
                                 <MenuItem Header="Mettre à la corbeille" Click="TrashStock_Click"/>
                             </ContextMenu></DataGrid.ContextMenu>
                         </DataGrid>
-                        <TextBlock DockPanel.Dock="Top" Text="Historique des mouvements" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
-                        <DataGrid ItemsSource="{Binding StockMovements}">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBox x:Name="FilterStockMovements" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" ToolTip="Filtrer l'historique par article, opération ou motif..." Width="230"/>
+                            <TextBlock Text="Historique des mouvements" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DataGrid x:Name="GridStockMovements" ItemsSource="{Binding StockMovements}">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
                                 <DataGridTextColumn Header="Article" Binding="{Binding ItemName}" Width="1.5*"/>
@@ -971,6 +974,7 @@
                                             <TextBlock Text="Sélectionnez un appareil pour changer son autorisation." FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBox x:Name="FilterDevices" Style="{StaticResource FilterBox}" Width="260" Margin="0,0,0,8" ToolTip="Filtrer par nom, plateforme, statut ou activité..."/>
                                     <Border Style="{StaticResource TableCard}">
                                         <DataGrid x:Name="GridDevices" ItemsSource="{Binding Devices}" Height="140" BorderThickness="0">
                                             <DataGrid.Columns>
@@ -996,6 +1000,7 @@
                                             <TextBlock Text="Choisissez la version à conserver pour chaque élément en conflit." FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBox x:Name="FilterConflicts" Style="{StaticResource FilterBox}" Width="260" Margin="0,0,0,8" ToolTip="Filtrer par type, enregistrement ou état du conflit..."/>
                                     <Border Style="{StaticResource TableCard}">
                                         <DataGrid x:Name="GridConflicts" ItemsSource="{Binding Conflicts}" Height="130" BorderThickness="0">
                                             <DataGrid.Columns>
@@ -1076,9 +1081,12 @@
                                             <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,4,0,0"><Run Text="Mémoire : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.WorkingSetMb, Mode=OneWay}"/><Run Text=" Mo  •  À synchroniser : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.PendingOutboxCount, Mode=OneWay}"/><Run Text="  •  Conflits ouverts : " FontWeight="SemiBold"/><Run Text="{Binding Diagnostics.OpenConflictsCount, Mode=OneWay}"/></TextBlock>
                                         </StackPanel>
                                     </Border>
-                                    <TextBlock Text="Journal d'audit" Style="{StaticResource CardTitle}" FontSize="13.5" Margin="0,0,0,8"/>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBox x:Name="FilterAuditLogs" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Width="260" ToolTip="Filtrer par utilisateur, module, action ou cible..."/>
+                                        <TextBlock Text="Journal d'audit" Style="{StaticResource CardTitle}" FontSize="13.5" VerticalAlignment="Center"/>
+                                    </DockPanel>
                                     <Border Style="{StaticResource TableCard}">
-                                        <DataGrid ItemsSource="{Binding AuditLogs}" Height="210" BorderThickness="0">
+                                        <DataGrid x:Name="GridAuditLogs" ItemsSource="{Binding AuditLogs}" Height="210" BorderThickness="0">
                                             <DataGrid.Columns>
                                                 <DataGridTextColumn Header="Date" Binding="{Binding CreatedAt, Converter={StaticResource DateTimeConv}}" Width="1.1*"/>
                                                 <DataGridTextColumn Header="Utilisateur" Binding="{Binding ActorName}" Width="1*"/>
