@@ -46,6 +46,25 @@ jobs:
             ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee -a gradle-test.log
           fi
 
+      - name: Publish Android test totals
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          total = failed = errors = skipped = 0
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              try:
+                  r = ET.parse(f).getroot()
+                  total += int(r.attrib.get('tests', 0))
+                  failed += int(r.attrib.get('failures', 0))
+                  errors += int(r.attrib.get('errors', 0))
+                  skipped += int(r.attrib.get('skipped', 0))
+              except Exception as exc:
+                  print('Could not parse', f, exc)
+          print(f'ANDROID_TEST_TOTALS total={total} passed={total - failed - errors - skipped} failed={failed} errors={errors} skipped={skipped}')
+          PY
+
       - name: Report Android test/compile failures
         if: failure()
         shell: bash
