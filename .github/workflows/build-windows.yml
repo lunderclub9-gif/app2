@@ -50,6 +50,9 @@ jobs:
               Write-Host "FAILED_TEST $($r.testName)"
               Write-Host $r.Output.ErrorInfo.Message
               if ($r.Output.ErrorInfo.StackTrace) { Write-Host $r.Output.ErrorInfo.StackTrace }
+              $msg = ("$($r.Output.ErrorInfo.Message) $($r.Output.ErrorInfo.StackTrace)" -replace "`r?`n", " | ")
+              if ($msg.Length -gt 850) { $msg = $msg.Substring(0, 850) }
+              Write-Host "::error title=FAILED_TEST $($r.testName)::$msg"
             }
           }
 
