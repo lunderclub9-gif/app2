@@ -375,6 +375,7 @@ public sealed class WpfUiTests
             {
                 Field(dlg, "Client / Raison sociale").Text = "Client Facture";
                 Field(dlg, "Désignation").Text = "Prestation Auto";
+                Field(dlg, "PU HT").Text = "1000";
                 ClickDefault(dlg);
             });
             Assert.NotNull(invoice);
@@ -551,6 +552,9 @@ public sealed class WpfUiTests
         {
             _dir = Path.Combine(Path.GetTempPath(), $"cg_ui_{Guid.NewGuid():N}");
             Directory.CreateDirectory(_dir);
+            // The product is French; keep date/number parsing consistent on the CI runner.
+            System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
+            System.Threading.Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("fr-FR");
             Environment.SetEnvironmentVariable("COMPANYGUARD_DATA_DIR", _dir);
             Environment.SetEnvironmentVariable("COMPANYGUARD_DISABLE_CLOUD", "1");
 
