@@ -41,9 +41,7 @@ public sealed class CloudSessionStore
 
     public CloudSessionStore(string? cloudDir = null)
     {
-        CloudDir = cloudDir ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CompanyGuard", "cloud");
+        CloudDir = cloudDir ?? Path.Combine(AppPaths.DataRoot, "cloud");
         Directory.CreateDirectory(CloudDir);
     }
 
