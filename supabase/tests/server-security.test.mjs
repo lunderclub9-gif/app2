@@ -12,12 +12,9 @@ import { createTestDb, expectSqlError } from './harness.mjs';
 const uid = () => crypto.randomUUID();
 const execFileAsync = promisify(execFile);
 
-const hasPgDump = await (async () => {
+async function pgDumpAvailable() {
   try { await execFileAsync('pg_dump', ['--version']); return true; } catch { return false; }
-})();
-const hasDocker = await (async () => {
-  try { await execFileAsync('docker', ['--version']); return true; } catch { return false; }
-})();
+}
 let sequence = 0;
 
 async function owner(testDb, label = 'Alpha') {
@@ -860,6 +857,7 @@ test('REVÊTEMENT server security: pre-fix reproduction + PostgreSQL 16 acceptan
 test('isolated recovery: PostgreSQL custom backup restores REVÊTEMENT data and secured RPCs', async () => {
   const ctx = await createTestDb();
   const { db, testDb, connectionString } = ctx;
+  const hasPgDump = await pgDumpAvailable();
   const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
   let targetName;
   let restored;
