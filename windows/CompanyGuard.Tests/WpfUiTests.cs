@@ -454,12 +454,37 @@ public sealed class WpfUiTests
     private static T RunModal<T>(Window owner, Func<T> opener, Action<Window> onOpen)
     {
         var errors = new List<Exception>();
+        Window? dialog = null;
+        var timedOut = false;
+        using var watchdog = new System.Threading.Timer(_ =>
+        {
+            timedOut = true;
+            try
+            {
+                dialog?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (dialog is not null && dialog.IsVisible)
+                    {
+                        var type = dialog.GetType();
+                        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                        var property = type.GetProperty("IsDirty", flags);
+                        if (property?.CanWrite == true) property.SetValue(dialog, false);
+                        var field = type.GetField("<IsDirty>k__BackingField", flags);
+                        if (field is not null) field.SetValue(dialog, false);
+                        dialog.Close();
+                    }
+                }));
+            }
+            catch { }
+        }, null, TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
+
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(60) };
         timer.Tick += (_, _) =>
         {
-            var dialog = Application.Current.Windows.OfType<Window>()
+            var found = Application.Current.Windows.OfType<Window>()
                 .LastOrDefault(w => w != owner && w.IsVisible && w.Title.Contains("REVÊTEMENT"));
-            if (dialog is null) return;
+            if (found is null) return;
+            dialog = found;
             timer.Stop();
             try { onOpen(dialog); }
             catch (Exception ex) { errors.Add(ex); }
@@ -480,7 +505,13 @@ public sealed class WpfUiTests
         timer.Start();
         T result;
         try { result = opener(); }
-        finally { timer.Stop(); }
+        finally
+        {
+            timer.Stop();
+            watchdog.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+        if (timedOut)
+            throw new TimeoutException($"Dialog automation timed out after 10 seconds: {dialog?.Title ?? "(no dialog)"}");
         if (errors.Count > 0) throw new Xunit.Sdk.XunitException("Dialog automation failed: " + errors[0]);
         return result;
     }
