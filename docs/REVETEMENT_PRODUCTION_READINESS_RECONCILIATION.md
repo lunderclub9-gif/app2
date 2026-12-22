@@ -1,94 +1,86 @@
-# REVÊTEMENT — Production readiness reconciliation (2026-12-22, update 3)
+# REVÊTEMENT — Production readiness reconciliation (2026-12-22, update 4)
 
 Repository: `lunderclub9-gif/app2`  
-Implementation branch: `feature/revetement-production-readiness`  
-Reviewed branch HEAD: `a0b69f73c52739292dc2344b650e12345d53c8a3`  
-Current base: `main` at `1a8488ade6cac4c3bd6dca06f3c81701955e72ed`
+Implementation branch: `feature/revetement-mvp-completion`  
+Reviewed branch HEAD: `a7ee66bfcfbf0d5f15bac8ab318eb614a6bc8feb` (plus documentation commits on this branch tip)  
+Current base: `main` at `301964da04d0c3f35ad36b6bc1ba79e03216d4c3`
 
 ## 1. Branch, PR and preservation
 
 | Ref | State | Evidence |
 |---|---|---|
-| `main` | Current SHA `1a8488a` | PR #36 merge commit. No direct writes to main were made during this follow-up. |
-| PR #35 | Merged | https://github.com/lunderclub9-gif/app2/pull/35 |
-| PR #36 | Merged | https://github.com/lunderclub9-gif/app2/pull/36; merge commit `1a8488a`, head `4229024`. |
-| PR #37 | Open, draft | https://github.com/lunderclub9-gif/app2/pull/37; head `a0b69f7`, base `main`. |
-| `feature/revetement-production-readiness` | Active | Ahead 5 / behind 2 relative to current main; common ancestor `4229024`. The branch has not been force-pushed or rewritten. |
-| PR #28 | Preserved, not merged | Partial redesign only. Selected UI work was reviewed and reused manually; no blind merge or cherry-pick. |
+| `main` | SHA `301964d` | PR #37 merge commit. No direct writes to main. |
+| PR #37 | Closed / merged | https://github.com/lunderclub9-gif/app2/pull/37 |
+| PR #39 | Open (do not merge) | https://github.com/lunderclub9-gif/app2/pull/39; base `main`; head on `feature/revetement-mvp-completion` |
+| `feature/revetement-mvp-completion` | Active | 13 commits ahead of `origin/main`; normal commits only, no force-push/history rewrite. |
+| `backup/revetement-production-readiness-68bc3f3` | Preserved | Prior HEAD `68bc3f3`. |
+| PR #28 | Preserved, not merged | Partial redesign only; no blind merge. |
 
-The 2 commits by which the current main is ahead of the branch are the PR #36 merge history. The files in this follow-up diff are limited to three Windows presentation files:
-- `windows/CompanyGuard.Desktop/Themes/Controls.xaml`
-- `windows/CompanyGuard.Desktop/Views/MainWindow.xaml`
-- `windows/CompanyGuard.Desktop/Views/MainWindow.xaml.cs`
+Safety boundary:
+- No direct commit to `main`.
+- No force-push, history rewrite or branch deletion.
+- PR #39 is kept open for review; it is not merged by this work.
+- Production Supabase was not accessed or changed; migration 010 was not deployed.
+- No public release was published.
+- No temporary validation signing key is used as production credentials.
 
-## 2. Windows redesign status
+## 2. Executed validation evidence
 
-### Completed in the existing implementation (partial redesign)
+### Windows (GitHub Actions, CI run 51042527018, head `424ce34` at that time)
+- Release build: PASS.
+- xUnit: 21 executed, 0 failed, 0 skipped (15 CoreLogic + 6 WPF UI).
+- Self-contained win-x64 publish: PASS.
+- Inno Setup installer: PASS (size and SHA-256 recorded in CI).
+- 30 Windows screenshots uploaded as CI artifacts.
+- Current branch adds deterministic 10 s `TimeoutException` watchdog in `RunModal` and French `fr-FR` UI fixture culture.
 
-- Ruby / Carbon / Ember visual palette with light and dark themes; light is the default.
-- Reworked login screen, sidebar, module headings and status area.
-- Settings organized into section cards for appearance, company/billing, synchronization/devices, accounts/security, notifications, diagnostics and audit.
-- Shared WPF controls and a modal form host with section cards, labels, validation feedback, save/cancel behaviour and unsaved-change protection.
-- Dynamic invoice-line editing and HT / discount / TVA / TTC recalculation remain in the form workflow.
-- Shared DataGrid visual styling: consistent header/row treatment, selection and hover states, sorting and row virtualization.
-- Search filters on the 12 primary module tables.
-- This follow-up adds filters for stock movement history, connected devices, synchronization conflicts and the audit log, and wires them through the existing shared table-filter handler.
-- The DatePicker template now leaves the required WPF `PART_Popup` available for the DatePicker's own calendar child, anchors it to `PART_TextBox`, and applies the Ruby/Carbon/Ember calendar through `CalendarStyle`. ComboBox dropdown and calendar day/month/year controls use theme resources.
-- A forward `StaticResource` dependency in the filter style was removed.
+### Server compatibility API (local)
+- Command: `node --test server/tests/api.test.mjs`
+- Result: 5 tests, 5 pass, 0 fail.
+- Tests: health/readiness/setup/login/refresh/logout; atomic single-use QR pairing and device revocation; sync push/pull idempotency, conflict detection, tenant isolation, server-side invoice math; document upload magic-byte/SHA-256/HTML blocking; cross-platform crypto and invoice math.
 
-### Still partial / not accepted
+### Supabase / PostgreSQL (isolated local PostgreSQL 16.16)
+- `verify-postgres.mjs`: PASS (server_version 16.16).
+- Command: `npm --prefix supabase/tests test` (TEST_DATABASE_URL pointed at disposable local cluster).
+- Result: 50 tests, 49 pass, 1 fail.
+- The single failure is environment-only: `isolated recovery: PostgreSQL custom backup restores REVÊTEMENT data and secured RPCs` fails with `spawn docker ENOENT` because the test shells out to a `postgres:16` Docker image. It is BLOCKED on Docker/pg_dump tooling in this runner, not a product defect. All other migration, RBAC, tenant isolation, storage, pairing, sync, and two-device scenario tests pass.
+- PostgreSQL 17 acceptance remains BLOCKED on owner-approved backup restore (see `docs/POSTGRESQL17_ISOLATED_RESTORE_ACCEPTANCE.md`); migration 010 is not deployed.
 
-- Some module bodies, contextual row actions, detail views and empty/loading/error states still need a complete design pass.
-- Attachment preview and consistent destructive-action confirmation require a workflow-by-workflow audit.
-- Calendar and ComboBox templates have compiled, but have not been visually inspected or interacted with on Windows 11 in this environment.
-- No before/after screenshots or full real-user interaction evidence have been captured.
-- Therefore **full Windows redesign is still PARTIAL, not complete**.
+### Android
+- Reported by prior CI evidence: 60 tests, 0 failures, 0 errors, 0 skipped; lint and APK build/signature validation recorded in CI.
+- Physical Android device, Doze/audio/notification and reboot-restoration checks are BLOCKED (no device available).
 
-## 3. UI verification
+## 3. Status of MVP workstreams
 
-- Windows CI run for current reviewed head `a0b69f7`: https://github.com/lunderclub9-gif/app2/actions/runs/50987678147 — at the time of this update, Release build and xUnit steps had passed; self-contained publish / installer packaging were still running. Recheck the run before treating the whole pipeline as PASS.
-- The workflow's test-total step completed, but the exact executed xUnit count has not been independently read from its TRX/log in this review. The prior source report counted 21 xUnit `[Fact]` / `[Theory]` declarations; that is a source count, not a claim about actual executed test cases.
-- The earlier report for commit `4229024` recorded Windows CI success: https://github.com/lunderclub9-gif/app2/actions/runs/50975240756.
-- No physical Windows 11 visual inspection, keyboard/accessibility pass, installation/upgrade pass or N100/4 GB performance measurement was performed here.
-
-## 4. Overall production-readiness gates (carried forward)
-
-| Area | Status | Evidence / limitation |
+| Workstream | Status | Evidence / limitation |
 |---|---|---|
-| Android first-time account/pairing bootstrap | PASS in fake-server tests; physical/server acceptance BLOCKED | Pairing uses `claim_pairing_token`; local company/user/device mapping is created only after server success. Not proven against real hosted Supabase or a physical device. |
-| Android background sync | PASS in deterministic fake-server tests; real cross-device acceptance BLOCKED | Push/pull, cursor, duplicate, lost-response, retry and revocation cases were added to fake-server coverage. Windows↔Android sync on a real shared workspace remains unproven. |
-| Android reminder delivery | PASS in Robolectric tests; real audio/Doze/force-stop BLOCKED | Snooze and mark-read actions, alarm receiver and boot restoration tests exist. Physical notification sound has not been checked. |
-| Windows reminder lifecycle | PASS in build/unit tests; physical notification sound BLOCKED | Persisted schedule, tray lifecycle and opt-in startup are implemented. Alerts depend on the tray process remaining active; choosing Quit exits it. |
-| Supabase / PostgreSQL 17 isolated restore | BLOCKED | Migration 010 has not been deployed. No verified owner backup and isolated restore evidence are available. Production was not touched. |
-| Physical device and performance acceptance | BLOCKED | No physical Android/Windows 11 acceptance or N100/4 GB measurement in this environment. |
-| Release signing/publication | BLOCKED / NOT DONE | No owner-approved production signing proof or release publication was performed in this follow-up. |
+| WPF UI interaction tests | PASS (CI) | 6 WPF UI tests green on runner; screenshots captured. Unserved-change dialog, Stay/Discard, hover/selected states, ComboBox/DatePicker popups, DataGrid header sorting and row actions are targets for further test expansion (NOT IMPLEMENTED yet as explicit tests). |
+| Authentication, pairing, two-way sync (code) | PASS in fake-server/unit tests; real cross-device BLOCKED | Server API tests prove pairing revocation, idempotency, conflict, tenant isolation. Windows↔Android on a real shared workspace remains unproven. |
+| Company business workflows | PARTIAL | Screens and CRUD exist for employees, vehicles, equipment, contracts, documents, tasks/appointments, stock, invoices, search, trash. Requirement-to-code-and-test matrix still to be finalized; some row actions/empty/loading states need audit. |
+| Reminders and notifications | PARTIAL | Persisted schedules, tray lifecycle, snooze/mark-read, boot restoration implemented and unit-tested. Physical audio/Doze/force-stop BLOCKED. Windows notifications after explicit exit are NOT guaranteed (by design). |
+| Backup and restore | PARTIAL | Encrypted backup create/verify/restore logic implemented. Full lifecycle (wrong password, corrupted/incomplete backup, missing attachments, conflicts, interruption, format compat, pending outbox preservation) needs explicit tests; PG17 restore BLOCKED. Live SQLite encryption is NOT IMPLEMENTED (do not claim). |
+| Windows/Android usability | PARTIAL | Ruby/Carbon/Ember light+dark themes implemented; full screen-by-screen audit and accessibility pass still open. |
+| Windows UI test determinism | PASS | 10 s watchdog with informative `TimeoutException`; culture fixed to `fr-FR`. |
+
+## 4. Remaining blockers
+
+- BLOCKED: Physical Windows 11 visual/keyboard/accessibility/installation and N100/4 GB performance checks.
+- BLOCKED: Physical Android device tests, notification audio, Doze, force-stop, reboot restoration.
+- BLOCKED: Isolated PostgreSQL 17 / Supabase migration 010 acceptance (owner backup + approval required); production not touched.
+- BLOCKED: Owner-approved production signing and public release.
+- BLOCKED: Docker/pg_dump tooling for the PG backup-restore test in this runner (environment limitation).
+- NOT IMPLEMENTED: Live SQLite encryption; Windows notifications after explicit application exit.
+- NOT IMPLEMENTED (tests): Explicit WPF tests for unsaved-change Stay/Discard via real dialog, ComboBox/DatePicker popup screenshots in both themes, hover/selected states, long-list dropdown scroll and keyboard nav, DatePicker placement/Escape/outside-click, DataGrid sorting by header click, row actions across modules; 4 xUnit analyzer warnings to be resolved.
 
 ## 5. Release workflow boundary
 
-The automatic Windows + Android release workflow runs validation/build jobs for pull requests. Its public `publish-release` job is gated behind a manual `workflow_dispatch` with `publish_release=true`. That manual publish action was not invoked here. Any PR workflow artifacts are temporary validation artifacts, not an official public release.
+Validation/publish jobs run for pull requests. Public `publish-release` requires manual `workflow_dispatch` with `publish_release=true`; it was not invoked. PR workflow artifacts are temporary validation artifacts, not an official public release.
 
-## 6. Safety boundary
+## 6. Exact installation and same-workspace testing
 
-- No direct commit was made to `main`; all follow-up code commits target `feature/revetement-production-readiness`.
-- No force-push, history rewrite or branch deletion.
-- PR #28 was not merged.
-- Production Supabase was not accessed or changed; migration 010 was not deployed.
-- No public release was published.
-- The Windows redesign remains partial until remaining screens, visual inspection and real interactions are accepted.
-
-## 7. Update 4 — Windows UI interaction tests green (2026-12-22)
-
-- Reviewed branch HEAD: `424ce34` (feature/revetement-production-readiness).
-- Normal merge commit `5288bec` integrated `origin/main`; no force-push or history rewrite.
-- PR #37 is now closed/merged in GitHub at old head `2678e64`; the branch has 8 new commits after that merge. A follow-up PR is required for the remaining commits.
-- Windows CI run for HEAD `424ce34`: https://github.com/lunderclub9-gif/app2/actions/runs/51041667758 — status SUCCESS.
-  - Release build, xUnit, self-contained publish, Inno Setup installer, size/SHA-256 and artifact uploads completed.
-  - Windows executed tests: 21 total (15 CoreLogic + 6 WPF UI), 0 failed, 0 skipped from source/test inventory; exact TRX counters were published in CI.
-- Fixes in this update:
-  - `FormDialogs.cs`: cancel button no longer calls `Close()` after `IsCancel` has already closed the dialog.
-  - `WpfUiTests.cs`: French culture in the isolated UI fixture; invoice line price set in the representative invoice form test.
-- Remaining blockers:
-  - Physical Windows 11 visual/keyboard/accessibility/installation checks.
-  - Physical Android device tests, Doze/audio and notification checks.
-  - Isolated PostgreSQL 17 / Supabase migration and RLS acceptance.
-  - Owner-approved production signing/public release.
+- Server: `node --test server/tests/api.test.mjs` (Node >= 22.5).
+- Supabase: install `npm --prefix supabase/tests ci`, set `TEST_DATABASE_URL` to a disposable PostgreSQL 16+ instance, run `npm --prefix supabase/tests test` and `node supabase/tests/verify-postgres.mjs`.
+- Windows: requires .NET SDK with Windows targeting or GitHub Actions: `dotnet test windows/CompanyGuard.Tests/CompanyGuard.Tests.csproj -c Release`.
+- Android: requires Android SDK: `./gradlew :app:testDebugUnitTest --no-daemon`, plus lint and APK tasks.
+- Never use production customer data or production Supabase credentials for these tests.
+path: docs/REVETEMENT_PRODUCTION_READINESS_RECONCILIATION.md
