@@ -418,7 +418,10 @@ class CloudPairingAndSyncTest {
                     reply(req, 200, issueSession(currentEmail, 3600))
                 }
                 path.endsWith("/auth/v1/token") -> {
-                    reply(req, 200, issueSession(currentEmail, tokenExpiresInOnPasswordLogin))
+                    val body = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                    val email = body.optString("email", currentEmail).ifBlank { currentEmail }
+                    currentEmail = email
+                    reply(req, 200, issueSession(email, tokenExpiresInOnPasswordLogin))
                 }
                 path.endsWith("/auth/v1/signup") -> {
                     val email = JSONObject(raw).optString("email", currentEmail)

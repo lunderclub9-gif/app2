@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 import com.example.data.repository.DerivedReminder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,6 +22,8 @@ object ReminderAlarmScheduler {
     private const val PREFS = "cg_reminder_schedule"
     private const val KEY_REMINDERS = "reminders_v1"
     private const val ACTION_ALARM = "com.example.revêtement.REMINDER_ALARM"
+    const val ACTION_SNOOZE = "com.example.revêtement.REMINDER_SNOOZE"
+    const val ACTION_MARK_READ = "com.example.revêtement.REMINDER_MARK_READ"
     private const val DAY_MS = 86_400_000L
     private const val OVERDUE_WINDOW_MS = 7L * DAY_MS
 
@@ -94,9 +97,40 @@ object ReminderAlarmScheduler {
 
     /** Remplace la liste planifiée à partir des rappels calculés localement. */
     fun syncSchedule(context: Context, reminders: List<DerivedReminder>) {
+        // Les rappels reportés restent mémorisés pour se réafficher à l'échéance du report.
+        persist(context, reminders.filter { !it.isRead })
         val active = reminders.filter { !it.isRead && !it.isSnoozed }
-        persist(context, active)
         active.forEach { scheduleNext(context, it, System.currentTimeMillis()) }
+    }
+
+    private fun snoozeUntil(context: Context, reminderId: String): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("snooze_until_$reminderId", 0L)
+
+    /** Reporte un rappel de [hours] heures depuis l'action de la notification. */
+    fun snooze(context: Context, reminderId: String, hours: Int = 24) {
+        val reminders = readAll(context)
+        val target = reminders.firstOrNull { it.id == reminderId } ?: return
+        val until = System.currentTimeMillis() + hours.coerceAtLeast(1) * 3_600_000L
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong("snooze_until_$reminderId", until).apply()
+        persist(context, reminders.map { if (it.id == reminderId) it.copy(isSnoozed = true) else it })
+        scheduleAt(context, reminderId, until)
+    }
+
+    /** Marque un rappel comme lu depuis la notification et annule son alarme. */
+    fun markRead(context: Context, reminderId: String) {
+        val reminders = readAll(context)
+        persist(context, reminders.filter { it.id != reminderId })
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("snooze_until_$reminderId").apply()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        val pending = PendingIntent.getBroadcast(
+            context,
+            reminderId.hashCode(),
+            Intent(context, ReminderAlarmReceiver::class.java).apply { action = ACTION_ALARM },
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (alarmManager != null && pending != null) alarmManager.cancel(pending)
     }
 
     /** Réarme tous les rappels mémorisés (démarrage appareil ou application). */
@@ -121,7 +155,8 @@ object ReminderAlarmScheduler {
                 "Échéance dépassée : ${reminder.title}",
                 reminder.subtitle.ifBlank { "Cette échéance est arrivée à terme." },
                 severity = "URGENT",
-                dedupeKey = key
+                dedupeKey = key,
+                reminderId = reminder.id
             )
         }
     }
@@ -142,20 +177,26 @@ object ReminderAlarmScheduler {
 
     private fun scheduleNext(context: Context, reminder: DerivedReminder, now: Long) {
         if (reminder.dueAt == null) return
-        val next = thresholdsFor(reminder, context).filter { it > now }.minOrNull() ?: return
+        val until = snoozeUntil(context, reminder.id)
+        val next = if (reminder.isSnoozed && until > now) until
+            else thresholdsFor(reminder, context).filter { it > now }.minOrNull() ?: return
+        scheduleAt(context, reminder.id, next)
+    }
+
+    private fun scheduleAt(context: Context, reminderId: String, triggerAt: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ACTION_ALARM
-            putExtra("reminder_id", reminder.id)
+            putExtra("reminder_id", reminderId)
         }
         val pending = PendingIntent.getBroadcast(
             context,
-            reminder.id.hashCode(),
+            reminderId.hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         try {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         } catch (_: SecurityException) {
         }
     }
@@ -164,7 +205,30 @@ object ReminderAlarmScheduler {
         val now = System.currentTimeMillis()
         val reminders = readAll(context)
         val reminder = reminders.firstOrNull { it.id == reminderId } ?: return
-        if (reminder.isRead || reminder.isSnoozed) return
+        if (reminder.isRead) return
+        if (reminder.isSnoozed) {
+            val until = snoozeUntil(context, reminderId)
+            if (until <= 0L) return
+            if (now < until) {
+                scheduleAt(context, reminderId, until)
+                return
+            }
+            val cleared = reminder.copy(isSnoozed = false)
+            persist(context, reminders.map { if (it.id == reminderId) cleared else it })
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove("snooze_until_$reminderId").apply()
+            val nid = reminderId.hashCode()
+            LocalNotificationHelper.showReminder(
+                context, nid,
+                "Rappel reporté : ${reminder.title}",
+                reminder.subtitle.ifBlank { reminder.category },
+                severity = reminder.severity,
+                dedupeKey = "$reminderId:snooze:${now / 3_600_000L}",
+                reminderId = reminderId
+            )
+            scheduleNext(context, cleared, now)
+            return
+        }
         val due = reminder.dueAt ?: return
         val thresholds = thresholdsFor(reminder, context)
         val reached = thresholds.filter { it <= now && now - it <= 2 * DAY_MS }.maxOrNull()
@@ -184,7 +248,8 @@ object ReminderAlarmScheduler {
                 title,
                 reminder.subtitle.ifBlank { reminder.category },
                 severity = if (overdue || lead <= 1) "URGENT" else reminder.severity,
-                dedupeKey = key
+                dedupeKey = key,
+                reminderId = reminder.id
             )
         }
         scheduleNext(context, reminder, now)
@@ -208,5 +273,18 @@ class ReminderBootReceiver : BroadcastReceiver() {
             LocalNotificationHelper.ensureChannel(context)
             ReminderAlarmScheduler.rescheduleAll(context)
         }
+    }
+}
+
+/** Actions « Reporter 24 h » et « Marquer comme lu » depuis la notification. */
+class ReminderActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val id = intent?.getStringExtra("reminder_id") ?: return
+        val notifId = intent.getIntExtra("notification_id", id.hashCode())
+        when (intent.action) {
+            ReminderAlarmScheduler.ACTION_SNOOZE -> ReminderAlarmScheduler.snooze(context, id, 24)
+            ReminderAlarmScheduler.ACTION_MARK_READ -> ReminderAlarmScheduler.markRead(context, id)
+        }
+        NotificationManagerCompat.from(context).cancel(notifId)
     }
 }
