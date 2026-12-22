@@ -478,7 +478,9 @@ class CloudSyncClient(
                         val serverPayload = remote?.optJSONObject("server_payload")?.toString() ?: "{}"
                         val serverVersion = remote?.optInt("server_version", r.optInt("serverVersion", 0))
                             ?: r.optInt("serverVersion", 0)
-                        if (remote != null) rememberServerVersion(companyId, op.entityType, op.entityId, serverVersion)
+                        // The push response includes serverVersion even if the follow-up
+                        // conflict snapshot read is temporarily unavailable.
+                        rememberServerVersion(companyId, op.entityType, op.entityId, serverVersion)
                         val conflict = SyncConflictEntity(
                             id = remoteId.ifBlank { com.example.util.Formatters.newUuid() },
                             companyId = companyId,

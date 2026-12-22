@@ -1118,10 +1118,13 @@ class CompanyGuardRepository(
         // captured before their local DAO mutation.
         val payloadVersion = try { JSONObject(payloadJson).optInt("version", 1) } catch (_: Exception) { 1 }
         val previous = db.syncDao().getLatestOutboxForEntity(companyId, entityType, entityId)
+        val authoritativeVersion = db.syncDao().getServerVersion(companyId, entityType, entityId)
         val derivedBase = when {
             operation == "CREATE" -> 0
             baseVersion != null -> baseVersion
+            previous?.status == "CONFLIT" && authoritativeVersion != null -> authoritativeVersion
             previous != null && previous.status != "CONFLIT" -> previous.baseVersion + 1
+            authoritativeVersion != null -> authoritativeVersion
             else -> (payloadVersion - 1).coerceAtLeast(0)
         }
         db.syncDao().insertOutbox(

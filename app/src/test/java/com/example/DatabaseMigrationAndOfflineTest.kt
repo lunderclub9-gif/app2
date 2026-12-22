@@ -179,6 +179,18 @@ class DatabaseMigrationAndOfflineTest {
             assertTrue(persistedConflict.serverPayloadJson.contains("version"))
 
             val employee = db2.employeeDao().getAllSnapshot(company.id).first { it.fullName == "Mourad A." }
+            val firstQueued = db2.syncDao().getLatestOutboxForEntity(company.id, "EMPLOYÉ", employee.id)
+                ?: throw AssertionError("Expected initial CREATE outbox operation")
+            db2.syncDao().insertOutbox(firstQueued.copy(status = "CONFLIT", remoteConflictId = "remote-conflict-1"))
+            db2.syncDao().upsertServerVersion(
+                com.example.data.local.SyncServerVersionEntity(
+                    id = "${company.id}:EMPLOYEE:${employee.id}",
+                    companyId = company.id,
+                    entityType = "EMPLOYEE",
+                    entityId = employee.id,
+                    serverVersion = 7
+                )
+            )
             Thread.sleep(5) // Keep the two persisted outbox timestamps strictly ordered.
             repo2.saveEmployee(employee.copy(jobTitle = "Responsable"), user.fullName, false)
             val queued = db2.syncDao().getAllOutboxSnapshot(company.id)
@@ -186,7 +198,7 @@ class DatabaseMigrationAndOfflineTest {
                 .sortedBy { it.createdAt }
             assertEquals(2, queued.size)
             assertEquals(0, queued[0].baseVersion)
-            assertEquals(1, queued[1].baseVersion)
+            assertEquals(7, queued[1].baseVersion)
 
             val loggedIn = repo2.login("hakim@persist.dz", "Persist#2026").getOrThrow().first
             assertFalse(SecurityManager.needsPasswordRehash(loggedIn.passwordSalt))
