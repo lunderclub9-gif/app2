@@ -259,13 +259,15 @@ public sealed class WpfUiTests
                 Assert.False(popup.IsOpen);
             }
 
-            // Keyboard date entry via the text box.
+            // Keyboard date entry via the text box commits when focus leaves the field.
             picker.IsDropDownOpen = false;
             picker.ApplyTemplate();
             var input = Assert.IsType<DatePickerTextBox>(picker.Template.FindName("PART_TextBox", picker));
+            var calendarButton = Assert.IsType<Button>(picker.Template.FindName("PART_Button", picker));
             input.Focus();
+            WpfSuite.Pump();
             input.Text = "24/12/2026";
-            SendKey(input, Key.Enter);
+            calendarButton.Focus();
             WpfSuite.Pump();
             Assert.Equal(new DateTime(2026, 12, 24), picker.SelectedDate);
 

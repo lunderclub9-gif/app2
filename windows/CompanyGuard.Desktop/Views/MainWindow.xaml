@@ -221,7 +221,7 @@
     <Grid>
         <!-- ===== ÉCRAN AUTHENTIFICATION ===== -->
         <Grid x:Name="AuthPanel" Visibility="Visible" Background="{DynamicResource BgPrimary}">
-            <Border Style="{StaticResource CardBorder}" Width="840" MaxWidth="96%" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0">
+            <Border Style="{StaticResource CardBorder}" Width="840" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="310"/>
