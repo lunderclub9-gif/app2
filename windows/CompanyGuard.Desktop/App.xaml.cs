@@ -9,7 +9,7 @@ namespace CompanyGuard.Desktop;
 
 public sealed class UiPreferences
 {
-    public string ThemeMode { get; set; } = App.ThemeDark;
+    public string ThemeMode { get; set; } = App.ThemeLight;
     public Dictionary<string, string> ViewModes { get; set; } = new();
     public bool NotificationsEnabled { get; set; } = true;
     public bool QuietHoursEnabled { get; set; } = false;
@@ -59,7 +59,7 @@ public partial class App : Application
                 if (parsed is not null)
                 {
                     if (parsed.ThemeMode is not (ThemeLight or ThemeDark or ThemeSystem))
-                        parsed.ThemeMode = ThemeDark;
+                        parsed.ThemeMode = ThemeLight;
                     parsed.ViewModes ??= new Dictionary<string, string>();
                     return parsed;
                 }
@@ -105,9 +105,9 @@ public partial class App : Application
         }
         catch
         {
-            // Fallback sombre si registre indisponible
+            // Fallback clair si le registre est indisponible
         }
-        return true;
+        return false;
     }
 
     public static void ApplyThemeMode(string mode)
@@ -119,6 +119,10 @@ public partial class App : Application
     {
         var dict = Current.Resources.MergedDictionaries;
         dict.Clear();
+        dict.Add(new ResourceDictionary
+        {
+            Source = new Uri("Themes/Controls.xaml", UriKind.Relative)
+        });
         dict.Add(new ResourceDictionary
         {
             Source = new Uri(darkTheme ? "Themes/BleuGardienDark.xaml" : "Themes/BleuGardienLight.xaml", UriKind.Relative)
