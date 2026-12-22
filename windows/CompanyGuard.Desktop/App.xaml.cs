@@ -10,7 +10,7 @@ namespace CompanyGuard.Desktop;
 
 public sealed class UiPreferences
 {
-    public string ThemeMode { get; set; } = App.ThemeLight;
+    public string ThemeMode { get; set; } = App.ThemeDark;
     public Dictionary<string, string> ViewModes { get; set; } = new();
     public bool NotificationsEnabled { get; set; } = true;
     public bool QuietHoursEnabled { get; set; } = false;
@@ -90,7 +90,7 @@ public partial class App : Application
                 if (parsed is not null)
                 {
                     if (parsed.ThemeMode is not (ThemeLight or ThemeDark or ThemeSystem))
-                        parsed.ThemeMode = ThemeLight;
+                        parsed.ThemeMode = ThemeDark;
                     parsed.ViewModes ??= new Dictionary<string, string>();
                     parsed.ReminderLeadDays ??= new Dictionary<string, int>();
                     parsed.QuietStartHour = Math.Clamp(parsed.QuietStartHour, 0, 23);
@@ -103,7 +103,7 @@ public partial class App : Application
         {
             // Préférences par défaut si fichier absent ou illisible
         }
-        return new UiPreferences();
+        return new UiPreferences { ThemeMode = ThemeDark };
     }
 
     public static void SaveUiPreferences(UiPreferences prefs)
