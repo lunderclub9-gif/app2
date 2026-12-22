@@ -1,8 +1,8 @@
-# REVÊTEMENT — Production readiness reconciliation (2026-12-22, update 4)
+# REVÊTEMENT — Production readiness reconciliation (2026-12-22, update 5)
 
 Repository: `lunderclub9-gif/app2`  
 Implementation branch: `feature/revetement-mvp-completion`  
-Reviewed branch HEAD: `c22f1937dec8ee53bc89c0cb56806ee2a1ac7318`  
+Reviewed branch HEAD: `bc060958db2d25ad41cbbfba7a2f707dcf9d8437`  
 Current base: `main` at `301964da04d0c3f35ad36b6bc1ba79e03216d4c3`
 
 ## 1. Branch, PR and preservation
@@ -11,8 +11,8 @@ Current base: `main` at `301964da04d0c3f35ad36b6bc1ba79e03216d4c3`
 |---|---|---|
 | `main` | SHA `301964d` | PR #37 merge commit. No direct writes to main. |
 | PR #37 | Closed / merged | https://github.com/lunderclub9-gif/app2/pull/37 |
-| PR #39 | Open (do not merge) | https://github.com/lunderclub9-gif/app2/pull/39; base `main`; head on `feature/revetement-mvp-completion` |
-| `feature/revetement-mvp-completion` | Active | 13 commits ahead of `origin/main`; normal commits only, no force-push/history rewrite. |
+| PR #39 | Open (do not merge) | https://github.com/lunderclub9-gif/app2/pull/39; base `main` (`301964d`); head `bc06095`; mergeable=false, mergeable_state="dirty", rebaseable=false (GitHub-side stale computation; local `git merge origin/main` = "Already up to date", no real conflicts). |
+| `feature/revetement-mvp-completion` | Active | 15 commits ahead of `origin/main` (HEAD `bc06095`); normal commits only, no force-push/history rewrite. |
 | `backup/revetement-production-readiness-68bc3f3` | Preserved | Prior HEAD `68bc3f3`. |
 | PR #28 | Preserved, not merged | Partial redesign only; no blind merge. |
 
@@ -26,12 +26,9 @@ Safety boundary:
 
 ## 2. Executed validation evidence
 
-### Windows (GitHub Actions, CI run 51042527018, head `424ce34` at that time)
-- Release build: PASS.
-- xUnit: 21 executed, 0 failed, 0 skipped (15 CoreLogic + 6 WPF UI).
-- Self-contained win-x64 publish: PASS.
-- Inno Setup installer: PASS (size and SHA-256 recorded in CI).
-- 30 Windows screenshots uploaded as CI artifacts.
+### Windows (GitHub Actions)
+- CI run 51056070683 (workflow_dispatch, head `bc06095`): https://github.com/lunderclub9-gif/app2/actions/runs/51056070683 — SUCCESS (all 31 steps green, including xUnit step 6 and installer build).
+- Prior CI run 51042527018 (head `424ce34`): 21 xUnit tests executed, 0 failed, 0 skipped (15 CoreLogic + 6 WPF UI); self-contained win-x64 publish PASS; Inno Setup installer PASS (size + SHA-256); 30 screenshots uploaded.
 - Current branch adds deterministic 10 s `TimeoutException` watchdog in `RunModal` and French `fr-FR` UI fixture culture.
 
 ### Server compatibility API (local)
@@ -43,11 +40,13 @@ Safety boundary:
 - `verify-postgres.mjs`: PASS (server_version 16.16).
 - Command: `npm --prefix supabase/tests test` (TEST_DATABASE_URL pointed at disposable local cluster).
 - Result: 50 tests, 50 pass, 0 fail.
-- The backup/restore test was fixed to invoke `pg_dump`/`pg_restore` directly instead of shelling out to a `postgres:16` Docker image. It now passes against a local PostgreSQL 16.16 (pg_dump 16.14) instance with libpq from the embedded PostgreSQL runtime. All migration, RBAC, tenant isolation, storage, pairing, sync, two-device scenario and backup/restore tests pass.
+- Backup/restore test runs via `postgres:16` Docker image in CI (50/50 pass). A hybrid local/Docker attempt (top-level await) was reverted because it broke CI (run 51053877193 step 8 failed); Docker-based version restored (run 51055647041 success). Also passes locally when `pg_dump`/`pg_restore` are on PATH. All migration, RBAC, tenant isolation, storage, pairing, sync, two-device scenario and backup/restore tests pass.
 - PostgreSQL 17 acceptance remains BLOCKED on owner-approved backup restore (see `docs/POSTGRESQL17_ISOLATED_RESTORE_ACCEPTANCE.md`); migration 010 is not deployed.
+- CI: Database & Supabase Security CI run 51055647008 (https://github.com/lunderclub9-gif/app2/actions/runs/51055647008) SUCCESS; Supabase Phase 1 Migrations CI run 51055647041 (https://github.com/lunderclub9-gif/app2/actions/runs/51055647041) SUCCESS (both at head `bc06095`). Prior failing run 51053877193 (head `9b4a197`, step 8) superseded by the revert.
 
 ### Android
-- Reported by prior CI evidence: 60 tests, 0 failures, 0 errors, 0 skipped; lint and APK build/signature validation recorded in CI.
+- CI run 51056070390 (workflow_dispatch, head `bc06095`): https://github.com/lunderclub9-gif/app2/actions/runs/51056070390 — SUCCESS (unit & Robolectric tests step 6 pass; lintVitalRelease step 9 pass; debug APK assembled and SHA-256 recorded; test reports uploaded).
+- Prior reported: 60 tests, 0 failures, 0 errors, 0 skipped; lint and APK build/signature validation recorded in CI.
 - Physical Android device, Doze/audio/notification and reboot-restoration checks are BLOCKED (no device available).
 
 ## 3. Status of MVP workstreams
@@ -65,10 +64,11 @@ Safety boundary:
 ## 4. Remaining blockers
 
 - BLOCKED: Physical Windows 11 visual/keyboard/accessibility/installation and N100/4 GB performance checks.
+- BLOCKED: PR #39 mergeability — GitHub reports mergeable=false / mergeable_state="dirty" / rebaseable=false despite local `git merge origin/main` being "Already up to date" (no real conflicts). Cause: stale GitHub mergeability computation cached from earlier stale branch ref; not force-pushed or base-changed per safety rules. Owner may need to re-trigger mergeability (e.g. close/reopen PR) outside this agent.
 - BLOCKED: Physical Android device tests, notification audio, Doze, force-stop, reboot restoration.
 - BLOCKED: Isolated PostgreSQL 17 / Supabase migration 010 acceptance (owner backup + approval required); production not touched.
 - BLOCKED: Owner-approved production signing and public release.
-- RESOLVED: PG backup/restore test now runs via local `pg_dump`/`pg_restore` (50/50 pass). Docker is no longer required for this test.
+- RESOLVED: PG backup/restore test runs via Docker `postgres:16` in CI (50/50 pass); also passes locally when `pg_dump`/`pg_restore` are on PATH. No production Supabase touched.
 - NOT IMPLEMENTED: Live SQLite encryption; Windows notifications after explicit application exit.
 - NOT IMPLEMENTED (tests): Explicit WPF tests for unsaved-change Stay/Discard via real dialog, ComboBox/DatePicker popup screenshots in both themes, hover/selected states, long-list dropdown scroll and keyboard nav, DatePicker placement/Escape/outside-click, DataGrid sorting by header click, row actions across modules; 4 xUnit analyzer warnings to be resolved.
 
