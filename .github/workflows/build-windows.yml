@@ -16,6 +16,7 @@ jobs:
   build-test-package-windows:
     name: Build, Test & Package Windows 11 Installer
     runs-on: windows-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -33,6 +34,7 @@ jobs:
         run: dotnet build windows/CompanyGuard.sln -c Release --no-restore
 
       - name: Run unit and WPF UI tests (xUnit)
+        timeout-minutes: 10
         env:
           COMPANYGUARD_UI_SCREENSHOTS: ${{ github.workspace }}\windows\CompanyGuard.Tests\TestResults\ui-screenshots
           COMPANYGUARD_UI_PROGRESS: ${{ github.workspace }}\windows\CompanyGuard.Tests\TestResults\ui-progress.log

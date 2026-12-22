@@ -431,6 +431,10 @@ public sealed class WpfUiTests
 
     private static TextBox Field(Window dialog, string labelContains)
     {
+        // Dialog fields use ToolTip equal to the label (including dynamic invoice line boxes in a Grid).
+        var byTooltip = Descendants<TextBox>(dialog).FirstOrDefault(t =>
+            t.ToolTip is string tip && tip.Contains(labelContains, StringComparison.OrdinalIgnoreCase));
+        if (byTooltip is not null) return byTooltip;
         foreach (var box in Descendants<TextBox>(dialog))
         {
             if (box.Parent is not StackPanel sp) continue;
@@ -462,8 +466,12 @@ public sealed class WpfUiTests
             {
                 if (dialog.IsVisible)
                 {
-                    var dirty = dialog.GetType().GetProperty("IsDirty", BindingFlags.Public | BindingFlags.Instance);
-                    if (dirty?.CanWrite == true) dirty.SetValue(dialog, false);
+                    var type = dialog.GetType();
+                    var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                    var property = type.GetProperty("IsDirty", flags);
+                    if (property?.CanWrite == true) property.SetValue(dialog, false);
+                    var field = type.GetField("<IsDirty>k__BackingField", flags);
+                    if (field is not null) field.SetValue(dialog, false);
                     dialog.Close();
                 }
             }
