@@ -722,7 +722,7 @@ public sealed class CloudSyncService
                     var dir = Path.Combine(db.DocumentsDirectory, localCompanyId);
                     Directory.CreateDirectory(dir);
                     var dest = Path.GetFullPath(Path.Combine(dir, $"{id}_{safeName}"));
-                    if (!dest.StartsWith(Path.GetFullPath(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!dest.StartsWith(Path.GetFullPath(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) { docsFailed++; continue; }
                     File.WriteAllBytes(dest, dl.Bytes);
                     var created = d.TryGetProperty("created_at", out var crEl) && crEl.TryGetInt64(out var cr) ? cr : Formatters.NowMs();
                     db.UpsertRemoteDocument(new DocAttachmentEntity(

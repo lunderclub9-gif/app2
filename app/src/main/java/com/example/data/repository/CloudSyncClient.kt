@@ -693,7 +693,7 @@ class CloudSyncClient(
                     if (hash.isNotBlank() && !SecurityManager.sha256Hex(rawBytes).equals(hash, ignoreCase = true)) { documentFailures++; continue }
                     val safeName = fileName.map { ch -> if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_' }.joinToString("")
                     val dest = File(dir, "${id}_$safeName")
-                    if (!dest.canonicalPath.startsWith(dir.canonicalPath + File.separator)) continue
+                    if (!dest.canonicalPath.startsWith(dir.canonicalPath + File.separator)) { documentFailures++; continue }
                     FileOutputStream(dest).use { it.write(rawBytes) }
                     val created = d.optLong("created_at", System.currentTimeMillis())
                     db.documentDao().upsert(
