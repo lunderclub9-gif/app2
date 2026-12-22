@@ -17,6 +17,8 @@ public static class SupabaseConfig
     public static string RestBase => $"{ProjectUrl}/rest/v1";
     public static string StorageBase => $"{ProjectUrl}/storage/v1";
 
+    // COMPANYGUARD_DISABLE_CLOUD=1 is used only by isolated tests; production never sets it.
     public static bool IsConfigured =>
+        Environment.GetEnvironmentVariable("COMPANYGUARD_DISABLE_CLOUD") != "1" &&
         !string.IsNullOrWhiteSpace(ProjectUrl) && !string.IsNullOrWhiteSpace(PublishableKey);
 }

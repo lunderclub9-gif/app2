@@ -113,10 +113,7 @@ public sealed class ReminderScheduleStore
 
     public ReminderScheduleStore(string? path = null)
     {
-        _path = path ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CompanyGuard",
-            "reminder_schedule.json");
+        _path = path ?? Path.Combine(AppPaths.DataRoot, "reminder_schedule.json");
     }
 
     public ReminderScheduleState Load()
