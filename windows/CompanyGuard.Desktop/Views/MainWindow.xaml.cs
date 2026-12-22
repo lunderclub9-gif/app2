@@ -12,12 +12,16 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm = new();
     private readonly Dictionary<TextBox, DataGrid> _tableFilters = new();
+    private bool _allowClose;
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = _vm;
         Loaded += (_, _) => AttachTableFilters();
+        _vm.OpenRemindersRequested += RestoreFromTrayToReminders;
+        _vm.ExitRequested += () => { _allowClose = true; Close(); };
+        Closing += OnClosingWindow;
         _vm.SessionAutoLocked += () => Dispatcher.Invoke(() =>
         {
             MainShell.Visibility = Visibility.Collapsed;
@@ -34,6 +38,26 @@ public partial class MainWindow : Window
     {
         _vm.Dispose();
         base.OnClosed(e);
+    }
+
+    // Fermer la fenêtre la masque : l'icône de notification continue les rappels.
+    // « Quitter REVÊTEMENT » dans le menu de l'icône termine réellement le processus.
+    private void OnClosingWindow(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_allowClose) return;
+        e.Cancel = true;
+        Hide();
+        ShowInTaskbar = false;
+        _vm.StatusMessage = "REVÊTEMENT reste actif dans la zone de notification pour les rappels.";
+    }
+
+    private void RestoreFromTrayToReminders()
+    {
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        ShowModule("REMINDERS");
     }
 
     private void AttachTableFilters()

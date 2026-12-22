@@ -276,7 +276,7 @@ class CloudPairingAndSyncTest {
         val emp = db.employeeDao().getById("remote-emp-1")
         assertNotNull(emp)
         assertEquals("Remote Employee", emp!!.fullName)
-        assertEquals("SYNCHRONISÉ", emp.syncState)
+        assertEquals("SYNCED", emp.syncState)
         val link = repo.cloud.getLink(companyId)
         assertEquals(5000L, link!!.cursorAt)
         assertEquals("EMPLOYEE", link.cursorType)
@@ -341,6 +341,7 @@ class CloudPairingAndSyncTest {
     @Test
     fun expiredAccessToken_isRefreshedBeforeSync() = runBlocking {
         fake.tokenExpiresInOnPasswordLogin = 0
+        fake.refreshExpiresIn = 0
         val (companyId, _) = authenticatedEmployee()
         assertTrue(fake.refreshTokenCalls >= 1)
         fake.refreshTokenCalls = 0
@@ -368,6 +369,7 @@ class CloudPairingAndSyncTest {
         var workspacesAfterClaim: JSONArray? = null
         var currentEmail = "user@test.dz"
         var tokenExpiresInOnPasswordLogin = 3600L
+        var refreshExpiresIn = 3600L
         var refreshTokenCalls = 0
         var claimStatus = 200
         var claimBody = "[]"
@@ -415,7 +417,7 @@ class CloudPairingAndSyncTest {
             when {
                 path.endsWith("/auth/v1/token") && query.contains("refresh_token") -> {
                     refreshTokenCalls++
-                    reply(req, 200, issueSession(currentEmail, 3600))
+                    reply(req, 200, issueSession(currentEmail, refreshExpiresIn))
                 }
                 path.endsWith("/auth/v1/token") -> {
                     val body = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }

@@ -1073,7 +1073,9 @@
                                     <TextBlock Text="Notifications &amp; alertes" Style="{StaticResource CardTitle}"/>
                                     <TextBlock Text="Alertes système avec son lors des échéances (assurances, contrats, tâches, stock, factures). Hors ligne, les alertes restent calculées localement." Style="{StaticResource CardSubtitle}"/>
                                     <CheckBox Content="Activer les notifications système" IsChecked="{Binding NotificationsEnabled}" Margin="0,0,0,8"/>
-                                    <CheckBox Content="Heures calmes sans son (22 h – 7 h)" IsChecked="{Binding QuietHoursEnabled}"/>
+                                    <CheckBox Content="Heures calmes sans son (22 h – 7 h)" IsChecked="{Binding QuietHoursEnabled}" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Démarrer REVÊTEMENT avec Windows (icône de notification, rappels actifs)" IsChecked="{Binding StartWithWindows}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Les alertes fonctionnent aussi quand la fenêtre est réduite ou fermée : l'application reste dans la zone de notification. Elles s'arrêtent uniquement après « Quitter REVÊTEMENT » ou à l'arrêt de Windows." FontSize="11.5" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 

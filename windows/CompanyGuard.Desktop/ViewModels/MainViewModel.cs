@@ -17,13 +17,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _syncInFlight;
     private bool _cloudBusy;
     private readonly ReminderBackgroundService _reminderTimer;
-    private readonly DesktopNotificationService _notifications = new();
-    private readonly HashSet<string> _notifiedReminderKeys = new();
+    private readonly DesktopNotificationService _notifications;
+    private readonly ReminderScheduleStore _scheduleStore = new();
+    private readonly HashSet<string> _notifiedReminderKeys = new(StringComparer.Ordinal);
     private readonly System.Windows.Threading.DispatcherTimer _idleLockTimer;
     private DateTime _lastActivityUtc = DateTime.UtcNow;
     private static readonly TimeSpan InactivityLockTimeout = TimeSpan.FromMinutes(10);
 
     public event Action? SessionAutoLocked;
+    public event Action? OpenRemindersRequested;
+    public event Action? ExitRequested;
 
     private UserAccountEntity? _currentUser;
     private CompanyEntity? _currentCompany;
@@ -171,6 +174,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RevokePairingCommand = new AsyncRelayCommand(RevokePairingTokenAsync);
         TestServerCommand = new AsyncRelayCommand(SyncNowAsync);
         RecoverPasswordCommand = new AsyncRelayCommand(RecoverPasswordAsync);
+
+        _notifications = new DesktopNotificationService(
+            () => OpenRemindersRequested?.Invoke(),
+            SnoozeAllActiveReminders,
+            () => ExitRequested?.Invoke());
+        RestorePersistedReminders();
 
         _reminderTimer = new ReminderBackgroundService(() =>
         {
@@ -438,13 +447,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var states = Db.GetReminderStates(_currentCompany.Id).ToDictionary(s => s.Id);
         var list = new List<DerivedReminder>();
 
-        void AddSoon(string id, string title, string sub, string cat, long? dueAt, long warnDays = 30, long urgentDays = 7)
+        void AddSoon(string id, string title, string sub, string cat, long? dueAt, int? warnOverride = null)
         {
             if (dueAt is null or <= 0) return;
-            var days = (dueAt.Value - now) / 86_400_000L;
-            if (days > warnDays) return;
+            var defaultLead = ReminderLifecycleRules.DefaultLeadDays.TryGetValue(cat, out var d) ? d : 30;
+            var warnDays = warnOverride ?? _uiPrefs.LeadDaysFor(cat, defaultLead);
+            if (!ReminderLifecycleRules.IsInLeadWindow(dueAt.Value, now, warnDays)) return;
             states.TryGetValue(id, out var st);
-            list.Add(new DerivedReminder(id, title, sub, cat, dueAt, days <= urgentDays ? "URGENT" : "ATTENTION", st?.IsRead == true, st?.SnoozedUntilAt > now));
+            var severity = ReminderLifecycleRules.SeverityFor(dueAt.Value, now);
+            list.Add(new DerivedReminder(id, title, sub, cat, dueAt, severity, st?.IsRead == true, st?.SnoozedUntilAt > now));
         }
 
         foreach (var c in Contracts) AddSoon($"contract:{c.Id}", $"Contrat : {c.Title}", c.PartyName, "CONTRAT", c.EndDateAt);
@@ -455,16 +466,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         foreach (var q in Equipment) AddSoon($"eq_mnt:{q.Id}", $"Révision : {q.Name}", q.Location, "ÉQUIPEMENT", q.NextMaintenanceAt);
         foreach (var e in Employees) AddSoon($"emp_doc:{e.Id}", $"Document : {e.FullName}", e.JobTitle, "EMPLOYÉ", e.DocumentExpiryAt);
-        foreach (var t in Tasks.Where(x => x.Status != "TERMINÉE")) AddSoon($"task:{t.Id}", $"Tâche : {t.Title}", t.AssigneeName, "TÂCHE", t.DueDateAt, 10, 2);
+        foreach (var t in Tasks.Where(x => x.Status != "TERMINÉE")) AddSoon($"task:{t.Id}", $"Tâche : {t.Title}", t.AssigneeName, "TÂCHE", t.DueDateAt, 10);
         foreach (var s in StockItems.Where(x => x.Quantity <= x.MinThreshold))
         {
             var id = $"stock:{s.Id}";
             states.TryGetValue(id, out var st);
             list.Add(new DerivedReminder(id, $"Stock bas : {s.Name}", $"{s.Quantity} {s.Unit} (seuil {s.MinThreshold})", "STOCK", null, s.Quantity <= 0 ? "URGENT" : "ATTENTION", st?.IsRead == true, st?.SnoozedUntilAt > now));
         }
-        var ordered = list.OrderBy(r => r.IsSnoozed).ThenBy(r => r.IsRead).ThenBy(r => r.Severity == "URGENT" ? 0 : 1).ToList();
+        var ordered = list.OrderBy(r => r.IsSnoozed).ThenBy(r => r.IsRead).ThenBy(r => r.Severity == "URGENT" ? 0 : r.Severity == "ATTENTION" ? 1 : 2).ToList();
         Replace(Reminders, ordered);
-        NotifyNewReminders(ordered);
+        PersistAndNotifyReminders(ordered, states);
     }
 
     public bool NotificationsEnabled
@@ -491,24 +502,95 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static bool IsQuietHoursNow()
+    private bool IsQuietHoursNow()
     {
         var hour = DateTime.Now.Hour;
-        return hour >= 22 || hour < 7;
+        var start = Math.Clamp(_uiPrefs.QuietStartHour, 0, 23);
+        var end = Math.Clamp(_uiPrefs.QuietEndHour, 0, 23);
+        return start <= end ? hour >= start && hour < end : hour >= start || hour < end;
     }
 
-    private void NotifyNewReminders(IEnumerable<DerivedReminder> reminders)
+    public bool StartWithWindows
     {
-        if (!_uiPrefs.NotificationsEnabled) return;
-        if (_uiPrefs.QuietHoursEnabled && IsQuietHoursNow()) return;
-        foreach (var reminder in reminders.Where(r => !r.IsRead && !r.IsSnoozed))
+        get => _uiPrefs.StartWithWindows;
+        set
         {
-            // Une seule alerte sonore/visuelle par rappel et par niveau de sévérité.
-            var key = $"{reminder.Id}|{reminder.Severity}|{reminder.DueAt ?? 0}";
-            if (!_notifiedReminderKeys.Add(key)) continue;
-            var prefix = reminder.Severity == "URGENT" ? "URGENT — " : "";
-            _notifications.Show(prefix + reminder.Title, reminder.Subtitle);
+            if (_uiPrefs.StartWithWindows == value) return;
+            _uiPrefs.StartWithWindows = value;
+            App.SaveUiPreferences(_uiPrefs);
+            App.ApplyStartupPreference(value);
+            OnPropertyChanged();
+            StatusMessage = value ? "Démarrage avec Windows activé (icône de notification)." : "Démarrage avec Windows désactivé.";
         }
+    }
+
+    private void RestorePersistedReminders()
+    {
+        // Après redémarrage : reprend le plan enregistré et alerte les échéances non encore notifiées.
+        var state = _scheduleStore.Load();
+        if (state.Items.Count == 0) return;
+        foreach (var key in state.NotifiedKeys) _notifiedReminderKeys.Add(key);
+        var now = Formatters.NowMs();
+        var pending = ReminderLifecycleRules.SelectPending(
+            state.Items, _notifiedReminderKeys,
+            _uiPrefs.NotificationsEnabled,
+            _uiPrefs.QuietHoursEnabled && IsQuietHoursNow(),
+            now);
+        foreach (var alert in pending)
+        {
+            _notifiedReminderKeys.Add(alert.Key);
+            state.NotifiedKeys.Add(alert.Key);
+            _notifications.Show(
+                ReminderLifecycleRules.PrefixFor(alert.Severity) + alert.Item.Title,
+                alert.Item.Subtitle,
+                urgent: alert.Severity == "URGENT");
+        }
+        _scheduleStore.Save(state);
+    }
+
+    private void PersistAndNotifyReminders(List<DerivedReminder> reminders, Dictionary<string, ReminderStateEntity> states)
+    {
+        var now = Formatters.NowMs();
+        var items = reminders.Where(r => !r.IsRead).Select(r => new ReminderScheduleItem
+        {
+            Id = r.Id,
+            Title = r.Title,
+            Subtitle = r.Subtitle,
+            Category = r.Category,
+            Severity = r.Severity,
+            DueAt = r.DueAt,
+            SnoozedUntil = states.TryGetValue(r.Id, out var st) ? st.SnoozedUntilAt : null
+        }).ToList();
+
+        var state = _scheduleStore.Load();
+        foreach (var key in state.NotifiedKeys) _notifiedReminderKeys.Add(key);
+        var pending = ReminderLifecycleRules.SelectPending(
+            items, _notifiedReminderKeys,
+            _uiPrefs.NotificationsEnabled,
+            _uiPrefs.QuietHoursEnabled && IsQuietHoursNow(),
+            now);
+        foreach (var alert in pending)
+        {
+            _notifiedReminderKeys.Add(alert.Key);
+            state.NotifiedKeys.Add(alert.Key);
+            _notifications.Show(
+                ReminderLifecycleRules.PrefixFor(alert.Severity) + alert.Item.Title,
+                alert.Item.Subtitle,
+                urgent: alert.Severity == "URGENT");
+        }
+        state.Items = items;
+        _scheduleStore.Save(state);
+    }
+
+    /** Reporte tous les rappels actifs de 24 h (menu de l'icône de notification). */
+    public void SnoozeAllActiveReminders()
+    {
+        if (_currentCompany is null) return;
+        var until = Formatters.NowMs() + 24L * 3600_000L;
+        foreach (var rem in Reminders.Where(r => !r.IsRead && !r.IsSnoozed))
+            Db.SetReminderState(new ReminderStateEntity(rem.Id, _currentCompany.Id, false, until, Formatters.NowMs()));
+        StatusMessage = "Tous les rappels actifs ont été reportés de 24 h.";
+        RecomputeReminders();
     }
 
     public async Task RecoverPasswordAsync()
