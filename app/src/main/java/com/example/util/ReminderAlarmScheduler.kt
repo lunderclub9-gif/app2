@@ -48,7 +48,7 @@ object ReminderAlarmScheduler {
             if (parsed.isNotEmpty()) return parsed
         }
         val base = defaultThresholds[category.uppercase()] ?: listOf(7, 1, 0)
-        return if (severity.uppercase() == "URGENT") base.filter { it <= 7 }.ifEmpty { listOf(0) } else base
+        return if (severity.uppercase() == "URGENT") base.filter { it <= 7L }.ifEmpty { listOf(0L) } else base
     }
 
     private fun readAll(context: Context): MutableList<DerivedReminder> {
