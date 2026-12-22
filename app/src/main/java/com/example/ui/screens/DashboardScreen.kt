@@ -450,6 +450,52 @@ fun DashboardScreen(
             }
         }
 
+        // Tasks requiring attention: urgent or overdue, not completed
+        val attentionTasks = state.tasks.filter { it.status != "TERMINÉE" && (it.priority == "HAUTE" || (it.dueDateAt != null && it.dueDateAt <= now)) }.take(3)
+        if (attentionTasks.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Tâches en attente",
+                    subtitle = "${attentionTasks.size} à traiter",
+                    actionLabel = "Toutes",
+                    onAction = { onNavigate(AppRoute.OPERATIONS) }
+                )
+            }
+            items(attentionTasks, key = { it.id }) { t ->
+                GuardCard(onClick = { onNavigate(AppRoute.OPERATIONS) }) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(sem.infoContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.TaskAlt,
+                                contentDescription = null,
+                                tint = sem.info,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val subParts = mutableListOf<String>()
+                            if (t.assigneeName.isNotBlank()) subParts.add(t.assigneeName)
+                            subParts.add(t.priority)
+                            if (t.dueDateAt != null) subParts.add(Formatters.expiryLabel(t.dueDateAt))
+                            Text(subParts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        StatusBadge(text = t.status, tone = BadgeTone.NEUTRAL)
+                    }
+                }
+            }
+        }
+
         // Recent Appointments Preview
         val nextAppointments = state.appointments.filter { it.startsAt >= now }.sortedBy { it.startsAt }.take(3)
         if (nextAppointments.isNotEmpty()) {
