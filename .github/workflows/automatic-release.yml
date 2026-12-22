@@ -224,6 +224,21 @@ jobs:
       - name: Run Android lint checks
         run: ./gradlew :app:lintDebug :app:lintRelease :app:lintVitalRelease --no-daemon
 
+      - name: Prepare Android debug keystore for emulator tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app
+          if [ ! -s "$GITHUB_WORKSPACE/app/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$GITHUB_WORKSPACE/app/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Run instrumented Android UI smoke test on emulator
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 35
@@ -265,12 +280,14 @@ jobs:
           retention-days: 30
 
 
-      - name: Create ephemeral debug keystore when no local key is present
+      - name: Ensure Android debug keystore is present for APK packaging
         shell: bash
         run: |
-          if [ ! -s "$GITHUB_WORKSPACE/debug.keystore" ]; then
+          set -euo pipefail
+          mkdir -p app
+          if [ ! -s "$GITHUB_WORKSPACE/app/debug.keystore" ]; then
             keytool -genkeypair -v \
-              -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+              -keystore "$GITHUB_WORKSPACE/app/debug.keystore" \
               -storepass android \
               -alias androiddebugkey \
               -keypass android \
