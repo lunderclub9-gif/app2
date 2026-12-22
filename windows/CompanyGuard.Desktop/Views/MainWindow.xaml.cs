@@ -220,8 +220,9 @@ public partial class MainWindow : Window
             if (child is Button btn && btn.Tag is string btnTag)
             {
                 var active = btnTag == tag;
-                btn.SetResourceReference(BackgroundProperty, active ? "AccentBlueContainer" : "BgSidebar");
-                btn.SetResourceReference(ForegroundProperty, active ? "AccentBlue" : "TextMuted");
+                btn.SetResourceReference(BackgroundProperty, active ? "SidebarSelected" : "BgSidebar");
+                btn.SetResourceReference(ForegroundProperty, active ? "TextPrimary" : "SidebarTextMuted");
+                btn.SetResourceReference(BorderBrushProperty, active ? "AccentBlue" : "SidebarBg");
                 btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
                 if (!active) btn.Background = Brushes.Transparent;
             }
