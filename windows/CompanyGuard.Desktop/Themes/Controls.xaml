@@ -377,6 +377,8 @@
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
+                        <!-- WPF DatePicker replaces PART_Popup.Child with its internal Calendar in OnApplyTemplate.
+                             Keep this Popup empty; CalendarStyle above supplies the themed calendar visuals. -->
                         <Popup x:Name="PART_Popup" Grid.Column="0" Placement="Bottom"
                                PlacementTarget="{Binding ElementName=PART_TextBox}"
                                AllowsTransparency="True" Focusable="False"
