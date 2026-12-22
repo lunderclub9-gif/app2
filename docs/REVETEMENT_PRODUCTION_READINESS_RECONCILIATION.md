@@ -180,3 +180,25 @@ Supabase Auth leaked-password protection is a dashboard setting; it cannot be qu
 - Existing business functionality preserved: COMPLETE (no removals).
 - Windows/Android builds and tests pass: PARTIAL (CI green on prior runs; not re-run this session).
 - Real cross-network evidence: PARTIAL (hosted verify proves network reachability; real device sync unproven).
+
+---
+
+# CI verification on feature/revetement-supabase-cloud-migration (update 7, 2026-12-22)
+
+Fresh workflow_dispatch runs on branch `feature/revetement-supabase-cloud-migration` at head `af0e6a8`.
+
+## Windows CI
+- Run: https://github.com/lunderclub9-gif/app2/actions/runs/51107309884 — SUCCESS (all 31 steps green).
+- Tests (xUnit, TRX): total=27, executed=27, passed=27, failed=0, skipped=0.
+- Build: Release build 0 errors, 4 warnings (xUnit2013 analyzer, pre-existing).
+- Self-contained win-x64 publish: PASS. Inno Setup installer: PASS. SHA-256 recorded.
+
+## Android CI
+- Run: https://github.com/lunderclub9-gif/app2/actions/runs/51107310155 — SUCCESS.
+- Tests (unit + Robolectric, JUnit XML): total=60, passed=60, failed=0, errors=0, skipped=0.
+- lintVitalRelease: PASS. Debug APK assembled and SHA-256 recorded.
+
+## Hosted Supabase verify (unchanged)
+- 13/13 tables, 8/8 RPCs, Auth /health HTTP 200, storage bucket present.
+
+No production Supabase schema/data/RLS changed. No migration 010 deployed. PR #41 left open (not merged).
