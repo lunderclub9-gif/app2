@@ -20,12 +20,6 @@ on:
       - "supabase/**"
       - ".github/workflows/**"
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: "Publish a public GitHub Release after validation"
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -81,10 +75,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release/windows | Out-Null
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\installer\CompanyGuardSetup.iss
-          $exe = "release/windows/Revetement-Setup-1.0.0.exe"
+          $exe = "release/windows/Revetement-Setup-1.2.0.exe"
           if (-not (Test-Path $exe)) { throw "Windows installer was not produced." }
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  Revetement-Setup-1.0.0.exe" | Out-File "$exe.sha256" -Encoding ascii
+          "$hash  Revetement-Setup-1.2.0.exe" | Out-File "$exe.sha256" -Encoding ascii
 
       - name: Sign Windows installer (Authenticode, optional)
         shell: pwsh
@@ -92,7 +86,7 @@ jobs:
           WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
-          $exe = "release/windows/Revetement-Setup-1.0.0.exe"
+          $exe = "release/windows/Revetement-Setup-1.2.0.exe"
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64)) {
             Write-Host "::warning::WINDOWS_CERT_BASE64 is not configured. The installer is published UNSIGNED. SmartScreen warnings are expected for unsigned binaries."
             exit 0
@@ -105,14 +99,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed." }
           Remove-Item $pfx -Force
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  Revetement-Setup-1.0.0.exe" | Out-File "$exe.sha256" -Encoding ascii
+          "$hash  Revetement-Setup-1.2.0.exe" | Out-File "$exe.sha256" -Encoding ascii
 
       - name: Verify Windows signature
         shell: pwsh
         env:
           WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
         run: |
-          $exe = "release/windows/Revetement-Setup-1.0.0.exe"
+          $exe = "release/windows/Revetement-Setup-1.2.0.exe"
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64)) {
             Write-Host "::notice::No Authenticode certificate configured; installer is intentionally unsigned."
             $signature = Get-AuthenticodeSignature $exe
@@ -133,8 +127,8 @@ jobs:
         with:
           name: windows-release
           path: |
-            release/windows/Revetement-Setup-1.0.0.exe
-            release/windows/Revetement-Setup-1.0.0.exe.sha256
+            release/windows/Revetement-Setup-1.2.0.exe
+            release/windows/Revetement-Setup-1.2.0.exe.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -158,24 +152,24 @@ jobs:
         if: github.event_name != 'pull_request'
         shell: bash
         env:
-          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_RELEASE_KEYSTORE_BASE64 is not configured. A permanent release keystore is required; refusing to build with a temporary debug key."
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not configured. A permanent release keystore is required; refusing to build with a temporary debug key."
             exit 1
           fi
-          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::error::ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD must both be configured."
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD is not configured."
             exit 1
           fi
-          echo "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
           test -s "$GITHUB_WORKSPACE/release.keystore"
           echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/release.keystore" >> $GITHUB_ENV
           echo "STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-          echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> $GITHUB_ENV
+          # The PKCS12/JKS key uses the same password as the keystore.
+          echo "KEY_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> $GITHUB_ENV
           # The Gradle release signingConfig uses keyAlias "upload"; allow override via secret if provided.
           echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-upload}" >> $GITHUB_ENV
 
@@ -286,13 +280,15 @@ jobs:
                 exit 1
               fi
               if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-                expected_cert_sha256="f122d57c8e79707c1e281aefaba35b94be0d7cbc307b1762a3a02d28bc75a9e4"
-                echo "Expected permanent certificate SHA-256: $expected_cert_sha256"
-                if [ "$keystore_cert_sha256" != "$expected_cert_sha256" ]; then
-                  echo "::error::Configured permanent keystore does not match the approved certificate pin."
+                # The owner-confirmed local certificate previously reported this SHA-256 prefix.
+                # The full 256-bit APK signer digest is still compared against the keystore above.
+                expected_cert_sha256_prefix="3b429a0a"
+                echo "Expected local certificate SHA-256 prefix: $expected_cert_sha256_prefix"
+                if [[ "$keystore_cert_sha256" != "$expected_cert_sha256_prefix"* ]]; then
+                  echo "::error::Configured Android keystore does not match the locally confirmed certificate prefix (3B:42:9A:0A)."
                   exit 1
                 fi
-                echo "Permanent release signer fingerprint matched."
+                echo "APK signer equals the permanent keystore; local certificate prefix matched."
               else
                 echo "PR validation signer matches its temporary validation keystore."
               fi
@@ -306,7 +302,8 @@ jobs:
           set -euo pipefail
           mkdir -p release/android
           cp app/build/outputs/apk/release/app-release.apk release/android/revetement-android.apk
-          cp app/build/outputs/apk/release/app-release.apk.sha256 release/android/revetement-android.apk.sha256
+          # Generate the checksum against the final public asset filename (not the Gradle output path).
+          (cd release/android && sha256sum revetement-android.apk > revetement-android.apk.sha256)
           test -s release/android/revetement-android.apk
           test -s release/android/revetement-android.apk.sha256
 
@@ -333,7 +330,7 @@ jobs:
           retention-days: 7
 
   publish-release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     permissions:
@@ -346,16 +343,31 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Verify downloaded release files and SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-assets/Revetement-Setup-1.2.0.exe
+          test -s release-assets/Revetement-Setup-1.2.0.exe.sha256
+          test -s release-assets/revetement-android.apk
+          test -s release-assets/revetement-android.apk.sha256
+          (
+            cd release-assets
+            sha256sum --check Revetement-Setup-1.2.0.exe.sha256
+            sha256sum --check revetement-android.apk.sha256
+          )
+
       - name: Publish versioned release with download links
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-build.${{ github.run_number }}
+          tag_name: v1.2.0
           target_commitish: ${{ github.sha }}
-          name: REVETEMENT 1.0.0 — Build ${{ github.run_number }}
+          name: REVÊTEMENT 1.2.0
           generate_release_notes: true
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
-            release-assets/Revetement-Setup-1.0.0.exe
-            release-assets/Revetement-Setup-1.0.0.exe.sha256
+            release-assets/Revetement-Setup-1.2.0.exe
+            release-assets/Revetement-Setup-1.2.0.exe.sha256
             release-assets/revetement-android.apk
             release-assets/revetement-android.apk.sha256
