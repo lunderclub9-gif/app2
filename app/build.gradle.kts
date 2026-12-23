@@ -63,7 +63,21 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      // Robolectric fetches large Android framework jars at test runtime, outside Gradle's
+      // repository resolver. Use Google's Maven Central mirror to reduce transient Maven CDN
+      // download failures in GitHub Actions; test assertions remain fully enabled.
+      all {
+        it.systemProperty(
+          "robolectric.dependency.repo.url",
+          "https://maven-central.storage-download.googleapis.com/maven2/"
+        )
+        it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
