@@ -8,7 +8,7 @@
     <ApplicationIcon>Assets\CompanyGuard.ico</ApplicationIcon>
     <AssemblyName>CompanyGuard</AssemblyName>
     <RootNamespace>CompanyGuard.Desktop</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.2.0</Version>
     <AssemblyTitle>REVÊTEMENT</AssemblyTitle>
     <Company>REVÊTEMENT</Company>
     <Product>REVÊTEMENT Desktop</Product>
