@@ -178,7 +178,15 @@ jobs:
           echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-upload}" >> $GITHUB_ENV
 
       - name: Run Android unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee gradle-test.log; then
+            echo "First Robolectric test attempt failed; retrying once with the configured Maven mirror."
+            sleep 10
+            ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee -a gradle-test.log
+          fi
 
       - name: Report Android unit and Robolectric test counts
         shell: bash
