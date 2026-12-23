@@ -17,6 +17,7 @@ on:
 jobs:
   test-and-build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -37,6 +38,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Run unit & Robolectric tests
+        timeout-minutes: 20
         shell: bash
         run: |
           set -o pipefail
