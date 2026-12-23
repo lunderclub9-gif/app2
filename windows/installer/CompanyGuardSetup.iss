@@ -3,7 +3,7 @@
 ; À compiler sous Windows avec : ISCC.exe windows\installer\CompanyGuardSetup.iss
 
 #define MyAppName "REVÊTEMENT"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "REVÊTEMENT"
 #define MyAppExeName "CompanyGuard.exe"
 #define MyPublishDir "..\..\publish\windows"
